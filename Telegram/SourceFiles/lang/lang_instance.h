@@ -108,6 +108,9 @@ public:
 	void resetValue(const QByteArray &key);
 	void applyValue(const QByteArray &key, const QByteArray &value);
 	void updatePluralRules();
+	void notifyUpdated() {
+		_updated.fire({});
+	}
 
 private:
 	void setBaseId(const QString &baseId, const QString &pluralId);

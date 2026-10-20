@@ -9,6 +9,8 @@
 #include <QtNetwork/QNetworkReply>
 #include <QtXml/QDomDocument>
 
+#include "rpl/lifetime.h"
+
 class AyuLanguage : public QObject
 {
 	Q_OBJECT
@@ -22,14 +24,12 @@ public:
 	void fetchLanguage(const QString &id, const QString &baseId);
 	void applyLanguageJson(QJsonDocument doc);
 
-public Q_SLOTS:
-	void fetchFinished();
-	void fetchError(QNetworkReply::NetworkError e);
-
 private:
 	AyuLanguage();
 	~AyuLanguage() override = default;
 
+	void reloadLanguage();
+	void fetchFinished(not_null<QNetworkReply*> reply);
 	void loadCachedLanguage();
 	void saveCachedLanguage(const QByteArray &json, const QString &langId);
 	[[nodiscard]] QString getCacheDir() const;
@@ -39,4 +39,5 @@ private:
 	QNetworkReply *_chkReply = nullptr;
 	bool needFallback = false;
 	QString _currentLangId;
+	rpl::lifetime _lifetime;
 };

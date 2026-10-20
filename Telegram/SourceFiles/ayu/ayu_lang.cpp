@@ -35,7 +35,12 @@ constexpr auto postfixes = {
 
 AyuLanguage *AyuLanguage::instance = nullptr;
 
-AyuLanguage::AyuLanguage() = default;
+AyuLanguage::AyuLanguage() {
+	Lang::GetInstance().idChanges(
+	) | rpl::on_next([=] {
+		reloadLanguage();
+	}, _lifetime);
+}
 
 void AyuLanguage::init() {
 	if (!instance) instance = new AyuLanguage;
@@ -44,6 +49,15 @@ void AyuLanguage::init() {
 
 AyuLanguage *AyuLanguage::currentInstance() {
 	return instance;
+}
+
+void AyuLanguage::reloadLanguage() {
+	if (const auto reply = base::take(_chkReply)) {
+		reply->abort();
+	}
+	needFallback = false;
+	loadCachedLanguage();
+	fetchLanguage(Lang::GetInstance().id(), Lang::GetInstance().baseId());
 }
 
 QString AyuLanguage::getCacheDir() const {
@@ -124,54 +138,43 @@ void AyuLanguage::fetchLanguage(const QString &id, const QString &baseId) {
 		url.setUrl(qsl("https://cdn.jsdelivr.net/gh/AyuGram/Languages@l10n_main/values/langs/%1/Shared.json").arg(
 			needFallback ? baseId : finalLangPackId));
 	}
-	_chkReply = networkManager.get(QNetworkRequest(url));
-	connect(_chkReply, SIGNAL(error(QNetworkReply::NetworkError)), this, SLOT(fetchError(QNetworkReply::NetworkError)));
-	connect(_chkReply, SIGNAL(finished()), this, SLOT(fetchFinished()));
+	const auto reply = networkManager.get(QNetworkRequest(url));
+	_chkReply = reply;
+	connect(reply, &QNetworkReply::finished, this, [=] {
+		reply->deleteLater();
+		if (_chkReply != reply) {
+			return;
+		}
+		_chkReply = nullptr;
+		fetchFinished(reply);
+	});
 }
 
-void AyuLanguage::fetchFinished() {
-	if (!_chkReply) return;
-
-	QString langPackBaseId = Lang::GetInstance().baseId();
-	QString langPackId = Lang::GetInstance().id();
-	auto statusCode = _chkReply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+void AyuLanguage::fetchFinished(not_null<QNetworkReply*> reply) {
+	const auto langPackBaseId = Lang::GetInstance().baseId();
+	const auto langPackId = Lang::GetInstance().id();
+	const auto statusCode = reply->attribute(
+		QNetworkRequest::HttpStatusCodeAttribute).toInt();
 
 	if (statusCode == 404 && !langPackId.isEmpty() && !langPackBaseId.isEmpty() && !needFallback) {
 		LOG(("AyuGram Language not found! Fallback to main language: %1...").arg(langPackBaseId));
 		needFallback = true;
-		_chkReply->disconnect();
 		fetchLanguage("", langPackBaseId);
-	} else {
-		const auto result = _chkReply->readAll().trimmed();
-		QJsonParseError error{};
-		const auto doc = QJsonDocument::fromJson(result, &error);
-		if (error.error == QJsonParseError::NoError) {
-			saveCachedLanguage(result, _currentLangId);
-			applyLanguageJson(doc);
-		} else {
-			LOG(("Incorrect language JSON File."));
-		}
-
-		_chkReply = nullptr;
+		return;
+	} else if (reply->error() != QNetworkReply::NoError) {
+		LOG(("AyuGram Language network error: %1").arg(reply->error()));
+		return;
 	}
-}
 
-void AyuLanguage::fetchError(QNetworkReply::NetworkError e) {
-	LOG(("Network error: %1").arg(e));
-
-	if (e == QNetworkReply::NetworkError::ContentNotFoundError) {
-		const auto baseId = Lang::GetInstance().baseId();
-		const auto id = Lang::GetInstance().id();
-
-		if (!id.isEmpty() && !baseId.isEmpty() && !needFallback) {
-			LOG(("AyuGram Language not found! Fallback to main language: %1...").arg(baseId));
-			needFallback = true;
-			_chkReply->disconnect();
-			fetchLanguage("", baseId);
-		} else {
-			LOG(("AyuGram Language not found!"));
-			_chkReply = nullptr;
-		}
+	const auto result = reply->readAll().trimmed();
+	QJsonParseError error{};
+	const auto doc = QJsonDocument::fromJson(result, &error);
+	if (error.error == QJsonParseError::NoError) {
+		saveCachedLanguage(result, _currentLangId);
+		applyLanguageJson(doc);
+		Lang::GetInstance().notifyUpdated();
+	} else {
+		LOG(("Incorrect language JSON File."));
 	}
 }
 
