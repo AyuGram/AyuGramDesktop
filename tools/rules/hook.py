@@ -9,7 +9,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 SOURCES = (".cpp", ".h", ".mm", ".cxx")
-LICENSE = "This file is part of "
+LICENSES = ("This file is part of ", "This is the source code of AyuGram ")
 HARNESS = "/SourceFiles/test/"
 MARKER = "// WHY:"
 MARKED_LINES = 3
@@ -95,7 +95,7 @@ def blocks(numbered):
 
 def fault(block):
     """Why this comment block breaks the rule, or None."""
-    if any(LICENSE in line for line in block):
+    if any(mark in line for line in block for mark in LICENSES):
         return None
     if block[0].strip().startswith(MARKER):
         return (f"a {MARKER} block runs {MARKED_LINES} lines at most"
@@ -176,7 +176,7 @@ def staged():
                     bad += 1
         for number, block in ([] if HARNESS in "/" + path
                 else blocks(lines)):
-            if any(LICENSE in one for one in block):
+            if any(mark in one for one in block for mark in LICENSES):
                 continue
             if all(comment_text(one) in dropped for one in block):
                 continue
