@@ -107,6 +107,7 @@ void TranscribeButton::paint(
 	auto hq = PainterHighQualityEnabler(p);
 	const auto opened = _openedAnimation.value(_opened ? 1. : 0.);
 	const auto stm = context.messageStyle();
+	const auto baseOpacity = p.opacity();
 	if (_roundview || _summarize) {
 		_lastPaintedPoint = { x, y };
 		const auto r = QRect(QPoint(x, y), size());
@@ -247,10 +248,9 @@ void TranscribeButton::paint(
 				pen.color(),
 				_st->bg);
 		} else if (state.arcLength < arc::kFullLength) {
-			const auto opacity = p.opacity();
-			p.setOpacity(state.shown * (1. - opened));
+			p.setOpacity(baseOpacity * state.shown * (1. - opened));
 			p.drawArc(r, state.arcFrom, state.arcLength);
-			p.setOpacity(opacity);
+			p.setOpacity(baseOpacity);
 		}
 
 		return;
@@ -291,7 +291,7 @@ void TranscribeButton::paint(
 	if (opened > 0.) {
 		if (opened != 1.) {
 			p.save();
-			p.setOpacity(opened);
+			p.setOpacity(baseOpacity * opened);
 			p.translate(r.center());
 			p.scale(opened, opened);
 			p.translate(-r.center());
@@ -304,7 +304,7 @@ void TranscribeButton::paint(
 	if (opened < 1.) {
 		if (opened != 0.) {
 			p.save();
-			p.setOpacity(1. - opened);
+			p.setOpacity(baseOpacity * (1. - opened));
 			p.translate(r.center());
 			p.scale(1. - opened, 1. - opened);
 			p.translate(-r.center());
@@ -326,7 +326,7 @@ void TranscribeButton::paint(
 			p.restore();
 		}
 	}
-	p.setOpacity(1.);
+	p.setOpacity(baseOpacity);
 }
 
 bool TranscribeButton::hasLock() const {
