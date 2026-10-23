@@ -13,6 +13,7 @@
 #include "data/data_document_media.h"
 #include "data/data_file_origin.h"
 #include "data/data_session.h"
+#include "data/data_wall_paper.h"
 #include "main/main_session.h"
 #include "ui/style/style_palette_colorizer.h"
 #include "window/themes/window_theme.h"
@@ -33,6 +34,8 @@ rpl::event_stream<Data::CloudTheme> themeChosenStream;
 rpl::event_stream<style::palette> paletteChosenStream;
 
 std::shared_ptr<style::palette> persistedPalette;
+std::optional<Ui::ChatThemeBackground> chosenBackground;
+std::optional<Ui::ChatThemeBackground> persistedBackground;
 std::unordered_set<uint64> refreshedThemeAccounts;
 
 std::optional<Data::CloudTheme> findCloudThemeById(
@@ -71,6 +74,7 @@ bool tryApplyCloudThemePalette(
 
 	palette->reset();
 	palette->load(preview->instance.palette.save());
+	persistedBackground = themeBackground(preview->instance);
 	setCustomSelected(theme);
 	return true;
 }
@@ -99,6 +103,7 @@ SavedThemeApplyResult tryApplyEmbeddedThemePalette(
 		Window::Theme::PreparePaletteCallback(false, accent)(embeddedPalette);
 		palette->reset();
 		palette->load(embeddedPalette.save());
+		persistedBackground = defaultThemeBackground();
 		setDefaultSelected(type);
 		if (accent) {
 			setDefaultSelectedColor(*accent);
@@ -119,6 +124,7 @@ SavedThemeApplyResult tryApplyEmbeddedThemePalette(
 
 		palette->reset();
 		palette->load(instance.palette.save());
+		persistedBackground = themeBackground(instance);
 		setDefaultSelected(type);
 		setDefaultSelectedColor(color);
 		if (onApplied) {
@@ -138,6 +144,7 @@ SavedThemeApplyResult tryApplyEmbeddedThemePalette(
 
 	palette->reset();
 	palette->load(preview->instance.palette.save());
+	persistedBackground = themeBackground(preview->instance);
 	setDefaultSelected(type);
 	if (onApplied) {
 		onApplied();
@@ -178,6 +185,7 @@ void applyCloudThemeAsync(
 
 		palette->reset();
 		palette->load(preview->instance.palette.save());
+		persistedBackground = themeBackground(preview->instance);
 		setCustomSelected(theme);
 		if (onApplied) {
 			onApplied();
@@ -259,6 +267,52 @@ void setPalette(const style::palette &palette) {
 
 rpl::producer<style::palette> paletteChosen() {
 	return paletteChosenStream.events();
+}
+
+std::optional<Ui::ChatThemeBackground> themeBackground(
+		const Window::Theme::Instance &instance) {
+	if (instance.background.isNull()) {
+		return std::nullopt;
+	}
+	auto image = instance.background.convertToFormat(
+		QImage::Format_ARGB32_Premultiplied);
+	image.setDevicePixelRatio(style::DevicePixelRatio());
+	return Ui::ChatThemeBackground{
+		.prepared = image,
+		.preparedForTiled = Ui::PrepareImageForTiled(image),
+		.colorForFill = Ui::CalculateImageMonoColor(image),
+		.tile = instance.tiled,
+	};
+}
+
+Ui::ChatThemeBackground defaultThemeBackground() {
+	const auto paper = Data::DefaultWallPaper();
+	return Ui::PrepareBackgroundImage({
+		.path = u":/gui/art/background.tgv"_q,
+		.gzipSvg = true,
+		.colors = paper.backgroundColors(),
+		.isPattern = true,
+		.patternOpacity = paper.patternOpacity(),
+		.generateGradient = true,
+		.gradientRotation = paper.gradientRotation(),
+	});
+}
+
+void setChosenBackground(std::optional<Ui::ChatThemeBackground> background) {
+	chosenBackground = std::move(background);
+}
+
+void setPersistedBackground(
+		std::optional<Ui::ChatThemeBackground> background) {
+	persistedBackground = std::move(background);
+}
+
+void persistChosenBackground() {
+	persistedBackground = chosenBackground;
+}
+
+std::optional<Ui::ChatThemeBackground> getPersistedBackground() {
+	return persistedBackground;
 }
 
 void ensureChatThemesRefreshed() {

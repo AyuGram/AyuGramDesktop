@@ -22,8 +22,10 @@
 #include "main/main_session.h"
 #include "settings/settings_common.h"
 #include "styles/style_ayu_styles.h"
+#include "styles/style_chat_helpers.h"
 #include "styles/style_layers.h"
 #include "styles/style_settings.h"
+#include "ui/toast/toast.h"
 #include "ui/vertical_list.h"
 #include "ui/widgets/buttons.h"
 #include "ui/wrap/vertical_layout.h"
@@ -69,6 +71,7 @@ void MessageShotBox::setupContent() {
 			_config.st = std::make_shared<Ui::ChatStyle>(_selectedPalette.get());
 		} else {
 			shotSettings.clearTheme();
+			AyuFeatures::MessageShot::setPersistedBackground(std::nullopt);
 			_config.st = std::make_shared<Ui::ChatStyle>(_config.controller->chatStyle());
 		}
 	}
@@ -83,9 +86,8 @@ void MessageShotBox::setupContent() {
 
 	AddSubsectionTitle(content, tr::ayu_MessageShotPreview());
 
-	const auto imageView = content->add(object_ptr<ImageView>(content), st::imageViewPadding);
+	const auto imageView = content->add(object_ptr<ImageView>(content));
 
-	AddSkip(content);
 	AddDivider(content);
 	AddSkip(content);
 	AddSubsectionTitle(content, tr::ayu_MessageShotPreferences());
@@ -210,6 +212,14 @@ void MessageShotBox::setupContent() {
 	const auto updatePreview = [=]
 	{
 		const auto currentGeneration = ++(*generation);
+		imageView->setBackground(
+			AyuSettings::getInstance().messageShotSettings().showBackground()
+				? Fn<QImage(QSize)>([=](QSize size) {
+					return AyuFeatures::MessageShot::renderBackground(
+						_config.controller,
+						size);
+				})
+				: nullptr);
 		AyuFeatures::MessageShot::Make(this, _config, [=](const QImage &image, bool final)
 		{
 			if (!weak || currentGeneration != *generation) {
@@ -266,11 +276,14 @@ void MessageShotBox::setupContent() {
 					if (cloud.has_value()) {
 						const auto accountId = _config.controller->session().userId().bare;
 						shot.setCloudTheme(accountId, cloud->id, cloud->accessHash, cloud->documentId, cloud->title);
+						AyuFeatures::MessageShot::persistChosenBackground();
 					} else if (embedded != Window::Theme::EmbeddedType(-1)) {
 						const auto color = AyuFeatures::MessageShot::getSelectedColorFromDefault();
 						shot.setEmbeddedTheme(static_cast<int>(embedded), color ? color->rgb() : 0);
+						AyuFeatures::MessageShot::persistChosenBackground();
 					} else {
 						shot.clearTheme();
+						AyuFeatures::MessageShot::setPersistedBackground(std::nullopt);
 					}
 
 					updatePreview();
@@ -396,10 +409,22 @@ void MessageShotBox::setupContent() {
 
 	AddSkip(content);
 
+	const auto exportImage = [=] {
+		auto image = imageView->getImage();
+		if (!AyuSettings::getInstance().messageShotSettings().showBackground()) {
+			return image;
+		}
+		auto result = AyuFeatures::MessageShot::renderBackground(
+			_config.controller,
+			image.size() / style::DevicePixelRatio());
+		QPainter(&result).drawImage(0, 0, image);
+		return result;
+	};
+
 	addButton(tr::ayu_MessageShotSave(),
 			  [=]
 			  {
-				  const auto image = imageView->getImage();
+				  const auto image = exportImage();
 				  const auto path = QFileDialog::getSaveFileName(
 					  this,
 					  tr::lng_save_file(tr::now),
@@ -416,7 +441,13 @@ void MessageShotBox::setupContent() {
 	addButton(tr::ayu_MessageShotCopy(),
 			  [=]
 			  {
-				  QGuiApplication::clipboard()->setImage(imageView->getImage());
+				  QGuiApplication::clipboard()->setImage(exportImage());
+				  _config.controller->showToast({
+					  .text = { tr::ayu_MessageShotCopiedToast(tr::now) },
+					  .iconLottie = u"toast/copy"_q,
+					  .iconLottieSize = st::toastLottieIconSize,
+					  .attach = RectPart::Top,
+				  });
 
 			  	  _tookShot = true;
 				  closeBox();

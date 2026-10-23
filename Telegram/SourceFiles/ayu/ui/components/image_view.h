@@ -16,6 +16,7 @@ public:
 
 	void setImage(const QImage &image);
 	QImage getImage() const;
+	void setBackground(Fn<QImage(QSize)> render);
 
 protected:
 	void paintEvent(QPaintEvent *e) override;
@@ -29,6 +30,8 @@ private:
 	QImage baseImage;
 	QImage prevDiffImage;
 	QImage newDiffImage;
+	Fn<QImage(QSize)> renderBackground;
+	QImage backgroundCache;
 
 	Ui::Animations::Simple animation;
 

@@ -7,8 +7,10 @@
 #pragma once
 
 #include "data/data_cloud_themes.h"
+#include "window/themes/window_theme.h"
 #include "window/themes/window_themes_embedded.h"
 #include "window/window_session_controller.h"
+#include "ui/chat/chat_theme.h"
 #include "ui/style/style_core_palette.h"
 
 #include <memory>
@@ -42,6 +44,15 @@ rpl::producer<Data::CloudTheme> themeChosen();
 
 void setPalette(const style::palette &palette);
 rpl::producer<style::palette> paletteChosen();
+
+[[nodiscard]] std::optional<Ui::ChatThemeBackground> themeBackground(
+	const Window::Theme::Instance &instance);
+[[nodiscard]] Ui::ChatThemeBackground defaultThemeBackground();
+void setChosenBackground(std::optional<Ui::ChatThemeBackground> background);
+void setPersistedBackground(
+	std::optional<Ui::ChatThemeBackground> background);
+void persistChosenBackground();
+std::optional<Ui::ChatThemeBackground> getPersistedBackground();
 
 void ensureChatThemesRefreshed();
 QString resolveThemeName();

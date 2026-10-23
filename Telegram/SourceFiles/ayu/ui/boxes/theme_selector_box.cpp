@@ -145,6 +145,8 @@ void ThemeSelectorBox::setupContent() {
 				}
 
 				_selectedPalette = preview->instance.palette;
+				AyuFeatures::MessageShot::setChosenBackground(
+					AyuFeatures::MessageShot::themeBackground(preview->instance));
 
 				auto name = theme.title;
 				_themeNames.fire(std::move(name));

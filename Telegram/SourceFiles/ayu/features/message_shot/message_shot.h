@@ -45,6 +45,9 @@ bool setChoosingTheme(bool val);
 
 // util
 QColor makeDefaultBackgroundColor();
+[[nodiscard]] QImage renderBackground(
+	not_null<Window::SessionController*> controller,
+	QSize size);
 
 void Make(not_null<QWidget*> box, const ShotConfig &config, const Fn<void(QImage&,bool)>& callback);
 

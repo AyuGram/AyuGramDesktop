@@ -9122,6 +9122,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "ayu_MessageShotPreview" = "Preview";
 "ayu_MessageShotPreferences" = "Preferences";
 "ayu_MessageShotCopy" = "Copy";
+"ayu_MessageShotCopiedToast" = "Image copied to clipboard.";
 "ayu_MessageShotSave" = "Save";
 "ayu_MessageShotTheme" = "Theme";
 "ayu_MessageShotThemeDefault" = "Default";

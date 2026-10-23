@@ -103,15 +103,23 @@ QImage ImageView::getImage() const {
 	return image;
 }
 
+void ImageView::setBackground(Fn<QImage(QSize)> render) {
+	renderBackground = std::move(render);
+	backgroundCache = QImage();
+	update();
+}
+
 void ImageView::paintEvent(QPaintEvent *e) {
 	Painter p(this);
 
-	const auto brush = QBrush(AyuFeatures::MessageShot::makeDefaultBackgroundColor());
-
-	QPainterPath path;
-	path.addRoundedRect(rect(), st::roundRadiusLarge, st::roundRadiusLarge);
-
-	p.fillPath(path, brush);
+	if (!renderBackground) {
+		p.fillRect(rect(), AyuFeatures::MessageShot::makeDefaultBackgroundColor());
+	} else {
+		if (backgroundCache.size() != size() * style::DevicePixelRatio()) {
+			backgroundCache = renderBackground(size());
+		}
+		p.drawImage(0, 0, backgroundCache);
+	}
 
 	if (!baseImage.isNull()) {
 		const auto realRect = rect().marginsRemoved(st::imageViewInnerPadding);
