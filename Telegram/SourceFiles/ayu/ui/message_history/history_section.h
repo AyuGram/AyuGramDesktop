@@ -10,6 +10,7 @@
 #include "window/section_memento.h"
 #include "ayu/ui/message_history/history_item.h"
 #include "mtproto/sender.h"
+#include "ui/controls/swipe_handler_data.h"
 // don't reformat includes above
 
 namespace Ui {
@@ -21,6 +22,10 @@ class FlatButton;
 namespace Profile {
 class BackButton;
 } // namespace Profile
+
+namespace HistoryView {
+class TopBarWidget;
+} // namespace HistoryView
 
 namespace MessageHistory {
 
@@ -35,7 +40,7 @@ public:
 		QWidget *parent,
 		not_null<Window::SessionController*> controller,
 		not_null<PeerData*> peer,
-		HistoryItem *item,
+		FullMsgId itemId,
 		ID topicId);
 
 	not_null<PeerData*> channel() const;
@@ -73,13 +78,16 @@ private:
 	void saveState(not_null<SectionMemento*> memento);
 	void restoreState(not_null<SectionMemento*> memento);
 	void setupShortcuts();
+	void setupSwipeBack();
 
 	object_ptr<Ui::ScrollArea> _scroll;
 	QPointer<InnerWidget> _inner;
 	object_ptr<FixedBar> _fixedBar;
 	object_ptr<Ui::PlainShadow> _fixedBarShadow;
-	HistoryItem *_item;
+	object_ptr<HistoryView::TopBarWidget> _selectionBar;
+	FullMsgId _itemId;
 	ID _topicId;
+	Ui::Controls::SwipeBackResult _swipeBackData;
 
 };
 
@@ -88,9 +96,9 @@ class SectionMemento : public Window::SectionMemento
 public:
 	using Element = HistoryView::Element;
 
-	SectionMemento(not_null<PeerData*> peer, HistoryItem *item, ID topicId)
+	SectionMemento(not_null<PeerData*> peer, FullMsgId itemId, ID topicId)
 		: _peer(peer),
-		  _item(item),
+		  _itemId(itemId),
 		  _topicId(topicId) {
 	}
 
@@ -115,10 +123,12 @@ public:
 	void setItems(
 		std::vector<OwnedItem> &&items,
 		std::set<uint64> &&eventIds,
+		base::flat_map<not_null<const HistoryItem*>, ID> &&itemIds,
 		bool upLoaded,
 		bool downLoaded) {
 		_items = std::move(items);
 		_messageIds = std::move(eventIds);
+		_itemIds = std::move(itemIds);
 		_upLoaded = upLoaded;
 		_downLoaded = downLoaded;
 	}
@@ -129,6 +139,10 @@ public:
 
 	std::set<uint64> takeMessageIds() {
 		return std::move(_messageIds);
+	}
+
+	base::flat_map<not_null<const HistoryItem*>, ID> takeItemIds() {
+		return std::move(_itemIds);
 	}
 
 	bool upLoaded() const {
@@ -149,11 +163,12 @@ public:
 
 private:
 	not_null<PeerData*> _peer;
-	HistoryItem *_item;
+	FullMsgId _itemId;
 	ID _topicId;
 	int _scrollTop = 0;
 	std::vector<OwnedItem> _items;
 	std::set<uint64> _messageIds;
+	base::flat_map<not_null<const HistoryItem*>, ID> _itemIds;
 	bool _upLoaded = false;
 	bool _downLoaded = true;
 	QString _searchQuery;

@@ -7,11 +7,13 @@
 #include "ayu/ui/message_history/history_section.h"
 
 #include "apiwrap.h"
+#include "ayu/features/message_shot/message_shot.h"
 #include "ayu/ui/message_history/history_inner.h"
 #include "base/timer.h"
 #include "core/shortcuts.h"
 #include "data/data_channel.h"
 #include "data/data_session.h"
+#include "history/view/history_view_top_bar_widget.h"
 #include "info/profile/info_profile_values.h"
 #include "lang/lang_keys.h"
 #include "profile/profile_back_button.h"
@@ -21,6 +23,8 @@
 #include "ui/effects/animations.h"
 #include "ui/ui_utility.h"
 #include "ui/boxes/confirm_box.h"
+#include "ui/chat/chat_style.h"
+#include "ui/controls/swipe_handler.h"
 #include "ui/controls/userpic_button.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/fields/input_field.h"
@@ -95,7 +99,7 @@ object_ptr<Window::SectionWidget> SectionMemento::createWidget(
 	if (column == Window::Column::Third) {
 		return nullptr;
 	}
-	auto result = object_ptr<Widget>(parent, controller, _peer, _item, _topicId);
+	auto result = object_ptr<Widget>(parent, controller, _peer, _itemId, _topicId);
 	result->setInternalState(geometry, this);
 	return result;
 }
@@ -288,13 +292,14 @@ Widget::Widget(
 	QWidget *parent,
 	not_null<Window::SessionController*> controller,
 	not_null<PeerData*> peer,
-	HistoryItem *item,
+	FullMsgId itemId,
 	ID topicId)
 	: Window::SectionWidget(parent, controller, rpl::single<PeerData*>(peer)),
 	  _scroll(this, st::historyScroll, false),
-	  _fixedBar(this, controller, peer, !item),
+	  _fixedBar(this, controller, peer, !itemId),
 	  _fixedBarShadow(this),
-	  _item(item),
+	  _selectionBar(this, controller),
+	  _itemId(itemId),
 	  _topicId(topicId) {
 	_fixedBar->move(0, 0);
 	_fixedBar->resizeToWidth(width());
@@ -308,6 +313,34 @@ Widget::Widget(
 	}, lifetime());
 	_fixedBar->show();
 
+	_selectionBar->setActiveChat(
+		HistoryView::TopBarWidget::ActiveChat{
+			.key = peer->owner().history(peer),
+			.section = HistoryView::TopBarWidget::Section::Pinned,
+		},
+		nullptr);
+	_selectionBar->setCustomTitle(peer->name());
+	_selectionBar->move(0, 0);
+	_selectionBar->hide();
+	_selectionBar->forwardSelectionRequest(
+	) | rpl::on_next([=] {
+		_inner->forwardSelected();
+	}, _selectionBar->lifetime());
+	_selectionBar->deleteSelectionRequest(
+	) | rpl::on_next([=] {
+		_inner->confirmDeleteSelected();
+	}, _selectionBar->lifetime());
+	_selectionBar->messageShotSelectionRequest(
+	) | rpl::on_next([=] {
+		AyuFeatures::MessageShot::Wrapper(
+			_inner.data(),
+			crl::guard(_inner.data(), [=] { _inner->clearSelected(); }));
+	}, _selectionBar->lifetime());
+	_selectionBar->clearSelectionRequest(
+	) | rpl::on_next([=] {
+		_inner->clearSelected();
+	}, _selectionBar->lifetime());
+
 	_fixedBarShadow->raise();
 
 	controller->adaptive().value(
@@ -317,13 +350,26 @@ Widget::Widget(
 							 },
 							 lifetime());
 
-	_inner = _scroll->setOwnedWidget(object_ptr<InnerWidget>(this, controller, peer, item, topicId));
+	_inner = _scroll->setOwnedWidget(object_ptr<InnerWidget>(this, controller, peer, itemId, topicId));
 	_inner->scrollToSignal(
 	) | rpl::on_next([=](int top)
 							 {
 								 _scroll->scrollToY(top);
 							 },
 							 lifetime());
+
+	_inner->selectedCountChanges(
+	) | rpl::on_next([=](int count) {
+		_selectionBar->showSelected({
+			.count = count,
+			.canDeleteCount = count,
+			.canForwardCount = count,
+		});
+		_selectionBar->setVisible(count > 0);
+		if (count > 0) {
+			_selectionBar->raise();
+		}
+	}, lifetime());
 
 	_scroll->move(0, _fixedBar->height());
 	_scroll->show();
@@ -335,6 +381,7 @@ Widget::Widget(
 							 lifetime());
 
 	setupShortcuts();
+	setupSwipeBack();
 }
 
 void Widget::updateAdaptiveLayout() {
@@ -403,8 +450,48 @@ void Widget::setupShortcuts() {
 	}, lifetime());
 }
 
+void Widget::setupSwipeBack() {
+	auto update = [=](Ui::Controls::SwipeContextData data) {
+		if (data.translation > 0) {
+			if (!_swipeBackData.callback) {
+				_swipeBackData = Ui::Controls::SetupSwipeBack(
+					this,
+					[=]() -> std::pair<QColor, QColor> {
+						const auto context = controller()->preparePaintContext({
+							.theme = _inner->theme(),
+						});
+						return {
+							context.st->msgServiceBg()->c,
+							context.st->msgServiceFg()->c,
+						};
+					});
+			}
+			_swipeBackData.callback(data);
+			return;
+		} else if (_swipeBackData.lifetime) {
+			_swipeBackData = {};
+		}
+	};
+
+	auto init = [=](Ui::Controls::SwipeHandlerInitData data) {
+		if (data.direction == Qt::RightToLeft) {
+			return Ui::Controls::DefaultSwipeBackHandlerFinishData([=] {
+				controller()->showBackFromStack();
+			});
+		}
+		return Ui::Controls::SwipeHandlerFinishData();
+	};
+
+	Ui::Controls::SetupSwipeHandler({
+		.widget = _inner.data(),
+		.scroll = _scroll.data(),
+		.update = std::move(update),
+		.init = std::move(init),
+	});
+}
+
 std::shared_ptr<Window::SectionMemento> Widget::createMemento() {
-	auto result = std::make_shared<SectionMemento>(channel(), _item, _topicId);
+	auto result = std::make_shared<SectionMemento>(channel(), _itemId, _topicId);
 	saveState(result.get());
 	return result;
 }
@@ -432,6 +519,7 @@ void Widget::resizeEvent(QResizeEvent *e) {
 	auto newScrollTop = _scroll->scrollTop() + delta;
 	_fixedBar->resizeToWidth(contentWidth);
 	_fixedBarShadow->resize(contentWidth, st::lineWidth);
+	_selectionBar->resizeToWidth(contentWidth);
 
 	auto bottom = height();
 	auto scrollHeight = bottom - _fixedBar->height();

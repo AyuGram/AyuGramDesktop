@@ -9,6 +9,7 @@
 #include "qguiapplication.h"
 #include "ayu/ayu_settings.h"
 #include "ayu/ui/boxes/message_shot_box.h"
+#include "ayu/ui/message_history/history_inner.h"
 #include "ayu/utils/telegram_helpers.h"
 #include "boxes/abstract_box.h"
 #include "data/data_document.h"
@@ -534,6 +535,13 @@ void Wrapper(not_null<HistoryInner*> widget, Fn<void()> clearSelected) {
 	WrapperImpl(
 		widget,
 		[](const auto widget) { return widget->getSelectedItems(); },
+		std::move(clearSelected));
+}
+
+void Wrapper(not_null<MessageHistory::InnerWidget*> widget, Fn<void()> clearSelected) {
+	WrapperImpl(
+		widget,
+		[](const auto widget) { return widget->getSelectedIds(); },
 		std::move(clearSelected));
 }
 

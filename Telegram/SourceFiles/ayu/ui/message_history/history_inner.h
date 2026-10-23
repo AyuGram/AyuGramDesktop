@@ -12,6 +12,7 @@
 #include "history/view/history_view_element.h"
 #include "menu/menu_antispam_validator.h"
 #include "mtproto/sender.h"
+#include "ui/dragging_scroll_manager.h"
 #include "ui/rp_widget.h"
 #include "ui/effects/animations.h"
 #include "ui/widgets/tooltip.h"
@@ -40,6 +41,14 @@ namespace Window {
 class SessionController;
 } // namespace Window
 
+namespace Data {
+class Thread;
+} // namespace Data
+
+namespace Api {
+struct SendOptions;
+} // namespace Api
+
 namespace MessageHistory {
 
 class SectionMemento;
@@ -52,7 +61,7 @@ public:
 		QWidget *parent,
 		not_null<Window::SessionController*> controller,
 		not_null<PeerData*> peer,
-		HistoryItem *item,
+		FullMsgId itemId,
 		ID topicId);
 
 	[[nodiscard]] Main::Session &session() const;
@@ -79,6 +88,12 @@ public:
 	void restoreState(not_null<SectionMemento*> memento);
 
 	void applySearch(const QString &query);
+
+	[[nodiscard]] rpl::producer<int> selectedCountChanges() const;
+	[[nodiscard]] MessageIdsList getSelectedIds() const;
+	void forwardSelected();
+	void confirmDeleteSelected();
+	void clearSelected();
 
 	// Ui::AbstractTooltipShower interface.
 	QString tooltipText() const override;
@@ -183,7 +198,22 @@ private:
 		None,
 		PrepareDrag,
 		Dragging,
+		PrepareSelect,
 		Selecting,
+	};
+
+	enum class SelectAction
+	{
+		Select,
+		Deselect,
+		Invert,
+	};
+
+	enum class DragSelectAction
+	{
+		None,
+		Selecting,
+		Deselecting,
 	};
 
 	enum class EnumItemsDirection
@@ -207,6 +237,8 @@ private:
 	void repaintItem(const Element *view);
 	void refreshItem(not_null<const Element*> view);
 	void resizeItem(not_null<Element*> view);
+	[[nodiscard]] int selectionViewOffset(
+		not_null<const Element*> view) const;
 	QPoint mapPointToItem(QPoint point, const Element *view) const;
 
 	void showContextMenu(QContextMenuEvent *e, bool showFromTouch = false);
@@ -221,6 +253,35 @@ private:
 	void copySelectedText();
 	TextForMimeData getSelectedText() const;
 
+	[[nodiscard]] bool hasSelectedItems() const;
+	[[nodiscard]] HistoryView::SelectionModeResult inSelectionMode() const;
+	[[nodiscard]] TextSelection itemRenderSelection(
+		not_null<const Element*> view) const;
+	void selectItem(not_null<HistoryItem*> item);
+	void changeSelection(not_null<HistoryItem*> item, SelectAction action);
+	void pushSelectedItems();
+	void updateDragSelection(not_null<Element*> view, QPoint point);
+	void applyDragSelection();
+	void clearDragSelection();
+	[[nodiscard]] not_null<Data::Thread*> replyThread() const;
+	[[nodiscard]] bool canReply() const;
+	[[nodiscard]] HistoryItem *editedItem() const;
+	[[nodiscard]] HistoryItem *replyTarget(not_null<HistoryItem*> item);
+	void replyToMessage(not_null<HistoryItem*> item);
+	[[nodiscard]] HistoryView::SelectedQuote selectedQuote(
+		not_null<HistoryItem*> item);
+	void forwardItems(
+		MessageIdsList ids,
+		Fn<void()> successCallback = nullptr);
+	void forwardItemsTo(
+		const MessageIdsList &ids,
+		std::vector<not_null<Data::Thread*>> threads,
+		Api::SendOptions options);
+	void deleteItems(MessageIdsList ids);
+	void deleteItemsConfirmed(const MessageIdsList &ids);
+	void removeItems(const base::flat_set<not_null<HistoryItem*>> &items);
+
+	void clearViewPointers();
 	void updateVisibleTopItem();
 	void preloadMore(Direction direction);
 	void itemsAdded(Direction direction, int addedCount);
@@ -265,7 +326,7 @@ private:
 
 	const not_null<Window::SessionController*> _controller;
 	const not_null<PeerData*> _peer;
-	HistoryItem *_item;
+	const FullMsgId _itemId;
 	ID _topicId;
 	const not_null<History*> _history;
 	MTP::Sender _api;
@@ -275,6 +336,7 @@ private:
 
 	std::vector<OwnedItem> _items;
 	std::set<uint64> _messageIds;
+	base::flat_map<not_null<const HistoryItem*>, ID> _itemIds;
 	std::map<not_null<const HistoryItem*>, not_null<Element*>> _itemsByData;
 	base::flat_map<not_null<const HistoryItem*>, TimeId> _itemDates;
 	base::flat_set<FullMsgId> _animatedStickersPlayed;
@@ -306,6 +368,7 @@ private:
 	bool _downLoaded = true;
 	bool _loadingUp = false;
 	bool _loadingDown = false;
+	bool _isChatWide = false;
 	int _loadRequestNum = 0;
 	Ui::Text::String _emptyText;
 	QString _searchQuery;
@@ -325,6 +388,15 @@ private:
 	Qt::CursorShape _cursor = style::cur_default;
 
 	base::unique_qptr<Ui::PopupMenu> _menu;
+
+	base::flat_set<FullMsgId> _selected;
+	base::flat_set<FullMsgId> _dragSelected;
+	DragSelectAction _dragSelectAction = DragSelectAction::None;
+	bool _dragSelectDirectionUp = false;
+	mutable bool _lastInSelectionMode = false;
+	mutable Ui::Animations::Simple _inSelectionModeAnimation;
+	Ui::DraggingScrollManager _selectScroll;
+	rpl::event_stream<int> _selectedCountChanges;
 
 	QPoint _trippleClickPoint;
 	base::Timer _trippleClickTimer;

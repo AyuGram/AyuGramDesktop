@@ -321,6 +321,17 @@ bool hasRevisions(ID userId, ID dialogId, ID messageId) {
 	}
 }
 
+void removeEditedMessage(ID fakeId) {
+	std::lock_guard lock(databaseMutex);
+	try {
+		storage.remove_all<EditedMessage>(
+			where(column<EditedMessage>(&EditedMessage::fakeId) == fakeId)
+		);
+	} catch (std::exception &ex) {
+		LOG(("Failed to remove edited message: %1").arg(ex.what()));
+	}
+}
+
 void addDeletedMessage(const DeletedMessage &message) {
 	std::lock_guard lock(databaseMutex);
 	try {
