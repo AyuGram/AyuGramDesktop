@@ -25,7 +25,6 @@
 #include "base/call_delayed.h"
 #include "base/random.h"
 #include "base/unixtime.h"
-#include "core/mime_type.h"
 #include "data/data_channel.h"
 #include "data/data_chat.h"
 #include "data/data_forum_topic.h"
@@ -765,13 +764,11 @@ void AddMessageDetailsAction(not_null<Ui::PopupMenu*> menu, HistoryItem *item) {
 				}
 
 				if (!mediaMime.isEmpty()) {
-					const auto mime = Core::MimeTypeForName(mediaMime);
-
 					menu2->addAction(Ui::ContextActionWithSubText(
 						menu2->menu(),
 						st::menuIconShowAll,
 						tr::ayu_MessageDetailsMimeTypePC(tr::now),
-						mime.name()
+						mediaMime
 					));
 				}
 
