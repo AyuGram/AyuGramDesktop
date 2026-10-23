@@ -38,6 +38,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_chat_helpers.h"
 #include "styles/style_menu_icons.h" // mediaMenuIconStealth.
 
+// AyuGram includes
+#include "ayu/ayu_settings.h"
+
+
 namespace HistoryView {
 namespace {
 
@@ -628,6 +632,14 @@ TextState Media::getStateGrouped(
 Ui::BubbleRounding Media::adjustedBubbleRounding(RectParts square) const {
 	auto result = bubbleRounding();
 	using Corner = Ui::BubbleCornerRounding;
+	if (AyuSettings::getInstance().removeMessageTail()) {
+		if (result.bottomLeft == Corner::Tail) {
+			result.bottomLeft = Corner::Large;
+		}
+		if (result.bottomRight == Corner::Tail) {
+			result.bottomRight = Corner::Large;
+		}
+	}
 	const auto adjust = [&](bool round, Corner already, RectPart corner) {
 		return (already == Corner::Tail || !round || (square & corner))
 			? Corner::None
