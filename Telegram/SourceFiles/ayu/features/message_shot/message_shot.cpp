@@ -27,6 +27,7 @@
 #include "history/view/history_view_element.h"
 #include "history/view/media/history_view_media.h"
 #include "main/main_session.h"
+#include "mainwindow.h"
 #include "styles/style_ayu_styles.h"
 #include "styles/style_chat.h"
 #include "styles/style_layers.h"
@@ -302,13 +303,21 @@ void Make(not_null<QWidget*> box, const ShotConfig &config, const Fn<void(QImage
 		}
 	}
 
+	const auto boxSkip = st::boxPadding.left() + st::boxPadding.right();
+	const auto shotWidth = std::clamp(
+		controller->widget()->width()
+			- boxSkip * 4
+			- st::messageShotPadding * 2,
+		st::msgMinWidth,
+		st::msgMaxWidth + boxSkip);
+
 	const auto showBackground = AyuSettings::getInstance().messageShotSettings().showBackground();
 	auto render = [=, messages = std::move(messages), delegate = std::move(delegate)](bool final)
 	{
 		takingShot = true;
 
 		// calculate the size of the image
-		int width = st::msgMaxWidth + (st::boxPadding.left() + st::boxPadding.right());
+		int width = shotWidth;
 		int height = 0;
 
 		for (int i = 0; i < messages.size(); i++) {
