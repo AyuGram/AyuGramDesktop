@@ -884,15 +884,9 @@ void AddRepeatMessageAction(not_null<Ui::PopupMenu*> menu, HistoryItem *item, Hi
 				auto resolvedDraft = history->resolveForwardDraft(forwardDraft);
 
 				if (AyuForward::isFullAyuForwardNeeded(currentItem)) {
-					crl::async([=]
-					{
-						AyuForward::forwardMessages(session, action, false, resolvedDraft);
-					});
+					AyuForward::forwardMessages(session, { action }, resolvedDraft);
 				} else if (AyuForward::isAyuForwardNeeded(currentItem)) {
-					crl::async([=]
-					{
-						AyuForward::intelligentForward(session, action, resolvedDraft);
-					});
+					AyuForward::intelligentForward(session, { action }, resolvedDraft);
 				} else {
 					session->api().forwardMessages(std::move(resolvedDraft), action, [] {});
 				}

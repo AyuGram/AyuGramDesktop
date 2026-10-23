@@ -32,13 +32,20 @@ struct UploadedFile
 	DocumentData *document = nullptr;
 };
 
+struct MediaToLoad
+{
+	FullMsgId origin;
+	DocumentData *document = nullptr;
+	PhotoData *photo = nullptr;
+};
+
 QString pathForSave(not_null<Main::Session*> session);
 QString documentFileName(not_null<DocumentData*> document);
 QString filePath(not_null<Main::Session*> session, not_null<PhotoData*> photo);
 qint64 fileSize(const QString &path);
 [[nodiscard]] DocumentPaths loadDocuments(
 	not_null<Main::Session*> session,
-	const std::vector<not_null<HistoryItem*>> &items,
+	const std::vector<MediaToLoad> &media,
 	const Fn<bool()> &cancelled);
 void sendMessageSync(not_null<Main::Session*> session, Api::MessageToSend &&message);
 
@@ -63,7 +70,7 @@ void loadPhotoSync(
 	Data::FileOrigin origin,
 	const Fn<bool()> &cancelled);
 void forwardMessagesSync(not_null<Main::Session*> session,
-						 const std::vector<not_null<HistoryItem*>> &items,
+						 const std::vector<FullMsgId> &ids,
 						 const ApiWrap::SendAction &action,
 						 Data::ForwardOptions options);
 void sendVoiceSync(not_null<Main::Session*> session,

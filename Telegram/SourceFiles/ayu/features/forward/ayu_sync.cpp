@@ -294,23 +294,23 @@ qint64 fileSize(const QString &path) {
 
 DocumentPaths loadDocuments(
 		not_null<Main::Session*> session,
-		const std::vector<not_null<HistoryItem*>> &items,
+		const std::vector<MediaToLoad> &media,
 		const Fn<bool()> &cancelled) {
 	auto result = DocumentPaths();
-	for (const auto &item : items) {
+	for (const auto &entry : media) {
 		if (cancelled && cancelled()) {
 			break;
 		}
-		if (const auto data = item->media()->document()) {
+		if (const auto data = entry.document) {
 			const auto path = loadDocumentSync(
 				session,
 				data,
-				item->fullId(),
+				entry.origin,
 				cancelled);
 			if (!path.isEmpty()) {
 				result.emplace(data, path);
 			}
-		} else if (auto photo = item->media()->photo()) {
+		} else if (const auto photo = entry.photo) {
 			if (fileSize(filePath(session, photo))
 					== photo->imageByteSize(Data::PhotoSize::Large)) {
 				continue;
@@ -319,7 +319,7 @@ DocumentPaths loadDocuments(
 			loadPhotoSync(
 				session,
 				photo,
-				item->fullId(),
+				entry.origin,
 				cancelled);
 		}
 	}
@@ -427,14 +427,25 @@ QString loadDocumentSync(
 }
 
 void forwardMessagesSync(not_null<Main::Session*> session,
-						 const std::vector<not_null<HistoryItem*>> &items,
+						 const std::vector<FullMsgId> &ids,
 						 const ApiWrap::SendAction &action,
 						 Data::ForwardOptions options) {
 	auto latch = std::make_shared<TimedCountDownLatch>(1);
 
 	crl::on_main([=]
 	{
-		session->api().forwardMessages(Data::ResolvedForwardDraft(items, options),
+		auto items = HistoryItemsList();
+		items.reserve(ids.size());
+		for (const auto &id : ids) {
+			if (const auto item = session->data().message(id)) {
+				items.push_back(item);
+			}
+		}
+		if (items.empty()) {
+			latch->countDown();
+			return;
+		}
+		session->api().forwardMessages(Data::ResolvedForwardDraft(std::move(items), options),
 									   action,
 									   [=]
 									   {

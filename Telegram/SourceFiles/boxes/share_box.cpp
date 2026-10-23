@@ -1874,29 +1874,27 @@ ShareBox::SubmitCallback ShareBox::DefaultForwardCallback(
 			}
 		};
 
+		const auto ayuActions = [&] {
+			auto actions = std::vector<Api::SendAction>();
+			actions.reserve(result.size());
+			for (const auto thread : result) {
+				actions.push_back(Api::SendAction(thread, options));
+			}
+			return actions;
+		};
 		if (AyuForward::isFullAyuForwardNeeded(items.front())) {
-			crl::async([=]{
-				for (const auto thread : result) {
-					AyuForward::forwardMessages(
-					&history->owner().session(),
-					Api::SendAction(thread, options),
-					false,
-					Data::ResolvedForwardDraft(items, forwardOptions));
-				}
-			});
+			AyuForward::forwardMessages(
+				&history->owner().session(),
+				ayuActions(),
+				Data::ResolvedForwardDraft(items, forwardOptions));
 
 			dismiss();
 			return;
 		} else if (AyuForward::isAyuForwardNeeded(items)) {
-			crl::async([=]
-			{
-				for (const auto thread : result) {
-					AyuForward::intelligentForward(
-						&history->owner().session(),
-						Api::SendAction(thread, options),
-						Data::ResolvedForwardDraft(items, forwardOptions));
-				}
-			});
+			AyuForward::intelligentForward(
+				&history->owner().session(),
+				ayuActions(),
+				Data::ResolvedForwardDraft(items, forwardOptions));
 
 			dismiss();
 			return;

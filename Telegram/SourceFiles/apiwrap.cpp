@@ -3877,17 +3877,13 @@ void ApiWrap::forwardMessages(
 
 	const auto fullAyuForward = AyuForward::isFullAyuForwardNeeded(draft.items.front());
 	if (fullAyuForward) {
-		crl::async([=] {
-			AyuForward::forwardMessages(_session, action, false, draft);
-		});
+		AyuForward::forwardMessages(_session, { action }, draft);
 		return;
 	}
 
 	const auto ayuIntelligentForwardNeeded = AyuForward::isAyuForwardNeeded(draft.items);
 	if (ayuIntelligentForwardNeeded) {
-		crl::async([=] {
-			AyuForward::intelligentForward(_session, action, draft);
-		});
+		AyuForward::intelligentForward(_session, { action }, draft);
 		return;
 	}
 
