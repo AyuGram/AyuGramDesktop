@@ -1074,7 +1074,11 @@ void PeerListRow::paintUserpic(
 	if (_disabledState == State::DisabledChecked) {
 		paintDisabledCheckUserpic(p, st, x, y, outerWidth);
 	} else if (_checkbox) {
-		_checkbox->paint(p, x, y, outerWidth);
+		const auto &checkbox = st.checkbox;
+		const auto shift = checkbox.check.size
+			? 0
+			: (st.photoSize - checkbox.imageRadius * 2) / 2;
+		_checkbox->paint(p, x + shift, y + shift, outerWidth);
 	} else if (const auto callback = generatePaintUserpicCallback(false)) {
 		callback(p, x, y, outerWidth, st.photoSize);
 	}
