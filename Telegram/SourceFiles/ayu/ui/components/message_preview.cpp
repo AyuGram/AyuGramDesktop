@@ -96,13 +96,17 @@ MessagePreview::MessagePreview(
 		_state->delegate.get(),
 		messageItem);
 
+	auto replies = HistoryMessageRepliesData();
+	replies.isNull = false;
+	messageItem->setReplies(std::move(replies), false);
+
 	auto edition = HistoryMessageEdition();
 	edition.editDate = base::unixtime::now();
 	edition.textWithEntities = TextWithEntities{
 		u"You need to go outside and touch some grass..."_q,
 	};
 	edition.useSameViews = true;
-	edition.useSameForwards = true;
+	edition.forwards = 67;
 	edition.useSameReplies = true;
 	edition.useSameMarkup = true;
 	edition.useSameReactions = true;
@@ -127,6 +131,8 @@ MessagePreview::MessagePreview(
 		AyuSettings::getInstance().editedMarkChanges()
 			| rpl::to_empty,
 		AyuSettings::getInstance().removeMessageTailChanges()
+			| rpl::to_empty,
+		AyuSettings::getInstance().showForwardsCountChanges()
 			| rpl::to_empty,
 		AyuSettings::getInstance().hideFastShareChanges()
 			| rpl::to_empty,

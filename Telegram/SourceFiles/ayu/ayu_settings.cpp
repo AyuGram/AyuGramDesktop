@@ -669,6 +669,12 @@ void AyuSettings::setRemoveMessageTail(bool val) {
 	save();
 }
 
+void AyuSettings::setShowForwardsCount(bool val) {
+	if (_showForwardsCount.current() == val) return;
+	_showForwardsCount = val;
+	save();
+}
+
 void AyuSettings::setDisableNotificationsDelay(bool val) {
 	if (_disableNotificationsDelay.current() == val) return;
 	_disableNotificationsDelay = val;
@@ -1107,6 +1113,7 @@ void to_json(nlohmann::json &j, const AyuSettings &s) {
 		{"increaseWebviewWidth", s._increaseWebviewWidth.current()},
 		{"materialSwitches", s._materialSwitches.current()},
 		{"removeMessageTail", s._removeMessageTail.current()},
+		{"showForwardsCount", s._showForwardsCount.current()},
 		{"disableNotificationsDelay", s._disableNotificationsDelay.current()},
 		{"localPremium", s._localPremium.current()},
 		{"showChannelReactions", s._showChannelReactions.current()},
@@ -1212,6 +1219,7 @@ void from_json(const nlohmann::json &j, AyuSettings &s) {
 	s._increaseWebviewWidth = j.value("increaseWebviewWidth", defaults._increaseWebviewWidth.current());
 	s._materialSwitches = j.value("materialSwitches", defaults._materialSwitches.current());
 	s._removeMessageTail = j.value("removeMessageTail", defaults._removeMessageTail.current());
+	s._showForwardsCount = j.value("showForwardsCount", defaults._showForwardsCount.current());
 	s._disableNotificationsDelay = j.value("disableNotificationsDelay", defaults._disableNotificationsDelay.current());
 	s._localPremium = j.value("localPremium", defaults._localPremium.current());
 	s._showChannelReactions = j.value("showChannelReactions", defaults._showChannelReactions.current());

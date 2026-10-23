@@ -197,6 +197,12 @@ void BuildMarks(
 		.getter = &AyuSettings::removeMessageTail,
 		.setter = &AyuSettings::setRemoveMessageTail,
 	});
+	ayu.addSettingToggle({
+		.id = u"ayu/showForwardsCount"_q,
+		.title = tr::ayu_ShowForwardsCount(),
+		.getter = &AyuSettings::showForwardsCount,
+		.setter = &AyuSettings::setShowForwardsCount,
+	});
 
 	ayu.addSettingToggle({
 		.id = u"ayu/hideFastShare"_q,

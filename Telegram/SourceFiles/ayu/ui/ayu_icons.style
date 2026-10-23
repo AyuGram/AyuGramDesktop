@@ -47,19 +47,19 @@ winEnterWithGuestIcon: icon {{ "ayu/ghost_tray", windowFg }};
 
 editedIcon: IconEmoji{
     icon: icon{{ "ayu/edited", windowFg }};
-    padding: margins(0px, 0px, 0px, 0px);
+    padding: margins(-2px, 0px, -2px, 0px);
     useIconColor: false;
 }
 
 deletedIcon: IconEmoji{
     icon: icon{{ "ayu/trash_bin", windowFg }};
-    padding: margins(0px, 0px, 0px, 0px);
+    padding: margins(-2px, 0px, -2px, 0px);
     useIconColor: false;
 }
 
 burntIcon: IconEmoji{
     icon: icon{{ "ayu/burnt", windowFg }};
-    padding: margins(0px, 0px, 0px, 0px);
+    padding: margins(-2px, 0px, -2px, 0px);
     useIconColor: false;
 }
 
@@ -78,5 +78,12 @@ ayuHistoryFileInPlugin: icon {{ "ayu/history_file_plugin", historyFileInIconFg }
 ayuHistoryFileInPluginSelected: icon {{ "ayu/history_file_plugin", historyFileInIconFgSelected }};
 ayuHistoryFileOutPlugin: icon {{ "ayu/history_file_plugin", historyFileOutIconFg }};
 ayuHistoryFileOutPluginSelected: icon {{ "ayu/history_file_plugin", historyFileOutIconFgSelected }};
+
+ayuHistoryForwardsTop: -18px;
+ayuHistoryForwardsInIcon: icon {{ "mini_forward", msgInDateFg }};
+ayuHistoryForwardsInSelectedIcon: icon {{ "mini_forward", msgInDateFgSelected }};
+ayuHistoryForwardsOutIcon: icon {{ "mini_forward", historyOutIconFg }};
+ayuHistoryForwardsOutSelectedIcon: icon {{ "mini_forward", historyOutIconFgSelected }};
+ayuHistoryForwardsInvertedIcon: icon {{ "mini_forward", historySendingInvertedIconFg }};
 
 menuIconClearAttention: icon {{ "menu/clear", menuIconAttentionColor }};
