@@ -1911,7 +1911,10 @@ void FillContextMenuItems(
 		if (const auto document = media ? media->getDocument() : nullptr) {
 			AddDocumentActions(result, document, view->data(), list);
 		}
-		if (!link && (view->hasVisibleText() || mediaHasTextForCopy)) {
+		const auto linkHasCopyAction = link
+			&& !link->copyToClipboardContextItemText().isEmpty();
+		if (!linkHasCopyAction
+			&& (view->hasVisibleText() || mediaHasTextForCopy)) {
 			if (!list->hasCopyRestriction(view->data())) {
 				const auto asGroup = (request.pointState != PointState::GroupPart);
 				result->addAction(tr::lng_context_copy_text(tr::now), [=] {
