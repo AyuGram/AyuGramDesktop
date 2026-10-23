@@ -16,6 +16,8 @@ using namespace sqlite_orm;
 
 std::mutex databaseMutex;
 
+constexpr auto kLatestVersion = 1;
+
 auto storage = make_storage(
 	"./tdata/ayudata.db",
 	make_table<SchemaVersion>(
@@ -164,8 +166,6 @@ void migrateToV1(decltype(storage) &storage) {
 }
 
 void runMigrations(decltype(storage) &storage) {
-	constexpr int kLatestVersion = 1;
-
 	const std::map<int, Fn<void(decltype(storage) &)>> migrations = {
 		{1, AyuMigrations::migrateToV1},
 	};
@@ -203,9 +203,7 @@ void runMigrations(decltype(storage) &storage) {
 			} catch (...) {
 				storage.rollback();
 				LOG(("Failed to apply migration for version: %1.").arg(v));
-				AyuDatabase::moveCurrentDatabase();
-
-				return;
+				throw;
 			}
 		}
 	}
@@ -229,8 +227,29 @@ void moveCurrentDatabase() {
 	}
 }
 
+void recreateDatabase() {
+	moveCurrentDatabase();
+	try {
+		storage.sync_schema(true);
+		storage.replace(SchemaVersion{1, kLatestVersion});
+	} catch (const std::exception &ex) {
+		LOG(("Failed to recreate database: %1").arg(ex.what()));
+	}
+}
+
 void initialize() {
 	std::lock_guard lock(databaseMutex);
+	try {
+		const auto result = storage.pragma.quick_check();
+		if (result.size() != 1 || result.front() != "ok") {
+			LOG(("Database is corrupted"));
+			recreateDatabase();
+		}
+	} catch (const std::exception &ex) {
+		LOG(("Database is probably corrupted: %1").arg(ex.what()));
+		recreateDatabase();
+	}
+
 	try {
 		storage.sync_schema(true);
 
@@ -239,12 +258,7 @@ void initialize() {
 		storage.sync_schema(true);
 	} catch (const std::exception &ex) {
 		LOG(("Database initialization failed: %1").arg(ex.what()));
-		moveCurrentDatabase();
-
-		storage.sync_schema(true);
-		if (!storage.get_pointer<SchemaVersion>(1)) {
-			storage.insert(SchemaVersion{1, 0});
-		}
+		recreateDatabase();
 	}
 
 	try {
