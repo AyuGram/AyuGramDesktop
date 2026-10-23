@@ -8878,6 +8878,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "ayu_SupportBoxReceiveBadgeInfo" = "After payment verification, you will receive a unique badge that will be displayed on your profile and visible to other users.";
 "ayu_CrashReporting" = "Crash Reporting";
 "ayu_CrashReportingDescription" = "When this option is enabled, you'll be prompted to send a report after the app crashes. You can decide whether to send it or not.";
+"ayu_ReduceNetworkActivity" = "Reduce Network Activity";
+"ayu_ReduceNetworkActivityDescription" = "When this option is enabled, AyuGram won't fetch supporter badges, missing music covers or interface translation updates, and won't show when accounts were registered. {updates} and the {translator} will keep working.";
+"ayu_ReduceNetworkActivityUpdates" = "App updates";
+"ayu_ReduceNetworkActivityTranslator" = "translator";
 "ayu_ResetSettings" = "Reset Settings";
 "ayu_ResetSettingsConfirmation" = "Are you sure you want to reset **all** AyuGram preferences to their defaults?";
 "ayu_DisableColorfulCover" = "Disable adaptive color";

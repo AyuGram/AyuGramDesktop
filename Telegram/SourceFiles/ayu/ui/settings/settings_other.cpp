@@ -177,9 +177,6 @@ void BuildDonations(SectionBuilder &builder) {
 
 void BuildCrashReporting(SectionBuilder &builder, AyuSectionBuilder &ayu) {
 #ifndef TDESKTOP_DISABLE_AUTOUPDATE
-	builder.addSkip();
-	builder.addSubsectionTitle(tr::ayu_CategoryOther());
-
 	ayu.addSettingToggle({
 		.id = u"ayu/crashReporting"_q,
 		.altIds = { u"ayu/crashlytics"_q },
@@ -190,7 +187,36 @@ void BuildCrashReporting(SectionBuilder &builder, AyuSectionBuilder &ayu) {
 	});
 	builder.addSkip();
 	builder.addDividerText(tr::ayu_CrashReportingDescription());
+	builder.addSkip();
 #endif
+}
+
+void BuildReduceNetworkActivity(
+		SectionBuilder &builder,
+		AyuSectionBuilder &ayu) {
+	ayu.addSettingToggle({
+		.id = u"ayu/reduceNetworkActivity"_q,
+		.title = tr::ayu_ReduceNetworkActivity(),
+		.getter = &AyuSettings::reduceNetworkActivity,
+		.setter = &AyuSettings::setReduceNetworkActivity,
+		.icon = { &st::menuIconNetwork },
+	});
+	builder.addSkip();
+	builder.add([](const BuildContext &ctx) {
+		v::match(ctx, [&](const WidgetContext &wctx) {
+			AddDividerText(
+				wctx.container,
+				tr::ayu_ReduceNetworkActivityDescription(
+					lt_updates,
+					tr::ayu_ReduceNetworkActivityUpdates(tr::url(
+						u"tg://settings/advanced?highlight=advanced/auto_update"_q)),
+					lt_translator,
+					tr::ayu_ReduceNetworkActivityTranslator(tr::url(
+						u"tg://ayusettings?s=translationProvider"_q)),
+					tr::marked));
+		}, [](const SearchContext &) {
+		});
+	});
 }
 
 void BuildOtherThings(SectionBuilder &builder) {
@@ -235,7 +261,10 @@ const auto kMeta = BuildHelper({
 
 	builder.addSkip();
 	BuildDonations(builder);
+	builder.addSkip();
+	builder.addSubsectionTitle(tr::ayu_CategoryOther());
 	BuildCrashReporting(builder, ayu);
+	BuildReduceNetworkActivity(builder, ayu);
 	BuildOtherThings(builder);
 });
 

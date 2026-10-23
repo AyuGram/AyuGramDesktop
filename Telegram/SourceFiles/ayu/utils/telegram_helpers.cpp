@@ -1531,6 +1531,12 @@ void getChatCreateDate(not_null<ChatData*> chat, Fn<void(TextWithEntities)> call
 
 void getRegistrationDate(not_null<PeerData*> peer, Fn<void(TextWithEntities)> callback) {
 	if (const auto user = peer->asUser()) {
+		if (AyuSettings::getInstance().reduceNetworkActivity()) {
+			if (callback) {
+				callback(TextWithEntities{});
+			}
+			return;
+		}
 		getUserRegistrationDate(user, callback);
 	} else if (const auto channel = peer->asChannel()) {
 		getChannelJoinOrCreateDate(channel, callback);

@@ -118,6 +118,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtGui/QClipboard>
 
 // AyuGram includes
+#include "ayu/ayu_settings.h"
 #include "ayu/ui/utils/ayu_profile_values.h"
 #include "ayu/utils/telegram_helpers.h"
 #include "styles/style_ayu_styles.h"
@@ -1404,7 +1405,10 @@ void AddRegistrationOrCreationButton(
 		not_null<PeerData*> peer,
 		TextWithLabel &idInfo,
 		const auto &fitLabelToButton) {
-	if (peer->isBot() || peer->isServiceUser()) {
+	if (peer->isBot()
+		|| peer->isServiceUser()
+		|| (peer->isUser()
+			&& AyuSettings::getInstance().reduceNetworkActivity())) {
 		return;
 	}
 

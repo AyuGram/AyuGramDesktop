@@ -6,6 +6,8 @@
 // Copyright @Radolyn, 2026
 #include "ayu/utils/rc_manager.h"
 
+#include "ayu/ayu_settings.h"
+
 #include <QJsonArray>
 #include <qjsondocument.h>
 #include <QTimer>
@@ -34,11 +36,19 @@ void RCManager::start() {
 	DEBUG_LOG(("RCManager: starting"));
 	_manager = std::make_unique<QNetworkAccessManager>();
 
-	makeRequest();
-
 	_timer = new QTimer(this);
 	connect(_timer, &QTimer::timeout, this, &RCManager::makeRequest);
-	_timer->start(60 * 60 * 1000); // 1 hour
+
+	AyuSettings::getInstance().reduceNetworkActivityValue(
+	) | rpl::on_next([=](bool disabled) {
+		if (disabled) {
+			_timer->stop();
+			clearSentRequest();
+		} else {
+			makeRequest();
+			_timer->start(60 * 60 * 1000); // 1 hour
+		}
+	}, _lifetime);
 }
 
 void RCManager::makeRequest() {
@@ -237,6 +247,7 @@ void RCManager::clearSentRequest() {
 }
 
 RCManager::~RCManager() {
+	_lifetime.destroy();
 	clearSentRequest();
 	_manager = nullptr;
 }
