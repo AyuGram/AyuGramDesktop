@@ -907,6 +907,11 @@ PeerData *ParticipantsAdditionalData::applyParticipant(
 		} else {
 			_memberRanks.remove(user);
 		}
+		if (const auto since = data.memberSince()) {
+			_memberSince[user] = since;
+		} else {
+			_memberSince.remove(user);
+		}
 	}
 	return result;
 }
@@ -2042,6 +2047,20 @@ base::unique_qptr<Ui::PopupMenu> ParticipantsBoxController::rowContextMenu(
 					addInfoAction(by, tr::lng_rights_about_by, since);
 				}
 			}
+		}
+		if (const auto since = user ? _additional.memberSince(user) : 0) {
+			result->addSeparator();
+			result->addAction(base::make_unique_q<Ui::Menu::MultilineAction>(
+				result->menu(),
+				result->st().menu,
+				st::historyHasCustomEmoji,
+				st::historyHasCustomEmojiPosition,
+				tr::lng_group_invite_joined_status(
+					tr::now,
+					lt_date,
+					tr::bold(
+						langDateTimeFull(base::unixtime::parse(since))),
+					tr::marked)));
 		}
 	});
 	if (_navigation) {
