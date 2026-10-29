@@ -9046,6 +9046,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "ayu_MessageDetailsFilePathPC" = "File Path";
 "ayu_MessageDetailsResolutionPC" = "Resolution";
 "ayu_MessageDetailsBitratePC" = "Bitrate";
+"ayu_MessageDetailsPlatformPC" = "Platform";
+"ayu_MessageDetailsLocationPC" = "Location";
 "ayu_MessageDetailsMimeTypePC" = "Mime Type";
 "ayu_MessageDetailsDatacenterPC" = "Datacenter";
 "ayu_MessageDetailsPackOwnerPC" = "Pack Owner";

@@ -25,6 +25,7 @@
 #include "base/call_delayed.h"
 #include "base/random.h"
 #include "base/unixtime.h"
+#include "core/file_utilities.h"
 #include "data/data_channel.h"
 #include "data/data_chat.h"
 #include "data/data_forum_topic.h"
@@ -673,9 +674,9 @@ void AddMessageDetailsAction(not_null<Ui::PopupMenu*> menu, HistoryItem *item) {
 
 	const auto mediaSize = media ? getMediaSize(item) : QString();
 	const auto mediaMime = media ? getMediaMime(item) : QString();
-	// todo: bitrate (?)
 	const auto mediaName = media ? getMediaName(item) : QString();
 	const auto mediaResolution = media ? getMediaResolution(item) : QString();
+	const auto mediaBitrate = media ? getMediaBitrate(item) : QString();
 	const auto mediaDC = media ? getMediaDC(item) : QString();
 
 	const auto hasAnyPostField =
@@ -687,6 +688,7 @@ void AddMessageDetailsAction(not_null<Ui::PopupMenu*> menu, HistoryItem *item) {
 		!mediaMime.isEmpty() ||
 		!mediaName.isEmpty() ||
 		!mediaResolution.isEmpty() ||
+		!mediaBitrate.isEmpty() ||
 		!mediaDC.isEmpty();
 
 	const auto callback = Ui::Menu::CreateAddActionCallback(menu);
@@ -795,6 +797,49 @@ void AddMessageDetailsAction(not_null<Ui::PopupMenu*> menu, HistoryItem *item) {
 						mediaResolution
 					));
 				}
+
+				if (!mediaBitrate.isEmpty()) {
+					menu2->addAction(Ui::ContextActionWithSubText(
+						menu2->menu(),
+						st::menuIconSoundOn,
+						tr::ayu_MessageDetailsBitratePC(tr::now),
+						mediaBitrate
+					));
+				}
+
+				const auto detailsIndex = int(menu2->actions().size());
+				requestMediaDetails(item, crl::guard(menu2, [=](
+						const AyuMetadata::MediaDetails &details) {
+					auto index = detailsIndex;
+					if (!details.platform.isEmpty()) {
+						menu2->insertAction(index++, Ui::ContextActionWithSubText(
+							menu2->menu(),
+							st::menuIconDevices,
+							tr::ayu_MessageDetailsPlatformPC(tr::now),
+							details.platform));
+					}
+					if (const auto location = details.location) {
+						const auto latitude = QString::number(
+							location->latitude,
+							'f',
+							6);
+						const auto longitude = QString::number(
+							location->longitude,
+							'f',
+							6);
+						menu2->insertAction(index, Ui::ContextActionWithSubText(
+							menu2->menu(),
+							st::menuIconAddress,
+							tr::ayu_MessageDetailsLocationPC(tr::now),
+							latitude + u", "_q + longitude,
+							[=] {
+								File::OpenUrl(
+									u"https://maps.google.com/?q=%1,%2"_q.arg(
+										latitude,
+										longitude));
+							}));
+					}
+				}), menu2->lifetime());
 
 				if (!mediaDC.isEmpty()) {
 					menu2->addAction(Ui::ContextActionWithSubText(

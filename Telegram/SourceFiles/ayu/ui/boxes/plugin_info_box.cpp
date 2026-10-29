@@ -43,44 +43,6 @@
 namespace Ui {
 namespace {
 
-QString ExtractField(const QByteArray &data, const QString &key) {
-	// supports probably all kinds of weird python syntax + both " and '
-	// "description"
-	// """description"""
-	// (
-	// 	"description\n\n"
-	// 	"description\n"
-	// )
-	static const auto quotedValue = QRegularExpression(
-		uR"field((?:"""((?:\\[\s\S]|(?!""")[^\\])*)"""|'''((?:\\[\s\S]|(?!''')[^\\])*)'''|(?!""")"((?:\\.|[^\r\n"\\])*)"|(?!''')'((?:\\.|[^\r\n'\\])*)'))field"_q);
-	const auto re = QRegularExpression(
-		uR"(__%1__\s*=\s*(?:%2|\((?:\s*%2)+\s*\)))"_q.arg(
-			key,
-			quotedValue.pattern()));
-	const auto match = re.match(QString::fromUtf8(data));
-	if (!match.hasMatch()) {
-		return {};
-	}
-	auto result = QString();
-	auto parts = quotedValue.globalMatch(match.captured());
-	while (parts.hasNext()) {
-		const auto partMatch = parts.next();
-		auto part = partMatch.captured(1);
-		for (auto i = 2
-			; part.isNull() && i <= quotedValue.captureCount()
-			; ++i) {
-			part = partMatch.captured(i);
-		}
-		part.replace(u"\\n"_q, u"\n"_q);
-		part.replace(u"\\t"_q, u"\t"_q);
-		part.replace(u"\\\""_q, u"\""_q);
-		part.replace(u"\\'"_q, u"'"_q);
-		part.replace(u"\\\\"_q, u"\\"_q);
-		result += part;
-	}
-	return result;
-}
-
 TextWithEntities ParsePluginDescriptionPlain(const QString &text) {
 	auto result = TextWithEntities{ text };
 	TextUtilities::ParseEntities(
@@ -141,7 +103,7 @@ void FillPluginInfoBox(
 	not_null<Ui::GenericBox*> box,
 	not_null<Window::SessionController*> controller,
 	const QString &pluginPath,
-	const PluginMetadata& metadata,
+	const AyuMetadata::PluginMetadata &metadata,
 	DocumentData *stickerDoc) {
 	box->setStyle(st::giveawayGiftCodeBox);
 	box->setNoContentMargin(true);
@@ -370,10 +332,13 @@ void FillPluginInfoBox(
 				st::defaultTableSmallButton);
 			chip->setTextTransform(
 				Ui::RoundButtonTextTransform::NoTransform);
-			chip->setClickedCallback([dep] {
-				File::OpenUrl(
-					u"https://pypi.org/project/"_q + dep + u"/"_q);
-			});
+			const auto package = AyuMetadata::PipPackageName(dep);
+			if (!package.isEmpty()) {
+				chip->setClickedCallback([=] {
+					File::OpenUrl(
+						u"https://pypi.org/project/"_q + package + u"/"_q);
+				});
+			}
 			chips.push_back(chip);
 		}
 
@@ -441,51 +406,12 @@ void FillPluginInfoBox(
 
 }
 
-PluginMetadata ParsePluginMetadata(const QByteArray &data) {
-	auto metadata = PluginMetadata();
-
-	metadata.id = ExtractField(data, u"id"_q);
-	metadata.name = ExtractField(data, u"name"_q).left(100);
-	metadata.description = ExtractField(data, u"description"_q).left(8000);
-	metadata.author = ExtractField(data, u"author"_q).left(200);
-	metadata.version = ExtractField(data, u"version"_q).left(32);
-	metadata.icon = ExtractField(data, u"icon"_q);
-	metadata.minVersion = ExtractField(data, u"min_version"_q);
-
-	const auto reqString = ExtractField(data, u"requirements"_q);
-	if (!reqString.isEmpty()) {
-		for (const auto &part : reqString.split(',')) {
-			const auto trimmed = part.trimmed();
-			if (!trimmed.isEmpty()) {
-				metadata.requirements.append(trimmed);
-			}
-		}
-	}
-
-	if (metadata.version.isEmpty()) {
-		metadata.version = u"1.0"_q;
-	}
-
-	static const auto idRegex = QRegularExpression(
-		u"^[a-zA-Z][a-zA-Z0-9_-]{1,31}$"_q);
-	if (metadata.id.isEmpty()
-		|| !idRegex.match(metadata.id).hasMatch()) {
-		return {};
-	}
-
-	if (metadata.name.isEmpty()) {
-		return {};
-	}
-
-	return metadata;
-}
-
 void ShowPluginInfoBox(
 	not_null<Window::SessionController*> controller,
 	const QString &pluginPath,
-	PluginMetadata metadata) {
+	AyuMetadata::PluginMetadata metadata) {
 	const auto showBox = [controller, pluginPath](
-		PluginMetadata md,
+		AyuMetadata::PluginMetadata md,
 		DocumentData *stickerDoc)
 	{
 		controller->show(Box(
@@ -510,7 +436,7 @@ void ShowPluginInfoBox(
 	const auto& shortName = parts[0];
 	const auto index = parts[1].toInt();
 	const auto session = &controller->session();
-	const auto shared = std::make_shared<PluginMetadata>(
+	const auto shared = std::make_shared<AyuMetadata::PluginMetadata>(
 		std::move(metadata));
 
 	session->api().request(MTPmessages_GetStickerSet(

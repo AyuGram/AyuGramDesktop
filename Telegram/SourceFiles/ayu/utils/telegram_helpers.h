@@ -8,6 +8,7 @@
 
 #include "api/api_common.h"
 #include "ayu/data/entities.h"
+#include "ayu/utils/metadata_parsers.h"
 #include "ayu/utils/rc_manager.h"
 #include "core/application.h"
 #include "data/data_media_types.h"
@@ -86,6 +87,11 @@ QString getMediaMime(not_null<HistoryItem*> message);
 QString getMediaName(not_null<HistoryItem*> message);
 QString getMediaResolution(not_null<HistoryItem*> message);
 QString getMediaDC(not_null<HistoryItem*> message);
+QString getMediaBitrate(not_null<HistoryItem*> message);
+void requestMediaDetails(
+	not_null<HistoryItem*> message,
+	Fn<void(AyuMetadata::MediaDetails)> done,
+	rpl::lifetime &lifetime);
 
 QString getPeerDC(not_null<PeerData*> peer);
 

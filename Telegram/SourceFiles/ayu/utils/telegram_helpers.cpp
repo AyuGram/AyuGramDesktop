@@ -26,14 +26,17 @@
 #include "data/data_channel.h"
 #include "data/data_chat.h"
 #include "data/data_document.h"
+#include "data/data_document_media.h"
 #include "data/data_forum.h"
 #include "data/data_forum_topic.h"
 #include "data/data_histories.h"
 #include "data/data_peer_id.h"
 #include "data/data_photo.h"
+#include "data/data_photo_media.h"
 #include "data/data_poll.h"
 #include "data/data_saved_sublist.h"
 #include "data/data_session.h"
+#include "data/data_streaming.h"
 #include "data/data_user.h"
 #include "data/stickers/data_custom_emoji.h"
 #include "data/stickers/data_stickers.h"
@@ -42,9 +45,12 @@
 #include "history/history_item_components.h"
 #include "history/history_unread_things.h"
 #include "lang/lang_keys.h"
+#include "media/streaming/media_streaming_loader.h"
+#include "media/streaming/media_streaming_reader.h"
 #include "main/main_account.h"
 #include "main/main_domain.h"
 #include "main/main_session.h"
+#include "storage/streamed_file_downloader.h"
 #include "styles/style_ayu_styles.h"
 #include "styles/style_info.h"
 #include "ui/emoji_config.h"
@@ -58,6 +64,7 @@
 #include <functional>
 #include <latch>
 #include <QTimer>
+#include <QtCore/QFile>
 #include <QtCore/QJsonDocument>
 #include <QtCore/QJsonObject>
 
@@ -129,6 +136,32 @@ void BadgeToastIcon::updateInnerGeometry() {
 	return (content.badge == Info::Profile::BadgeType::None)
 		? object_ptr<Ui::RpWidget>(nullptr)
 		: object_ptr<BadgeToastIcon>(nullptr, peer, content);
+}
+
+[[nodiscard]] QByteArray StreamedPrefix(const QByteArray &slice, int64 size) {
+	if (slice.size() == size
+		|| !(slice.size() % Media::Streaming::Loader::kPartSize)) {
+		return slice;
+	}
+	const auto read = [&](qsizetype at) {
+		auto result = uint32(0);
+		if (at >= 0 && at + 4 <= slice.size()) {
+			memcpy(&result, slice.constData() + at, 4);
+		}
+		return result;
+	};
+	auto result = QByteArray();
+	for (auto at = qsizetype(4), i = qsizetype(0); i != read(0); ++i) {
+		const auto offset = read(at);
+		const auto length = qsizetype(read(at + 4));
+		at += 8;
+		if (offset != result.size() || !length || length > slice.size() - at) {
+			break;
+		}
+		result.append(slice.constData() + at, length);
+		at += length;
+	}
+	return result;
 }
 
 }
@@ -657,6 +690,126 @@ QString getMediaDC(not_null<HistoryItem*> message) {
 	}
 
 	return {};
+}
+
+QString getMediaBitrate(not_null<HistoryItem*> message) {
+	const auto document = message->media()
+		? message->media()->document()
+		: nullptr;
+	const auto duration = document ? document->duration() : crl::time(0);
+	if (duration <= 0 || document->size <= 0) {
+		return {};
+	}
+	return u"%1 kbps"_q.arg(document->size * 8 / duration);
+}
+
+void requestMediaDetails(
+		not_null<HistoryItem*> message,
+		Fn<void(AyuMetadata::MediaDetails)> done,
+		rpl::lifetime &lifetime) {
+	using Parser = AyuMetadata::MediaDetails(*)(const QByteArray&);
+	const auto finish = [=](AyuMetadata::MediaDetails details) {
+		crl::on_main([=] { done(details); });
+	};
+	const auto media = message->media();
+	const auto photo = media ? media->photo() : nullptr;
+	const auto document = media ? media->document() : nullptr;
+	if (photo) {
+		const auto view = photo->activeMediaView();
+		const auto bytes = view
+			? view->imageBytes(Data::PhotoSize::Large)
+			: QByteArray();
+		if (!bytes.isEmpty()) {
+			crl::async([=] {
+				finish({ .platform = AyuMetadata::ParsePhoto(bytes).platform });
+			});
+		}
+		return;
+	}
+	const auto parse = !document
+		? Parser(nullptr)
+		: document->isVoiceMessage()
+		? &AyuMetadata::ParseVoice
+		: document->isVideoMessage()
+		? &AyuMetadata::ParseRoundVideo
+		: document->isImage()
+		? &AyuMetadata::ParsePhoto
+		: nullptr;
+	if (!parse) {
+		return;
+	}
+	const auto view = document->activeMediaView();
+	const auto bytes = view ? view->bytes() : QByteArray();
+	const auto path = bytes.isEmpty() ? document->filepath(true) : QString();
+	if (!bytes.isEmpty()) {
+		crl::async([=] { finish(parse(bytes)); });
+	} else if (!path.isEmpty()) {
+		crl::async([=] {
+			auto file = QFile(path);
+			const auto size = file.size();
+			const auto mapped = file.open(QIODevice::ReadOnly)
+				? file.map(0, size)
+				: nullptr;
+			if (mapped) {
+				finish(parse(QByteArray::fromRawData(
+					reinterpret_cast<const char*>(mapped),
+					size)));
+			}
+		});
+	} else {
+		const auto size = document->size;
+		const auto found = std::make_shared<std::atomic<bool>>(false);
+		const auto first = [=](AyuMetadata::MediaDetails details) {
+			if ((!details.platform.isEmpty() || details.location)
+				&& !found->exchange(true)) {
+				finish(std::move(details));
+			}
+		};
+		document->owner().cache().get(
+			document->cacheKey(),
+			[=](QByteArray &&data) { first(parse(data)); });
+		const auto key = document->bigFileBaseCacheKey();
+		if (key.valid()) {
+			document->owner().cacheBigFile().get(key, [=](QByteArray &&slice) {
+				first(parse(StreamedPrefix(slice, size)));
+			});
+		}
+		auto reader = document->owner().streaming().sharedReader(
+			document,
+			message->fullId(),
+			true);
+		if (!reader || !reader->fullInCache()) {
+			return;
+		}
+		const auto loader = lifetime.make_state<
+			Storage::StreamedFileDownloader>(
+				&document->session(),
+				document->id,
+				document->getDC(),
+				Data::FileOrigin(message->fullId()),
+				document->cacheKey(),
+				document->mediaKey(),
+				std::move(reader),
+				QString(),
+				size,
+				(document->isVoiceMessage()
+					? AudioFileLocation
+					: VideoFileLocation),
+				(document->saveToCache()
+					? LoadToCacheAsWell
+					: LoadToFileOnly),
+				LoadFromCloudOrLocal,
+				false,
+				document->cacheTag());
+		loader->updates(
+		) | rpl::on_next_error_done([] {
+		}, [](FileLoader::Error) {
+		}, [=] {
+			const auto data = loader->bytes();
+			crl::async([=] { first(parse(data)); });
+		}, lifetime);
+		loader->start();
+	}
 }
 
 QString getPeerDC(not_null<PeerData*> peer) {
