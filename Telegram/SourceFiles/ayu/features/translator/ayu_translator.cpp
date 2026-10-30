@@ -8,6 +8,7 @@
 
 #include "api/api_text_entities.h"
 #include "ayu/features/translator/implementations/google.h"
+#include "ayu/features/translator/implementations/microsoft.h"
 #include "ayu/features/translator/implementations/yandex.h"
 #include "data/data_peer.h"
 #include "data/data_session.h"
@@ -29,6 +30,8 @@ BaseTranslator *translatorForProvider(TranslationProvider provider) {
 		return &YandexTranslator::instance();
 	case TranslationProvider::Google:
 		return &GoogleTranslator::instance();
+	case TranslationProvider::Microsoft:
+		return &MicrosoftTranslator::instance();
 	case TranslationProvider::Telegram:
 	case TranslationProvider::Native:
 		return nullptr;
