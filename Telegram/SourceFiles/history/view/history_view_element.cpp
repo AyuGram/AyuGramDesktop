@@ -1038,12 +1038,21 @@ void ForumThreadBar::Paint(
 			+ st::msgServicePadding.right());
 
 	if (sublist) {
+		auto clip = QPainterPath();
+		clip.addEllipse(
+			left + skip,
+			y + st::msgServiceMargin.top() + skip,
+			userpic,
+			userpic);
+		p.save();
+		p.setClipPath(clip, Qt::IntersectClip);
 		sublist->sublistPeer()->paintUserpic(
 			p,
 			view,
 			left + skip,
 			y + st::msgServiceMargin.top() + skip,
 			userpic);
+		p.restore();
 	}
 
 	const auto textLeft = left + skip + userpic + skip * 2;
