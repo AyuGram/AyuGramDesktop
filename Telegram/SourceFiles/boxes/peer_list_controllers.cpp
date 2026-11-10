@@ -117,6 +117,51 @@ private:
 
 };
 
+void ShowChooseTopicBox(
+		not_null<PeerListController*> controller,
+		base::weak_ptr<base::has_weak_ptr> guard,
+		not_null<Data::Forum*> forum,
+		not_null<FnMut<void(not_null<Data::Thread*>)>*> storedCallback,
+		not_null<const Fn<bool(not_null<Data::Thread*>)>*> storedFilter) {
+	const auto weak = std::make_shared<base::weak_qptr<Ui::BoxContent>>();
+	auto callback = [=](not_null<Data::Thread*> thread) {
+		const auto exists = guard.get();
+		if (!exists) {
+			if (*weak) {
+				(*weak)->closeBox();
+			}
+			return;
+		}
+		auto onstack = std::move(*storedCallback);
+		onstack(thread);
+		if (guard) {
+			*storedCallback = std::move(onstack);
+		} else if (*weak) {
+			(*weak)->closeBox();
+		}
+	};
+	const auto filter = [=](not_null<Data::Thread*> thread) {
+		return guard && (!*storedFilter || (*storedFilter)(thread));
+	};
+	auto owned = Box<PeerListBox>(
+		std::make_unique<ChooseTopicBoxController>(
+			forum,
+			std::move(callback),
+			filter),
+		[=](not_null<PeerListBox*> box) {
+			box->addButton(tr::lng_cancel(), [=] {
+				box->closeBox();
+			});
+
+			forum->destroyed(
+			) | rpl::on_next([=] {
+				box->closeBox();
+			}, box->lifetime());
+		});
+	*weak = owned.data();
+	controller->delegate()->peerListUiShow()->showBox(std::move(owned));
+}
+
 } // namespace
 
 Data::CommunityInfo *JoinedCommunityChats(not_null<PeerData*> peer) {
@@ -953,43 +998,7 @@ void ChooseRecipientBoxController::rowClicked(not_null<PeerListRow*> row) {
 	auto guard = base::make_weak(this);
 	const auto peer = row->peer();
 	if (const auto forum = peer->forum()) {
-		const auto weak = std::make_shared<base::weak_qptr<Ui::BoxContent>>();
-		auto callback = [=](not_null<Data::Thread*> thread) {
-			const auto exists = guard.get();
-			if (!exists) {
-				if (*weak) {
-					(*weak)->closeBox();
-				}
-				return;
-			}
-			auto onstack = std::move(_callback);
-			onstack(thread);
-			if (guard) {
-				_callback = std::move(onstack);
-			} else if (*weak) {
-				(*weak)->closeBox();
-			}
-		};
-		const auto filter = [=](not_null<Data::Thread*> thread) {
-			return guard && (!_filter || _filter(thread));
-		};
-		auto owned = Box<PeerListBox>(
-			std::make_unique<ChooseTopicBoxController>(
-				forum,
-				std::move(callback),
-				filter),
-			[=](not_null<PeerListBox*> box) {
-				box->addButton(tr::lng_cancel(), [=] {
-					box->closeBox();
-				});
-
-				forum->destroyed(
-				) | rpl::on_next([=] {
-					box->closeBox();
-				}, box->lifetime());
-			});
-		*weak = owned.data();
-		delegate()->peerListUiShow()->showBox(std::move(owned));
+		ShowChooseTopicBox(this, guard, forum, &_callback, &_filter);
 		return;
 	} else if (const auto monoforum = peer->monoforum()) {
 		const auto weak = std::make_shared<base::weak_qptr<Ui::BoxContent>>();
@@ -1163,10 +1172,14 @@ void ChooseTopicSearchController::searchOnServer() {
 		MTP_int(kSearchPerPage)
 	)).done([=](const MTPmessages_ForumTopics &result) {
 		_requestId = 0;
+		const auto weak = base::make_weak(this);
 		const auto savedTopicId = _offsetTopicId;
 		const auto byCreation = result.data().is_order_by_create_date();
-		_forum->applyReceivedTopics(result, [&](
+		const auto applied = _forum->applyReceivedTopics(result, [&](
 				not_null<Data::ForumTopic*> topic) {
+			if (!weak) {
+				return;
+			}
 			_offsetTopicId = topic->rootId();
 			if (byCreation) {
 				_offsetDate = topic->creationDate();
@@ -1179,12 +1192,17 @@ void ChooseTopicSearchController::searchOnServer() {
 			}
 			delegate()->peerListSearchAddRow(topic->rootId().bare);
 		});
+		if (!applied || !weak) {
+			return;
+		}
 		if (_offsetTopicId == savedTopicId) {
 			_allLoaded = true;
 		}
 		delegate()->peerListSearchRefreshRows();
 	}).fail([=] {
+		_requestId = 0;
 		_allLoaded = true;
+		delegate()->peerListSearchRefreshRows();
 	}).send();
 }
 
@@ -1541,43 +1559,7 @@ void ChooseCommunityChatBoxController::rowClicked(not_null<PeerListRow*> row) {
 	auto guard = base::make_weak(this);
 	const auto peer = row->peer();
 	if (const auto forum = peer->forum()) {
-		const auto weak = std::make_shared<base::weak_qptr<Ui::BoxContent>>();
-		auto callback = [=](not_null<Data::Thread*> thread) {
-			const auto exists = guard.get();
-			if (!exists) {
-				if (*weak) {
-					(*weak)->closeBox();
-				}
-				return;
-			}
-			auto onstack = std::move(_callback);
-			onstack(thread);
-			if (guard) {
-				_callback = std::move(onstack);
-			} else if (*weak) {
-				(*weak)->closeBox();
-			}
-		};
-		const auto filter = [=](not_null<Data::Thread*> thread) {
-			return guard && (!_filter || _filter(thread));
-		};
-		auto owned = Box<PeerListBox>(
-			std::make_unique<ChooseTopicBoxController>(
-				forum,
-				std::move(callback),
-				filter),
-			[=](not_null<PeerListBox*> box) {
-				box->addButton(tr::lng_cancel(), [=] {
-					box->closeBox();
-				});
-
-				forum->destroyed(
-				) | rpl::on_next([=] {
-					box->closeBox();
-				}, box->lifetime());
-			});
-		*weak = owned.data();
-		delegate()->peerListUiShow()->showBox(std::move(owned));
+		ShowChooseTopicBox(this, guard, forum, &_callback, &_filter);
 		return;
 	}
 	auto onstack = base::take(_callback);
@@ -1684,7 +1666,6 @@ void PaintRestrictionBadge(
 				st::premiumButtonFg->c,
 				&check);
 		} else {
-			auto hq = PainterHighQualityEnabler(p);
 			const auto &icon = st::stickersPremiumLock;
 			const auto width = icon.width();
 			const auto height = icon.height();
@@ -1700,6 +1681,7 @@ void PaintRestrictionBadge(
 			cache.badge.fill(Qt::transparent);
 			const auto inner = QRect(add, add, rect.width(), rect.height());
 			auto q = QPainter(&cache.badge);
+			auto hq = PainterHighQualityEnabler(q);
 			auto pen = check.border->p;
 			pen.setWidthF(check.width);
 			q.setPen(pen);

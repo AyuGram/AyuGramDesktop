@@ -8,17 +8,30 @@
 
 #include "ui/widgets/buttons.h"
 
+class PeerData;
+
 namespace Ui {
 class FlatLabel;
+class VerticalLayout;
 } // namespace Ui
 
 namespace Data {
 class DocumentMedia;
 }
 
+namespace Info {
+class Controller;
+} // namespace Info
+
 namespace Info::Profile {
 
 struct MusicButtonData;
+
+void AddAyuSavedMusic(
+	not_null<Ui::VerticalLayout*> layout,
+	not_null<Info::Controller*> controller,
+	not_null<PeerData*> peer,
+	rpl::producer<std::optional<QColor>> topBarColor);
 
 struct ResultCover
 {

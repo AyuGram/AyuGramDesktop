@@ -44,6 +44,7 @@
 #include "history/history_item.h"
 #include "history/history_item_components.h"
 #include "history/history_unread_things.h"
+#include "iv/iv_rich_page.h"
 #include "lang/lang_keys.h"
 #include "media/streaming/media_streaming_loader.h"
 #include "media/streaming/media_streaming_reader.h"
@@ -1006,6 +1007,10 @@ void searchPeerInner(const QString &peerId, Main::Session *session, const Userna
 				[&](const MTPDbotInlineMessageRichMessage &data)
 				{
 					return QString();
+				},
+				[&](const MTPDbotInlineMessageWidget &data)
+				{
+					return QString();
 				});
 
 			if (text.isEmpty() || text.contains(usernameResolverEmpty)) {
@@ -1218,6 +1223,8 @@ static bool prependPseudoReplyImpl(
 
 	auto msgText = !replyTo.quote.empty()
 		? replyTo.quote.text
+		: (replyTo.richQuote && !replyTo.richQuote->text.empty())
+		? replyTo.richQuote->text.text
 		: replyItem->originalText().text;
 	if (msgText.isEmpty()) {
 		msgText = replyItem->notificationText().text;
@@ -1525,6 +1532,10 @@ void getUserRegistrationDateInner(
 					return QString();
 				},
 				[&](const MTPDbotInlineMessageRichMessage &data)
+				{
+					return QString();
+				},
+				[&](const MTPDbotInlineMessageWidget &data)
 				{
 					return QString();
 				});

@@ -681,6 +681,10 @@ bool InnerWidget::elementHideTopicButton(not_null<const Element*> view) {
 	return false;
 }
 
+HistoryView::GramReadLine *InnerWidget::elementGramReadLine() {
+	return nullptr;
+}
+
 void InnerWidget::saveState(not_null<SectionMemento*> memento) {
 	clearSelected();
 	clearViewPointers();
@@ -1139,7 +1143,9 @@ TextForMimeData InnerWidget::getSelectedText() const {
 			entries.push_back({ item });
 		}
 	}
-	return HistorySelectedItemsText(entries, entries.size() > 1);
+	return HistorySelectedItemsTextParts(
+		entries,
+		entries.size() > 1).composed();
 }
 
 void InnerWidget::keyPressEvent(QKeyEvent *e) {
@@ -1868,6 +1874,7 @@ void InnerWidget::replyToMessage(not_null<HistoryItem*> item) {
 	if (const auto selected = selectedQuote(item)) {
 		reply.quote = selected.highlight.quote;
 		reply.quoteOffset = selected.highlight.quoteOffset;
+		reply.richQuote = selected.highlight.richQuote;
 	}
 	const auto draft = _history->localDraft(topicRootId, monoforumPeerId);
 	_history->setLocalDraft(std::make_unique<Data::Draft>(
@@ -2102,7 +2109,9 @@ void InnerWidget::mouseActionStart(const QPoint &screenPos, Qt::MouseButton butt
 	if (pressed
 		&& (!_mouseActionItem
 			|| !Element::Pressed()
-			|| !_mouseActionItem->allowTextSelectionByHandler(pressed))) {
+			|| !_mouseActionItem->allowTextSelectionByHandler(
+				pressed,
+				false))) {
 		_mouseAction = MouseAction::PrepareDrag;
 	} else if (inSelectionMode().inSelectionMode && !_pressWasInactive) {
 		repaintItem(base::take(_selectedItem));

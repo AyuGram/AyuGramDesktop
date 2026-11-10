@@ -216,6 +216,7 @@ void sanitizeRichText(Iv::RichPage::RichText &text) {
 		case EntityType::Email:
 		case EntityType::Phone:
 		case EntityType::BankCard:
+		case EntityType::TonAddress:
 			return true;
 		default:
 			return false;

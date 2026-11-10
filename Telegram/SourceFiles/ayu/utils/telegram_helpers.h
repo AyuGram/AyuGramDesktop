@@ -15,6 +15,10 @@
 #include "dialogs/dialogs_main_list.h"
 #include "info/profile/info_profile_badge.h"
 
+#include <chrono>
+#include <condition_variable>
+#include <mutex>
+
 namespace Api {
 struct SendOptions;
 }
