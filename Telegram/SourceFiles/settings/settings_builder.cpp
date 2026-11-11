@@ -132,7 +132,9 @@ std::vector<SearchEntry> SearchRegistry::collectAll(
 
 QString SearchRegistry::sectionTitle(Type sectionId) const {
 	const auto it = _sections.find(sectionId);
-	return (it != _sections.end()) ? ResolveSectionTitle(*it->second) : QString();
+	return (it != _sections.end())
+		? ResolveSectionTitle(*it->second)
+		: QString();
 }
 
 QString SearchRegistry::sectionPath(Type sectionId, bool parentsOnly) const {

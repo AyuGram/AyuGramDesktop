@@ -625,13 +625,15 @@ bool UnpackUpdate(const QString &filepath) {
 		return false;
 	}
 
-	const int32 hSigLen = 128, hShaLen = 20;
+	constexpr auto hSigLen = 128;
+	constexpr auto hShaLen = 20;
 	if (compressed.size() <= hSigLen + hShaLen) {
 		LOG(("Update Error: bad compressed size: %1").arg(compressed.size()));
 		return false;
 	}
 
-	QString tempDirPath = cWorkingDir() + u"tupdates/temp"_q, readyFilePath = cWorkingDir() + u"tupdates/temp/ready"_q;
+	const auto tempDirPath = cWorkingDir() + u"tupdates/temp"_q;
+	const auto readyFilePath = cWorkingDir() + u"tupdates/temp/ready"_q;
 	base::Platform::DeleteDirectory(tempDirPath);
 
 	QDir tempDir(tempDirPath);
@@ -641,29 +643,42 @@ bool UnpackUpdate(const QString &filepath) {
 	}
 
 	uchar sha1Buffer[20];
-	bool goodSha1 = !memcmp(compressed.constData() + hSigLen, hashSha1(compressed.constData() + hSigLen + hShaLen, compressed.size() - hSigLen - hShaLen, sha1Buffer), hShaLen);
+	const auto goodSha1 = !memcmp(
+		compressed.constData() + hSigLen,
+		hashSha1(
+			compressed.constData() + hSigLen + hShaLen,
+			compressed.size() - hSigLen - hShaLen,
+			sha1Buffer),
+		hShaLen);
 	if (!goodSha1) {
 		LOG(("Update Error: bad SHA1 hash of update file!"));
 		return false;
 	}
 
-	RSA *pbKey = [] {
-		const auto bio = MakeBIO(
-			const_cast<char*>(
-					UpdatesPublicKey),
-			-1);
-		return PEM_read_bio_RSAPublicKey(bio.get(), 0, 0, 0);
-	}();
-	if (!pbKey) {
-		LOG(("Update Error: cant read public rsa key!"));
-		return false;
+	{
+		const auto pbKey = [] {
+			const auto bio = MakeBIO(UpdatesPublicKey, -1);
+			return PEM_read_bio_RSAPublicKey(bio.get(), 0, 0, 0);
+		}();
+		if (!pbKey) {
+			LOG(("Update Error: cant read public rsa key!"));
+			return false;
+		}
+		const auto guard = gsl::finally([&] {
+			RSA_free(pbKey);
+		});
+		const auto verified = RSA_verify(
+			NID_sha1,
+			(const uchar*)(compressed.constData() + hSigLen),
+			hShaLen,
+			(const uchar*)(compressed.constData()),
+			hSigLen,
+			pbKey);
+		if (verified != 1) {
+			LOG(("Update Error: bad RSA signature of update file!"));
+			return false;
+		}
 	}
-	if (RSA_verify(NID_sha1, (const uchar*)(compressed.constData() + hSigLen), hShaLen, (const uchar*)(compressed.constData()), hSigLen, pbKey) != 1) { // verify signature
-        RSA_free(pbKey);
-        LOG(("Update Error: bad RSA signature of update file!"));
-        return false;
-	}
-	RSA_free(pbKey);
 
 	auto unpackError = QString();
 	auto authenticated = Updates::VerifiedUpdate();
@@ -855,7 +870,9 @@ void HttpChecker::start() {
 	auto url = QUrl(path);
 	DEBUG_LOG(("Update Info: requesting update state"));
 	auto request = QNetworkRequest(url);
-	request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
+	request.setAttribute(
+		QNetworkRequest::RedirectPolicyAttribute,
+		QNetworkRequest::NoLessSafeRedirectPolicy);
 	// Qt's HTTP/2 backend does not apply the read-buffer limit.
 	request.setAttribute(QNetworkRequest::Http2AllowedAttribute, false);
 	_manager = std::make_unique<QNetworkAccessManager>();
@@ -1069,7 +1086,9 @@ void HttpLoaderActor::sendRequest() {
 	request.setAttribute(
 		QNetworkRequest::HttpPipeliningAllowedAttribute,
 		true);
-	request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
+	request.setAttribute(
+		QNetworkRequest::RedirectPolicyAttribute,
+		QNetworkRequest::NoLessSafeRedirectPolicy);
 	_reply.reset(_manager.get(request));
 	connect(
 		_reply.get(),

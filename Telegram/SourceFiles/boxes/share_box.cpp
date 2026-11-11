@@ -1899,8 +1899,7 @@ ShareBox::SubmitCallback ShareBox::DefaultForwardCallback(
 			&& history->session().premium();
 
 		// AyuGram-changed
-		const auto dismiss = [=]
-		{
+		const auto dismiss = [=] {
 			if (show->valid()) {
 				show->hideLayer();
 			}

@@ -179,7 +179,7 @@ Widget::Widget(
 		}, lifetime());
 	}
 
-	_footer->setText(QString("AyuGram Desktop v%1").arg(currentVersionText()));
+	_footer->setText(u"AyuGram Desktop v%1"_q.arg(currentVersionText()));
 }
 
 rpl::producer<> Widget::showSettingsRequested() const {
@@ -873,7 +873,9 @@ void Widget::updateControlsGeometry() {
 			height() - st::introTermsBottom - _terms->height());
 	}
 
-	_footer->move((width() - _footer->width()) / 2, height() - _footer->height() - st::lineWidth * 6);
+	_footer->move(
+		(width() - _footer->width()) / 2,
+		height() - _footer->height() - st::lineWidth * 6);
 }
 
 void Widget::keyPressEvent(QKeyEvent *e) {

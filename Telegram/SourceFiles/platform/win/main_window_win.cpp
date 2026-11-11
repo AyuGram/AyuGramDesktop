@@ -637,9 +637,9 @@ void MainWindow::unreadCounterChangedHook() {
 
 void MainWindow::updateTaskbarAndIconCounters() {
 	const auto &settings = AyuSettings::getInstance();
-
-	const auto counter = settings.hideNotificationBadge() ? 0 : Core::App().unreadBadge();
-	const auto muted = settings.hideNotificationBadge() ? 0 : Core::App().unreadBadgeMuted();
+	const auto hideBadge = settings.hideNotificationBadge();
+	const auto counter = hideBadge ? 0 : Core::App().unreadBadge();
+	const auto muted = !hideBadge && Core::App().unreadBadgeMuted();
 	const auto controller = sessionController();
 	const auto session = controller ? &controller->session() : nullptr;
 

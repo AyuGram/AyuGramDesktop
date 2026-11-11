@@ -65,4 +65,4 @@ void forwardMessages(
 	std::vector<Api::SendAction> actions,
 	const Data::ResolvedForwardDraft &draft);
 
-}
+} // namespace AyuForward

@@ -10,9 +10,10 @@
 
 namespace Ayu::Ui::Itunes {
 
-QPixmap FetchCover(const QString &performer,
-                   const QString &title,
-                   int sizeHintPx = 300,
-                   int timeoutMs = 5000);
+[[nodiscard]] QPixmap FetchCover(
+	const QString &performer,
+	const QString &title,
+	int sizeHintPx = 300,
+	int timeoutMs = 5000);
 
-}
+} // namespace Ayu::Ui::Itunes

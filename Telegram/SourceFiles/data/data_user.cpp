@@ -424,7 +424,8 @@ void UserData::setName(
 		filteredLastName = filterZalgo(filteredLastName);
 	}
 
-	bool changeName = !filteredFirstName.isEmpty() || !filteredLastName.isEmpty();
+	bool changeName = !filteredFirstName.isEmpty()
+		|| !filteredLastName.isEmpty();
 
 	if (changeName && filteredFirstName.trimmed().isEmpty()) {
 		firstName = filteredLastName;

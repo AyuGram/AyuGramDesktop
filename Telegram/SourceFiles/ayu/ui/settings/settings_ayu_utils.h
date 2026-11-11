@@ -21,8 +21,7 @@ namespace Settings {
 using BoolGetter = bool (AyuSettings::*)() const;
 using BoolSetter = void (AyuSettings::*)(bool);
 
-struct NestedEntry
-{
+struct NestedEntry {
 	QString checkboxLabel;
 	Fn<bool()> getter;
 	Fn<void(bool)> setter;
@@ -32,6 +31,8 @@ struct NestedEntry
 
 void AddBetaBadge(not_null<Button*> parent);
 
+[[nodiscard]] QString OptionAt(const std::vector<QString> &options, int index);
+
 void SetupCopyLinkMenus(
 	not_null<Window::SessionController*> controller,
 	const HighlightRegistry &highlights,
@@ -39,52 +40,57 @@ void SetupCopyLinkMenus(
 
 void ShowRestartPrompt(not_null<Window::SessionController*> controller);
 
-not_null<Ui::RpWidget*> AddInnerToggle(not_null<Ui::VerticalLayout*> container,
-									   const style::SettingsButton &st,
-									   std::vector<not_null<Ui::AbstractCheckView*>> innerCheckViews,
-									   not_null<Ui::SlideWrap<>*> wrap,
-									   rpl::producer<QString> buttonLabel,
-									   bool toggledWhenAll,
-									   std::vector<Fn<bool()>> lockChecks = {},
-									   rpl::event_stream<> *lockChanges = nullptr);
+not_null<Ui::RpWidget*> AddInnerToggle(
+	not_null<Ui::VerticalLayout*> container,
+	const style::SettingsButton &st,
+	std::vector<not_null<Ui::AbstractCheckView*>> innerCheckViews,
+	not_null<Ui::SlideWrap<>*> wrap,
+	rpl::producer<QString> buttonLabel,
+	bool toggledWhenAll,
+	std::vector<Fn<bool()>> lockChecks = {},
+	rpl::event_stream<> *lockChanges = nullptr);
 
 struct CollapsibleToggleResult {
 	Fn<void()> refresh;
 	Ui::RpWidget *widget = nullptr;
 };
 
-CollapsibleToggleResult AddCollapsibleToggle(not_null<Ui::VerticalLayout*> container,
-						  rpl::producer<QString> title,
-						  std::vector<NestedEntry> checkboxes,
-						  bool toggledWhenAll,
-						  QString description = QString());
+CollapsibleToggleResult AddCollapsibleToggle(
+	not_null<Ui::VerticalLayout*> container,
+	rpl::producer<QString> title,
+	std::vector<NestedEntry> checkboxes,
+	bool toggledWhenAll,
+	QString description = QString());
 
-not_null<Button*> AddChooseButtonWithIconAndRightTextInner(not_null<Ui::VerticalLayout*> container,
-											  not_null<Window::SessionController*> controller,
-											  int initialState,
-											  std::vector<QString> options,
-											  rpl::producer<QString> text,
-											  rpl::producer<QString> boxTitle,
-											  const style::SettingsButton &st,
-											  Settings::IconDescriptor &&descriptor,
-											  const Fn<void(int)> &setter);
+not_null<Button*> AddChooseButtonWithIconAndRightTextInner(
+	not_null<Ui::VerticalLayout*> container,
+	not_null<Window::SessionController*> controller,
+	int initialState,
+	std::vector<QString> options,
+	rpl::producer<QString> text,
+	rpl::producer<QString> boxTitle,
+	const style::SettingsButton &st,
+	Settings::IconDescriptor &&descriptor,
+	const Fn<void(int)> &setter);
 
-void AddChooseButtonWithIconAndRightText(not_null<Ui::VerticalLayout*> container,
-										 not_null<Window::SessionController*> controller,
-										 int initialState,
-										 std::vector<QString> options,
-										 rpl::producer<QString> text,
-										 rpl::producer<QString> boxTitle,
-										 const style::icon &icon,
-										 const Fn<void(int)> &setter);
+void AddChooseButtonWithIconAndRightText(
+	not_null<Ui::VerticalLayout*> container,
+	not_null<Window::SessionController*> controller,
+	int initialState,
+	std::vector<QString> options,
+	rpl::producer<QString> text,
+	rpl::producer<QString> boxTitle,
+	const style::icon &icon,
+	const Fn<void(int)> &setter);
 
-void AddChooseButtonWithIconAndRightText(not_null<Ui::VerticalLayout*> container,
-										 not_null<Window::SessionController*> controller,
-										 int initialState,
-										 std::vector<QString> options,
-										 rpl::producer<QString> text,
-										 rpl::producer<QString> boxTitle,
-										 const Fn<void(int)> &setter);
+void AddChooseButtonWithIconAndRightText(
+	not_null<Ui::VerticalLayout*> container,
+	not_null<Window::SessionController*> controller,
+	int initialState,
+	std::vector<QString> options,
+	rpl::producer<QString> text,
+	rpl::producer<QString> boxTitle,
+	const Fn<void(int)> &setter);
 
 not_null<Button*> AddToggle(
 	not_null<Ui::VerticalLayout*> container,

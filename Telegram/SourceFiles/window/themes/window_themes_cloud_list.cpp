@@ -589,8 +589,10 @@ bool CloudList::applyChangesFrom(std::vector<Data::CloudTheme> &&list) {
 	_group->setValue(groupValueForId(appliedElementId()));
 
 	if (AyuFeatures::MessageShot::isChoosingTheme()) {
-		if (const auto selected = AyuFeatures::MessageShot::getSelectedFromCustom()) {
-			_group->setValue(groupValueForId(selected.value().id));
+		const auto selected
+			= AyuFeatures::MessageShot::getSelectedFromCustom();
+		if (selected) {
+			_group->setValue(groupValueForId(selected->id));
 		}
 	}
 	return changed;

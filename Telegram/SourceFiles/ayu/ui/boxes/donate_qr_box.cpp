@@ -8,18 +8,19 @@
 
 #include "lang_auto.h"
 #include "qr/qr_generate.h"
-#include "styles/style_boxes.h"
-#include "styles/style_giveaway.h"
-#include "styles/style_intro.h"
-#include "styles/style_layers.h"
-#include "ui/painter.h"
-#include "ui/rect.h"
-#include "ui/rp_widget.h"
-#include "ui/vertical_list.h"
 #include "ui/controls/invite_link_label.h"
 #include "ui/layers/generic_box.h"
 #include "ui/toast/toast.h"
 #include "ui/widgets/buttons.h"
+#include "ui/painter.h"
+#include "ui/rect.h"
+#include "ui/rp_widget.h"
+#include "ui/vertical_list.h"
+
+#include "styles/style_boxes.h"
+#include "styles/style_giveaway.h"
+#include "styles/style_intro.h"
+#include "styles/style_layers.h"
 
 #include <QtGui/QClipboard>
 #include <QtGui/QGuiApplication>
@@ -48,7 +49,7 @@ namespace {
 		Qt::white);
 
 	{
-		QPainter p(&qr);
+		auto p = QPainter(&qr);
 		PainterHighQualityEnabler hq(p);
 		const auto size = qr.rect().size();
 		constexpr auto kCenterRatio = 0.20;
@@ -58,7 +59,7 @@ namespace {
 		p.setBrush(Qt::white);
 		p.drawEllipse(centerRect);
 
-		QSvgRenderer svg(iconPath);
+		auto svg = QSvgRenderer(iconPath);
 		if (svg.isValid()) {
 			svg.render(&p, centerRect);
 		}
@@ -91,7 +92,8 @@ void FillDonateQrBox(
 	const auto state = qrWidget->lifetime().make_state<State>();
 
 	const auto recompute = [=] {
-		const auto qrMaxSize = int(st::aboutWidth * 1.25) - st::boxRowPadding.left() - st::boxRowPadding.right();
+		const auto qrMaxSize = int(st::aboutWidth * 1.25)
+			- rect::m::sum::h(st::boxRowPadding);
 		state->qrMaxSize = qrMaxSize;
 
 		const auto remainder = qrMaxSize % st::introQrPixel;
@@ -114,7 +116,7 @@ void FillDonateQrBox(
 
 	qrWidget->paintRequest(
 	) | rpl::on_next([=](QRect) {
-		QPainter p(qrWidget);
+		auto p = QPainter(qrWidget);
 		PainterHighQualityEnabler hq(p);
 
 		const auto size = state->qrImage.size() / style::DevicePixelRatio();
@@ -123,7 +125,7 @@ void FillDonateQrBox(
 			(qrWidget->height() - size.height()) / 2,
 			size);
 
-		QPainterPath path;
+		auto path = QPainterPath();
 		path.addRoundedRect(rect, st::roundRadiusLarge, st::roundRadiusLarge);
 		p.setPen(Qt::NoPen);
 		p.setBrush(Qt::white);
@@ -145,12 +147,14 @@ void FillDonateQrBox(
 		Fn<base::unique_qptr<Ui::PopupMenu>()>());
 	box->verticalLayout()->add(label->take(), st::boxRowPadding);
 
-	const auto copyButton = box->addButton(tr::lng_group_invite_context_copy(), [=] {
-		QGuiApplication::clipboard()->setText(address);
-		Ui::Toast::Show(tr::lng_text_copied(tr::now));
-	});
+	const auto copyButton = box->addButton(
+		tr::lng_group_invite_context_copy(),
+		[=] {
+			QGuiApplication::clipboard()->setText(address);
+			Ui::Toast::Show(tr::lng_text_copied(tr::now));
+		});
 	const auto buttonWidth = box->width()
-	- rect::m::sum::h(st::giveawayGiftCodeBox.buttonPadding);
+		- rect::m::sum::h(st::giveawayGiftCodeBox.buttonPadding);
 	copyButton->widthValue() | rpl::filter([=] {
 		return (copyButton->widthNoMargins() != buttonWidth);
 	}) | rpl::on_next([=] {

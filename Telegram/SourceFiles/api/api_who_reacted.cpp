@@ -666,25 +666,29 @@ rpl::producer<Ui::WhoReadContent> WhoReacted(
 			auto blockedReactionsCount = 0;
 			const auto &settings = AyuSettings::getInstance();
 			if (settings.filtersEnabled()) {
-				peers.list.erase(ranges::remove_if(peers.list, [&](const PeerWithReaction &p) {
-					const auto peer = owner.peerLoaded(p.peerWithDate.peer);
-					if (peer && FiltersController::isBlocked(peer)) {
-						if (!p.reaction.empty()) {
-							++blockedReactionsCount;
-						}
-						return true;
-					}
-					return false;
-				}), end(peers.list));
-				peers.read.erase(ranges::remove_if(peers.read, [&](const WhoReadPeer &p) {
-					const auto peer = owner.peerLoaded(p.peer);
+				const auto blocked = [&](PeerId id) {
+					const auto peer = owner.peerLoaded(id);
 					return peer && FiltersController::isBlocked(peer);
+				};
+				peers.list.erase(ranges::remove_if(peers.list, [&](
+						const PeerWithReaction &p) {
+					if (!blocked(p.peerWithDate.peer)) {
+						return false;
+					} else if (!p.reaction.empty()) {
+						++blockedReactionsCount;
+					}
+					return true;
+				}), end(peers.list));
+				peers.read.erase(ranges::remove_if(peers.read, [&](
+						const WhoReadPeer &p) {
+					return blocked(p.peer);
 				}), end(peers.read));
 			}
 
 			state->current.state = peers.state;
 			state->current.fullReadCount = int(peers.read.size());
-			state->current.fullReactionsCount = peers.fullReactionsCount - blockedReactionsCount;
+			state->current.fullReactionsCount = peers.fullReactionsCount
+				- blockedReactionsCount;
 			if (whoReadIds) {
 				const auto reacted = peers.list.size() - ranges::count(
 					peers.list,
@@ -734,6 +738,11 @@ QString FormatReadDate(TimeId date, const QDateTime &now) {
 	const auto readDate = parsed.date();
 	const auto nowDate = now.date();
 	const auto &settings = AyuSettings::getInstance();
+	const auto time = QLocale().toString(
+		parsed.time(),
+		(settings.showMessageSeconds()
+			? u"HH:mm:ss"_q
+			: QLocale::system().timeFormat(QLocale::ShortFormat)));
 
 	if (readDate.year() < nowDate.year()) {
 		return tr::lng_mediaview_date_time(
@@ -748,25 +757,25 @@ QString FormatReadDate(TimeId date, const QDateTime &now) {
 				lt_year,
 				QString::number(readDate.year())),
 			lt_time,
-			QLocale().toString(parsed.time(), settings.showMessageSeconds() ? "HH:mm:ss" : QLocale::system().timeFormat(QLocale::ShortFormat)));
+			time);
 	}
 	if (readDate == nowDate) {
 		return tr::lng_mediaview_today(
 			tr::now,
 			lt_time,
-			QLocale().toString(parsed.time(), settings.showMessageSeconds() ? "HH:mm:ss" : QLocale::system().timeFormat(QLocale::ShortFormat)));
+			time);
 	} else if (readDate.addDays(1) == nowDate) {
 		return tr::lng_mediaview_yesterday(
 			tr::now,
 			lt_time,
-			QLocale().toString(parsed.time(), settings.showMessageSeconds() ? "HH:mm:ss" : QLocale::system().timeFormat(QLocale::ShortFormat)));
+			time);
 	}
 	return tr::lng_mediaview_date_time(
 		tr::now,
 		lt_date,
 		langDayOfMonthShort(readDate),
 		lt_time,
-		QLocale().toString(parsed.time(), settings.showMessageSeconds() ? "HH:mm:ss" : QLocale::system().timeFormat(QLocale::ShortFormat)));
+		time);
 }
 
 bool WhoReadExists(not_null<HistoryItem*> item) {

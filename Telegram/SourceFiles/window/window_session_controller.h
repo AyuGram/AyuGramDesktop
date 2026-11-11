@@ -768,6 +768,7 @@ public:
 	std::vector<char> filterId;
 	std::optional<bool> showExclude; // whether to show exclude button in the top bar
 	bool shadowBan = false;
+
 private:
 	struct CachedThemeKey;
 	struct CachedTheme;

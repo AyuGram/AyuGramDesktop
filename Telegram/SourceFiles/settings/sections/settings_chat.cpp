@@ -281,15 +281,15 @@ void ColorsPalette::show(Type type) {
 	}
 	list.insert(list.begin(), scheme->accentColor);
 	const auto &settings = Core::App().settings();
+	const auto color = settings.themesAccentColors().get(type);
 	const auto messageShotSelected = AyuFeatures::MessageShot::isChoosingTheme()
 		? AyuFeatures::MessageShot::getSelectedColorFromDefault()
 		: std::optional<QColor>();
-	const auto color = messageShotSelected.has_value()
-		? messageShotSelected
-		: (settings.systemAccentColorEnabled()
+	const auto current = messageShotSelected.value_or(
+		(settings.systemAccentColorEnabled()
 			? Window::Theme::SystemAccentColor()
-			: settings.themesAccentColors().get(type));
-	const auto current = color.value_or(scheme->accentColor);
+			: std::optional<QColor>()).value_or(
+				color.value_or(scheme->accentColor)));
 	const auto i = ranges::find(list, current);
 	if (i == end(list)) {
 		list.back() = current;
@@ -2119,24 +2119,36 @@ void SetupDefaultThemes(
 		st::settingsCheckboxPadding);
 	systemAccentWrap->setDuration(0);
 
-	const auto updateMessageShotPalette = [=](const QString &path)
-	{
-		if (path.isEmpty()) { // for Default theme (otherwise doesn't dispaly name properly)
-			style::palette embeddedPalette;
-			const auto color = AyuFeatures::MessageShot::getSelectedColorFromDefault();
-			Window::Theme::PreparePaletteCallback(false, color)(embeddedPalette);
+	const auto updateMessageShotPalette = [=](const QString &path) {
+		if (path.isEmpty()) { // for Default theme (otherwise doesn't display name properly)
+			auto embeddedPalette = style::palette();
+			const auto color
+				= AyuFeatures::MessageShot::getSelectedColorFromDefault();
+			Window::Theme::PreparePaletteCallback(false, color)(
+				embeddedPalette);
 			AyuFeatures::MessageShot::setChosenBackground(
 				AyuFeatures::MessageShot::defaultThemeBackground());
 			AyuFeatures::MessageShot::setPalette(embeddedPalette);
 			return;
 		}
-		if (const auto color = AyuFeatures::MessageShot::getSelectedColorFromDefault()) {
+		const auto color
+			= AyuFeatures::MessageShot::getSelectedColorFromDefault();
+		if (color) {
 			const auto type = AyuFeatures::MessageShot::getSelectedFromDefault();
-			const auto scheme = ranges::find(kSchemesList, type, &Scheme::type);
+			const auto scheme = ranges::find(
+				kSchemesList,
+				type,
+				&Scheme::type);
 			if (scheme != end(kSchemesList)) {
 				const auto colorizer = ColorizerFrom(*scheme, *color);
 				auto instance = Window::Theme::Instance();
-				if (Window::Theme::LoadFromFile(path, &instance, nullptr, nullptr, colorizer)) {
+				const auto loaded = Window::Theme::LoadFromFile(
+					path,
+					&instance,
+					nullptr,
+					nullptr,
+					colorizer);
+				if (loaded) {
 					AyuFeatures::MessageShot::setChosenBackground(
 						AyuFeatures::MessageShot::themeBackground(instance));
 					AyuFeatures::MessageShot::setPalette(instance.palette);
@@ -2144,7 +2156,7 @@ void SetupDefaultThemes(
 				}
 			}
 		}
-		const Data::CloudTheme theme;
+		const auto theme = Data::CloudTheme();
 		if (const auto preview = PreviewFromFile(QByteArray(), path, theme)) {
 			AyuFeatures::MessageShot::setChosenBackground(
 				AyuFeatures::MessageShot::themeBackground(preview->instance));
@@ -2247,8 +2259,10 @@ void SetupDefaultThemes(
 			: settings.themesAccentColors().get(type);
 		if (i != end(checks)) {
 			if (AyuFeatures::MessageShot::isChoosingTheme()) {
-				if (const auto color = AyuFeatures::MessageShot::getSelectedColorFromDefault()) {
-					const auto colorizer = ColorizerFrom(*scheme, color.value());
+				const auto shotColor
+					= AyuFeatures::MessageShot::getSelectedColorFromDefault();
+				if (shotColor) {
+					const auto colorizer = ColorizerFrom(*scheme, *shotColor);
 					i->second->setColors(ColorsFromScheme(*scheme, colorizer));
 				} else {
 					i->second->setColors(ColorsFromScheme(*scheme));
@@ -2276,7 +2290,10 @@ void SetupDefaultThemes(
 			raw->setValue(type);
 			AyuFeatures::MessageShot::setDefaultSelected(type);
 
-			const auto scheme = ranges::find(kSchemesList, type, &Scheme::type);
+			const auto scheme = ranges::find(
+				kSchemesList,
+				type,
+				&Scheme::type);
 			if (scheme == end(kSchemesList)) {
 				return;
 			}
@@ -2378,28 +2395,29 @@ void SetupDefaultThemes(
 	}, block->lifetime());
 
 	if (AyuFeatures::MessageShot::isChoosingTheme()) {
-		palette->selected() | rpl::on_next(
-			[=](QColor color)
-			{
-				AyuFeatures::MessageShot::setDefaultSelectedColor(color);
-				refreshColorizer(AyuFeatures::MessageShot::getSelectedFromDefault());
+		palette->selected(
+		) | rpl::on_next([=](QColor color) {
+			AyuFeatures::MessageShot::setDefaultSelectedColor(color);
+			refreshColorizer(
+				AyuFeatures::MessageShot::getSelectedFromDefault());
 
-				const auto type = chosen();
-				const auto scheme = ranges::find(kSchemesList, type, &Scheme::type);
-				if (scheme == end(kSchemesList)) {
-					return;
-				}
+			const auto scheme = ranges::find(
+				kSchemesList,
+				chosen(),
+				&Scheme::type);
+			if (scheme == end(kSchemesList)) {
+				return;
+			}
 
-				updateMessageShotPalette(scheme->path);
-			},
-			container->lifetime());
+			updateMessageShotPalette(scheme->path);
+		}, container->lifetime());
 
-		AyuFeatures::MessageShot::resetDefaultSelectedEvents() | rpl::on_next([=]
-			{
-				refreshColorizer(AyuFeatures::MessageShot::getSelectedFromDefault()); // hide colorizer
-				group->setValue(Type(-1));
-			},
-			container->lifetime());
+		AyuFeatures::MessageShot::resetDefaultSelectedEvents(
+		) | rpl::on_next([=] {
+			refreshColorizer(
+				AyuFeatures::MessageShot::getSelectedFromDefault()); // hide colorizer
+			group->setValue(Type(-1));
+		}, container->lifetime());
 	}
 
 	palette->selected(

@@ -706,7 +706,6 @@ void Manager::buildGhostModeMenu(QMenu *ghostMode) {
 				}
 			}
 		});
-
 }
 
 void Manager::buildWindowMenu(QMenu *window) {

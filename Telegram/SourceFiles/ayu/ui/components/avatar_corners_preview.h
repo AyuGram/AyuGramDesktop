@@ -40,4 +40,5 @@ private:
 	PeerData *_peer = nullptr;
 	Ui::PeerUserpicView _userpicView;
 	std::unique_ptr<Ui::RippleAnimation> _ripple;
+
 };

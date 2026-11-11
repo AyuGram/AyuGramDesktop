@@ -838,9 +838,6 @@ private:
 	std::unique_ptr<Data::MessageReactions> _reactions;
 	crl::time _reactionsLastRefreshed = 0;
 
-	bool _deleted = false;
-	bool _deletedAnimated = false;
-
 	TimeId _date = 0;
 	TimeId _ttlDestroyAt = 0;
 	int _boostsApplied = 0;
@@ -848,6 +845,8 @@ private:
 	BusinessShortcutId _shortcutId = 0;
 	// Service-styled regular messages still accept ordinary content updates.
 	bool _isServiceMessage = false;
+	bool _deleted = false;
+	bool _deletedAnimated = false;
 
 	MessageGroupId _groupId = MessageGroupId();
 	EffectId _effectId = 0;

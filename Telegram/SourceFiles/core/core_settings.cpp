@@ -617,7 +617,7 @@ void Settings::addFromSerialized(
 		return;
 	}
 
-    AyuSettings::load();
+	AyuSettings::load();
 
 	QDataStream stream(serialized);
 	stream.setVersion(QDataStream::Qt_5_1);

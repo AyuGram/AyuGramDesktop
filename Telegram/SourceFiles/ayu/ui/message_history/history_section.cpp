@@ -17,27 +17,27 @@
 #include "info/profile/info_profile_values.h"
 #include "lang/lang_keys.h"
 #include "profile/profile_back_button.h"
-#include "styles/style_chat.h"
-#include "styles/style_chat_helpers.h"
-#include "styles/style_info.h"
-#include "ui/effects/animations.h"
-#include "ui/ui_utility.h"
 #include "ui/boxes/confirm_box.h"
 #include "ui/chat/chat_style.h"
 #include "ui/controls/swipe_handler.h"
 #include "ui/controls/userpic_button.h"
-#include "ui/widgets/buttons.h"
+#include "ui/effects/animations.h"
 #include "ui/widgets/fields/input_field.h"
+#include "ui/widgets/buttons.h"
 #include "ui/widgets/scroll_area.h"
 #include "ui/widgets/shadow.h"
+#include "ui/ui_utility.h"
+#include "window/themes/window_theme.h"
 #include "window/window_adaptive.h"
 #include "window/window_session_controller.h"
-#include "window/themes/window_theme.h"
+
+#include "styles/style_chat.h"
+#include "styles/style_chat_helpers.h"
+#include "styles/style_info.h"
 
 namespace MessageHistory {
 
-class FixedBar final : public Ui::RpWidget
-{
+class FixedBar final : public Ui::RpWidget {
 public:
 	FixedBar(
 		QWidget *parent,
@@ -54,13 +54,7 @@ public:
 
 	void goBack();
 	void showSearch();
-	bool setSearchFocus() {
-		if (_searchShown) {
-			_field->setFocus();
-			return true;
-		}
-		return false;
-	}
+	bool setSearchFocus();
 
 protected:
 	void mousePressEvent(QMouseEvent *e) override;
@@ -89,6 +83,7 @@ private:
 
 	rpl::event_stream<> _searchCancelRequests;
 	rpl::event_stream<QString> _searchRequests;
+
 };
 
 object_ptr<Window::SectionWidget> SectionMemento::createWidget(
@@ -99,7 +94,12 @@ object_ptr<Window::SectionWidget> SectionMemento::createWidget(
 	if (column == Window::Column::Third) {
 		return nullptr;
 	}
-	auto result = object_ptr<Widget>(parent, controller, _peer, _itemId, _topicId);
+	auto result = object_ptr<Widget>(
+		parent,
+		controller,
+		_peer,
+		_itemId,
+		_topicId);
 	result->setInternalState(geometry, this);
 	return result;
 }
@@ -108,7 +108,8 @@ FixedBar::FixedBar(
 	QWidget *parent,
 	not_null<Window::SessionController*> controller,
 	not_null<PeerData*> peer,
-	bool searchEnabled) : Ui::RpWidget(parent)
+	bool searchEnabled)
+: RpWidget(parent)
 , _controller(controller)
 , _peer(peer)
 , _field(this, st::defaultMultiSelectSearchField, tr::lng_dlg_filter())
@@ -147,6 +148,14 @@ FixedBar::FixedBar(
 
 void FixedBar::goBack() {
 	_controller->showBackFromStack();
+}
+
+bool FixedBar::setSearchFocus() {
+	if (_searchShown) {
+		_field->setFocus();
+		return true;
+	}
+	return false;
 }
 
 void FixedBar::showSearch() {
@@ -225,9 +234,8 @@ int FixedBar::resizeGetHeight(int newWidth) {
 	const auto searchHiddenLeft = _searchEnabled
 		? newWidth - _search->width() - offset
 		: newWidth;
-	const auto searchShown = _searchShownAnimation.value(_searchShown
-		? 1.
-		: 0.);
+	const auto searchShown = _searchShownAnimation.value(
+		_searchShown ? 1. : 0.);
 	const auto searchCurrentLeft = anim::interpolate(
 		searchHiddenLeft,
 		searchShownLeft,
@@ -294,13 +302,13 @@ Widget::Widget(
 	not_null<PeerData*> peer,
 	FullMsgId itemId,
 	ID topicId)
-	: Window::SectionWidget(parent, controller, rpl::single<PeerData*>(peer)),
-	  _scroll(this, st::historyScroll, false),
-	  _fixedBar(this, controller, peer, !itemId),
-	  _fixedBarShadow(this),
-	  _selectionBar(this, controller),
-	  _itemId(itemId),
-	  _topicId(topicId) {
+: Window::SectionWidget(parent, controller, rpl::single<PeerData*>(peer))
+, _scroll(this, st::historyScroll, false)
+, _fixedBar(this, controller, peer, !itemId)
+, _fixedBarShadow(this)
+, _selectionBar(this, controller)
+, _itemId(itemId)
+, _topicId(topicId) {
 	_fixedBar->move(0, 0);
 	_fixedBar->resizeToWidth(width());
 	_fixedBar->searchCancelRequests(
@@ -344,19 +352,20 @@ Widget::Widget(
 	_fixedBarShadow->raise();
 
 	controller->adaptive().value(
-	) | rpl::on_next([=]
-							 {
-								 updateAdaptiveLayout();
-							 },
-							 lifetime());
+	) | rpl::on_next([=] {
+		updateAdaptiveLayout();
+	}, lifetime());
 
-	_inner = _scroll->setOwnedWidget(object_ptr<InnerWidget>(this, controller, peer, itemId, topicId));
+	_inner = _scroll->setOwnedWidget(object_ptr<InnerWidget>(
+		this,
+		controller,
+		peer,
+		itemId,
+		topicId));
 	_inner->scrollToSignal(
-	) | rpl::on_next([=](int top)
-							 {
-								 _scroll->scrollToY(top);
-							 },
-							 lifetime());
+	) | rpl::on_next([=](int top) {
+		_scroll->scrollToY(top);
+	}, lifetime());
 
 	_inner->selectedCountChanges(
 	) | rpl::on_next([=](int count) {
@@ -374,11 +383,9 @@ Widget::Widget(
 	_scroll->move(0, _fixedBar->height());
 	_scroll->show();
 	_scroll->scrolls(
-	) | rpl::on_next([=]
-							 {
-								 onScroll();
-							 },
-							 lifetime());
+	) | rpl::on_next([=] {
+		onScroll();
+	}, lifetime());
 
 	setupShortcuts();
 	setupSwipeBack();
@@ -403,7 +410,8 @@ Dialogs::RowDescriptor Widget::activeChat() const {
 	};
 }
 
-QPixmap Widget::grabForShowAnimation(const Window::SectionSlideParams &params) {
+QPixmap Widget::grabForShowAnimation(
+		const Window::SectionSlideParams &params) {
 	if (params.withTopBarShadow) _fixedBarShadow->hide();
 	auto result = Ui::GrabWidget(this);
 	if (params.withTopBarShadow) _fixedBarShadow->show();
@@ -419,8 +427,10 @@ void Widget::doSetInnerFocus() {
 bool Widget::showInternal(
 	not_null<Window::SectionMemento*> memento,
 	const Window::SectionShow &params) {
-	if (auto logMemento = dynamic_cast<SectionMemento*>(memento.get())) {
-		if (logMemento->getPeer() == channel()) {
+	if (const auto logMemento = dynamic_cast<SectionMemento*>(memento.get())) {
+		if (logMemento->getPeer() == channel()
+			&& logMemento->getItemId() == _itemId
+			&& logMemento->getTopicId() == _topicId) {
 			restoreState(logMemento);
 			return true;
 		}
@@ -428,7 +438,9 @@ bool Widget::showInternal(
 	return false;
 }
 
-void Widget::setInternalState(const QRect &geometry, not_null<SectionMemento*> memento) {
+void Widget::setInternalState(
+		const QRect &geometry,
+		not_null<SectionMemento*> memento) {
 	setGeometry(geometry);
 	Ui::SendPendingMoveResizeEvents(this);
 	restoreState(memento);
@@ -491,7 +503,10 @@ void Widget::setupSwipeBack() {
 }
 
 std::shared_ptr<Window::SectionMemento> Widget::createMemento() {
-	auto result = std::make_shared<SectionMemento>(channel(), _itemId, _topicId);
+	auto result = std::make_shared<SectionMemento>(
+		channel(),
+		_itemId,
+		_topicId);
 	saveState(result.get());
 	return result;
 }
@@ -503,7 +518,7 @@ void Widget::saveState(not_null<SectionMemento*> memento) {
 
 void Widget::restoreState(not_null<SectionMemento*> memento) {
 	_inner->restoreState(memento);
-	auto scrollTop = memento->getScrollTop();
+	const auto scrollTop = memento->getScrollTop();
 	_scroll->scrollToY(scrollTop);
 	_inner->setVisibleTopBottom(scrollTop, scrollTop + _scroll->height());
 }
@@ -558,7 +573,7 @@ void Widget::paintEvent(QPaintEvent *e) {
 }
 
 void Widget::onScroll() {
-	int scrollTop = _scroll->scrollTop();
+	const auto scrollTop = _scroll->scrollTop();
 	_inner->setVisibleTopBottom(scrollTop, scrollTop + _scroll->height());
 }
 

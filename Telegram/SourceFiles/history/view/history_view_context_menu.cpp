@@ -1404,7 +1404,9 @@ void AddMessageActions(
 		const ContextMenuRequest &request,
 		not_null<ListWidget*> list) {
 	if (request.item) {
-		const auto context = request.view ? request.view->context() : Context::History;
+		const auto context = request.view
+			? request.view->context()
+			: Context::History;
 		AyuUi::AddHistoryAction(menu, request.item);
 		AyuUi::AddHideMessageAction(menu, request.item);
 		AyuUi::AddUserMessagesAction(menu, request.item);

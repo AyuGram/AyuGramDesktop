@@ -7,6 +7,7 @@
 #include "ayu/features/translator/implementations/yandex.h"
 
 #include "ayu/features/translator/html_parser.h"
+#include "lang/lang_text_entity.h"
 
 #include <memory>
 #include <QtCore/QPointer>
@@ -18,123 +19,124 @@
 #include <QtNetwork/QNetworkRequest>
 
 namespace Ayu::Translator {
+namespace {
 
-YandexTranslator &YandexTranslator::instance() {
-	static YandexTranslator inst;
-	return inst;
+constexpr auto kRequestTimeout = 15 * 1000;
+
+} // namespace
+
+YandexTranslator &YandexTranslator::Instance() {
+	static const auto instance = new YandexTranslator();
+	return *instance;
 }
 
 YandexTranslator::YandexTranslator(QObject *parent)
-	: MultiThreadTranslator(parent)
-	  , _uuid(QUuid::createUuid().toString(QUuid::WithoutBraces).replace("-", "")) {
+: MultiThreadTranslator(parent)
+, _uuid(QUuid::createUuid().toString(QUuid::WithoutBraces).remove('-')) {
 }
 
 QSet<QString> YandexTranslator::supportedLanguages() const {
-	static const QSet<QString> languages = {
-		QStringLiteral("az"), QStringLiteral("sq"), QStringLiteral("am"), QStringLiteral("en"),
-		QStringLiteral("ar"), QStringLiteral("hy"), QStringLiteral("af"), QStringLiteral("eu"),
-		QStringLiteral("ba"), QStringLiteral("be"), QStringLiteral("bn"), QStringLiteral("my"),
-		QStringLiteral("bg"), QStringLiteral("bs"), QStringLiteral("cv"), QStringLiteral("cy"),
-		QStringLiteral("hu"), QStringLiteral("vi"), QStringLiteral("ht"), QStringLiteral("gl"),
-		QStringLiteral("nl"), QStringLiteral("mrj"), QStringLiteral("el"), QStringLiteral("ka"),
-		QStringLiteral("gu"), QStringLiteral("da"), QStringLiteral("he"), QStringLiteral("yi"),
-		QStringLiteral("id"), QStringLiteral("ga"), QStringLiteral("it"), QStringLiteral("is"),
-		QStringLiteral("es"), QStringLiteral("kk"), QStringLiteral("kn"), QStringLiteral("ca"),
-		QStringLiteral("ky"), QStringLiteral("zh"), QStringLiteral("ko"), QStringLiteral("xh"),
-		QStringLiteral("km"), QStringLiteral("lo"), QStringLiteral("la"), QStringLiteral("lv"),
-		QStringLiteral("lt"), QStringLiteral("lb"), QStringLiteral("mg"), QStringLiteral("ms"),
-		QStringLiteral("ml"), QStringLiteral("mt"), QStringLiteral("mk"), QStringLiteral("mi"),
-		QStringLiteral("mr"), QStringLiteral("mhr"), QStringLiteral("mn"), QStringLiteral("de"),
-		QStringLiteral("ne"), QStringLiteral("no"), QStringLiteral("pa"), QStringLiteral("pap"),
-		QStringLiteral("fa"), QStringLiteral("pl"), QStringLiteral("pt"), QStringLiteral("ro"),
-		QStringLiteral("ru"), QStringLiteral("ceb"), QStringLiteral("sr"), QStringLiteral("si"),
-		QStringLiteral("sk"), QStringLiteral("sl"), QStringLiteral("sw"), QStringLiteral("su"),
-		QStringLiteral("tg"), QStringLiteral("th"), QStringLiteral("tl"), QStringLiteral("ta"),
-		QStringLiteral("tt"), QStringLiteral("te"), QStringLiteral("tr"), QStringLiteral("udm"),
-		QStringLiteral("uz"), QStringLiteral("uk"), QStringLiteral("ur"), QStringLiteral("fi"),
-		QStringLiteral("fr"), QStringLiteral("hi"), QStringLiteral("hr"), QStringLiteral("cs"),
-		QStringLiteral("sv"), QStringLiteral("gd"), QStringLiteral("et"), QStringLiteral("eo"),
-		QStringLiteral("jv"), QStringLiteral("ja")
+	static const auto languages = QSet<QString>{
+		u"az"_q, u"sq"_q, u"am"_q, u"en"_q, u"ar"_q, u"hy"_q, u"af"_q,
+		u"eu"_q, u"ba"_q, u"be"_q, u"bn"_q, u"my"_q, u"bg"_q, u"bs"_q,
+		u"cv"_q, u"cy"_q, u"hu"_q, u"vi"_q, u"ht"_q, u"gl"_q, u"nl"_q,
+		u"mrj"_q, u"el"_q, u"ka"_q, u"gu"_q, u"da"_q, u"he"_q, u"yi"_q,
+		u"id"_q, u"ga"_q, u"it"_q, u"is"_q, u"es"_q, u"kk"_q, u"kn"_q,
+		u"ca"_q, u"ky"_q, u"zh"_q, u"ko"_q, u"xh"_q, u"km"_q, u"lo"_q,
+		u"la"_q, u"lv"_q, u"lt"_q, u"lb"_q, u"mg"_q, u"ms"_q, u"ml"_q,
+		u"mt"_q, u"mk"_q, u"mi"_q, u"mr"_q, u"mhr"_q, u"mn"_q, u"de"_q,
+		u"ne"_q, u"no"_q, u"pa"_q, u"pap"_q, u"fa"_q, u"pl"_q, u"pt"_q,
+		u"ro"_q, u"ru"_q, u"ceb"_q, u"sr"_q, u"si"_q, u"sk"_q, u"sl"_q,
+		u"sw"_q, u"su"_q, u"tg"_q, u"th"_q, u"tl"_q, u"ta"_q, u"tt"_q,
+		u"te"_q, u"tr"_q, u"udm"_q, u"uz"_q, u"uk"_q, u"ur"_q, u"fi"_q,
+		u"fr"_q, u"hi"_q, u"hr"_q, u"cs"_q, u"sv"_q, u"gd"_q, u"et"_q,
+		u"eo"_q, u"jv"_q, u"ja"_q,
 	};
 	return languages;
 }
 
 QPointer<QNetworkReply> YandexTranslator::startSingleTranslation(
-	const MultiThreadArgs &args
-) {
+		const MultiThreadArgs &args) {
 	const auto &text = args.parsedData.text;
-	// const auto &fromLang = args.parsedData.fromLang;
 	const auto &toLang = args.parsedData.toLang;
 	const auto onSuccess = args.onSuccess;
 	const auto onFail = args.onFail;
 
 	if (text.empty() || toLang.isEmpty()) {
-		if (onFail) onFail();
+		if (onFail) {
+			onFail();
+		}
 		return nullptr;
 	}
 
 	const auto to = toLang.trimmed();
 
-	QUrl url(QStringLiteral("https://translate.yandex.net/api/v1/tr.json/translate"));
-	QUrlQuery query;
-	query.addQueryItem(QStringLiteral("srv"), QStringLiteral("android"));
-	query.addQueryItem(QStringLiteral("id"), _uuid + QStringLiteral("-0-0"));
+	auto url = QUrl(u"https://translate.yandex.net/api/v1/tr.json/translate"_q);
+	auto query = QUrlQuery();
+	query.addQueryItem(u"srv"_q, u"android"_q);
+	query.addQueryItem(u"id"_q, _uuid + u"-0-0"_q);
 	url.setQuery(query);
 
-	QNetworkRequest req(url);
-	req.setHeader(QNetworkRequest::UserAgentHeader,
-				  QStringLiteral("ru.yandex.translate/21.15.4.21402814 (Xiaomi Redmi K20 Pro; Android 11)"));
-	req.setHeader(QNetworkRequest::ContentTypeHeader,
-				  QStringLiteral("application/x-www-form-urlencoded"));
+	auto request = QNetworkRequest(url);
+	request.setHeader(
+		QNetworkRequest::UserAgentHeader,
+		u"ru.yandex.translate/21.15.4.21402814 (Xiaomi Redmi K20 Pro; Android 11)"_q);
+	request.setHeader(
+		QNetworkRequest::ContentTypeHeader,
+		u"application/x-www-form-urlencoded"_q);
 
-	QUrlQuery postData;
-	postData.addQueryItem(QStringLiteral("lang"), to);
-	postData.addQueryItem(QStringLiteral("text"), shouldWrapInHtml() ? Html::entitiesToHtml(text) : text.text);
-	const auto postDataEncoded = postData.toString(QUrl::FullyEncoded).toUtf8();
+	auto postData = QUrlQuery();
+	postData.addQueryItem(u"lang"_q, to);
+	postData.addQueryItem(
+		u"text"_q,
+		ShouldWrapInHtml() ? Html::EntitiesToHtml(text) : text.text);
+	const auto body = postData.toString(QUrl::FullyEncoded).toUtf8();
 
-	QPointer<QNetworkReply> reply = _nam.post(req, postDataEncoded);
+	const auto reply = QPointer<QNetworkReply>(_nam.post(request, body));
 
-	auto timer = new QTimer(reply);
+	const auto timer = new QTimer(reply);
 	timer->setSingleShot(true);
-	timer->setInterval(15000);
-	QObject::connect(timer,
-					 &QTimer::timeout,
-					 reply,
-					 [reply]
-					 {
-						 if (!reply) return;
-						 if (reply->isRunning()) reply->abort();
-					 });
+	timer->setInterval(kRequestTimeout);
+	QObject::connect(timer, &QTimer::timeout, reply, [=] {
+		if (reply && reply->isRunning()) {
+			reply->abort();
+		}
+	});
 	timer->start();
 
-	QObject::connect(reply,
-					 &QNetworkReply::finished,
-					 [reply, onSuccess = onSuccess, onFail = onFail, timer]
-					 {
-						 if (!reply) return;
-						 timer->stop();
-						 const auto guard = std::unique_ptr<QNetworkReply, void(*)(QNetworkReply *)>(
-							 reply,
-							 [](QNetworkReply *r) { r->deleteLater(); });
+	QObject::connect(reply, &QNetworkReply::finished, reply, [=] {
+		if (!reply) {
+			return;
+		}
+		timer->stop();
+		const auto guard = gsl::finally([&] {
+			reply->deleteLater();
+		});
 
-						 if (reply->error() != QNetworkReply::NoError) {
-							 if (onFail) onFail();
-							 return;
-						 }
+		if (reply->error() != QNetworkReply::NoError) {
+			if (onFail) {
+				onFail();
+			}
+			return;
+		}
 
-						 const auto body = reply->readAll();
-						 bool ok = false;
-						 const auto translatedText = parseJsonPath(body, QStringLiteral("text"), &ok);
-						 if (!ok) {
-							 if (onFail) onFail();
-							 return;
-						 }
-						 if (onSuccess) onSuccess(shouldWrapInHtml()
-													  ? Html::htmlToEntities(translatedText)
-													  : TextWithEntities{translatedText});
-					 });
+		auto ok = false;
+		const auto translated = ParseJsonPath(
+			reply->readAll(),
+			u"text"_q,
+			&ok);
+		if (!ok) {
+			if (onFail) {
+				onFail();
+			}
+		} else if (onSuccess) {
+			onSuccess(ShouldWrapInHtml()
+				? Html::HtmlToEntities(translated)
+				: tr::marked(translated));
+		}
+	});
 
 	return reply;
 }
 
-}
+} // namespace Ayu::Translator

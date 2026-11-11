@@ -6,18 +6,19 @@
 // Copyright @Radolyn, 2026
 #include "ayu/ui/settings/ayu_builder.h"
 
-#include "ayu/ayu_settings.h"
 #include "ayu/ui/settings/settings_ayu_utils.h"
+#include "ayu/ayu_settings.h"
 #include "settings/settings_common.h"
-#include "styles/style_ayu_styles.h"
-#include "styles/style_boxes.h"
-#include "styles/style_settings.h"
 #include "ui/boxes/single_choice_box.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/continuous_sliders.h"
 #include "ui/widgets/labels.h"
 #include "ui/wrap/vertical_layout.h"
 #include "window/window_session_controller.h"
+
+#include "styles/style_ayu_styles.h"
+#include "styles/style_boxes.h"
+#include "styles/style_settings.h"
 
 namespace Settings::AyuBuilder {
 namespace {
@@ -80,15 +81,11 @@ Ui::SettingsButton *AyuSectionBuilder::addToggle(ToggleArgs &&args) {
 	});
 	if (button) {
 		button->toggledValue(
-		) | rpl::filter(
-			[=](bool enabled) {
-				return (enabled != getter());
-			}
-		) | rpl::on_next(
-			[=](bool enabled) {
-				setter(enabled);
-			},
-			button->lifetime());
+		) | rpl::filter([=](bool enabled) {
+			return (enabled != getter());
+		}) | rpl::on_next([=](bool enabled) {
+			setter(enabled);
+		}, button->lifetime());
 	}
 	return button;
 }
@@ -97,12 +94,12 @@ Fn<void()> AyuSectionBuilder::addCollapsibleToggle(
 		CollapsibleToggleArgs &&args) {
 	auto resolvedTitle = ResolveTitle(rpl::duplicate(args.title));
 	auto checkboxes = std::move(args.checkboxes);
-	auto toggledWhenAll = args.toggledWhenAll;
+	const auto toggledWhenAll = args.toggledWhenAll;
 	auto id = std::move(args.id);
 	auto altIds = std::move(args.altIds);
 	auto keywords = std::move(args.keywords);
 
-	Fn<void()> result;
+	auto result = Fn<void()>();
 
 	_builder.add([&](const Builder::BuildContext &ctx) {
 		v::match(ctx, [&](const Builder::WidgetContext &wctx) {
@@ -148,7 +145,7 @@ Fn<void()> AyuSectionBuilder::addCollapsibleToggle(
 void AyuSectionBuilder::addChooseButton(ChooseButtonArgs &&args) {
 	auto options = std::move(args.options);
 	auto setter = std::move(args.setter);
-	auto initialSelection = args.initialSelection;
+	const auto initialSelection = args.initialSelection;
 	auto id = std::move(args.id);
 	auto altIds = std::move(args.altIds);
 	auto keywords = std::move(args.keywords);
@@ -197,10 +194,10 @@ void AyuSectionBuilder::addSlider(SliderArgs &&args) {
 		v::match(ctx, [&](const Builder::WidgetContext &wctx) {
 			const auto container = wctx.container;
 			const auto titleButton = args.showTitle
-				? container->add(
-					object_ptr<Button>(container,
-						std::move(args.title),
-						st::settingsButtonNoIcon))
+				? container->add(object_ptr<Button>(
+					container,
+					std::move(args.title),
+					st::settingsButtonNoIcon))
 				: nullptr;
 			if (titleButton) {
 				titleButton->setAttribute(
@@ -213,12 +210,15 @@ void AyuSectionBuilder::addSlider(SliderArgs &&args) {
 				}
 			}
 
+			const auto labelWidth = args.showTitle
+				? st::settingsScaleLabel.style.font->width(u"8%%%"_q)
+				: 0;
 			auto sliderWithLabel = MakeSliderWithLabel(
 				container,
 				st::autoDownloadLimitSlider,
 				st::settingsScaleLabel,
 				0,
-				args.showTitle ? st::settingsScaleLabel.style.font->width("8%%%") : 0,
+				labelWidth,
 				true);
 			container->add(
 				std::move(sliderWithLabel.widget),

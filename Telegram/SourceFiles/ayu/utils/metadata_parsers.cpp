@@ -12,9 +12,9 @@
 #include "base/zlib_help.h"
 #include "lang/lang_keys.h"
 
-#include <QJsonDocument>
-#include <QJsonObject>
-#include <QRegularExpression>
+#include <QtCore/QJsonDocument>
+#include <QtCore/QJsonObject>
+#include <QtCore/QRegularExpression>
 
 namespace AyuMetadata {
 namespace {
@@ -63,6 +63,103 @@ struct Bytes {
 		return has(at, size) && !memcmp(data.constData() + at, prefix, size);
 	}
 };
+
+class ZipReader {
+public:
+	explicit ZipReader(const QByteArray &data);
+
+	[[nodiscard]] bool failed() const;
+	[[nodiscard]] QByteArray read(const QString &name);
+	[[nodiscard]] QByteArray readCurrent();
+
+	template <typename Callback>
+	void enumerate(Callback &&callback);
+
+private:
+	[[nodiscard]] static bool HasZip64(
+		const std::array<char, 1024> &extra,
+		uLong size);
+
+	zlib::FileToRead _zip;
+	int64 _work = kMaxZipWork;
+	int _reads = 0;
+	bool _failed = false;
+
+};
+
+ZipReader::ZipReader(const QByteArray &data) : _zip(data) {
+	auto entries = 0;
+	for (auto status = _zip.goToFirstFile()
+		; status == UNZ_OK && !_failed
+		; status = _zip.goToNextFile()) {
+		_failed = (++entries > kMaxZipEntries);
+	}
+	_zip.clearError();
+}
+
+bool ZipReader::failed() const {
+	return _failed;
+}
+
+QByteArray ZipReader::read(const QString &name) {
+	const auto utf8 = name.toUtf8();
+	if (_failed) {
+		return {};
+	} else if (_zip.locateFile(utf8.constData(), zlib::kCaseSensitive)
+		!= UNZ_OK) {
+		_zip.clearError();
+		return {};
+	}
+	return readCurrent();
+}
+
+QByteArray ZipReader::readCurrent() {
+	auto info = unz_file_info();
+	auto extra = std::array<char, 1024>();
+	if (_failed
+		|| ++_reads > kMaxZipReads
+		|| _zip.getCurrentFileInfo(
+			&info,
+			nullptr,
+			0,
+			extra.data(),
+			extra.size(),
+			nullptr,
+			0) != UNZ_OK
+		|| info.size_file_extra > extra.size()
+		|| HasZip64(extra, info.size_file_extra)
+		|| info.uncompressed_size > uLong(kMaxZipEntry)) {
+		_failed = true;
+		return {};
+	}
+	_work -= int64(info.compressed_size) + int64(info.uncompressed_size);
+	auto result = (_work >= 0)
+		? _zip.readCurrentFileContent(kMaxZipEntry)
+		: QByteArray();
+	_failed = (_work < 0) || (_zip.error() != UNZ_OK);
+	return _failed ? QByteArray() : result;
+}
+
+template <typename Callback>
+void ZipReader::enumerate(Callback &&callback) {
+	for (auto status = _zip.goToFirstFile()
+		; status == UNZ_OK && !_failed
+		; status = _zip.goToNextFile()) {
+		callback(_zip.getCurrentFileName());
+	}
+	_zip.clearError();
+}
+
+bool ZipReader::HasZip64(const std::array<char, 1024> &extra, uLong size) {
+	const auto data = QByteArray::fromRawData(extra.data(), size);
+	const auto b = Bytes{ data };
+	for (auto at = int64(0); b.has(at, 4); at += 4 + b.u16(at + 2, true)) {
+		if (b.u16(at, true) == 0x0001) {
+			return true;
+		}
+	}
+	return false;
+}
 
 [[nodiscard]] bool IsFFmpeg(const QString &encoder) {
 	static const auto version = QRegularExpression(
@@ -233,92 +330,6 @@ struct Bytes {
 	}
 	return result;
 }
-
-class ZipReader {
-public:
-	explicit ZipReader(const QByteArray &data) : _zip(data) {
-		auto entries = 0;
-		for (auto status = _zip.goToFirstFile()
-			; status == UNZ_OK && !_failed
-			; status = _zip.goToNextFile()) {
-			_failed = (++entries > kMaxZipEntries);
-		}
-		_zip.clearError();
-	}
-
-	[[nodiscard]] bool failed() const {
-		return _failed;
-	}
-
-	[[nodiscard]] QByteArray read(const QString &name) {
-		const auto utf8 = name.toUtf8();
-		if (_failed) {
-			return {};
-		} else if (_zip.locateFile(utf8.constData(), zlib::kCaseSensitive)
-			!= UNZ_OK) {
-			_zip.clearError();
-			return {};
-		}
-		return readCurrent();
-	}
-
-	[[nodiscard]] QByteArray readCurrent() {
-		auto info = unz_file_info();
-		auto extra = std::array<char, 1024>();
-		if (_failed
-			|| ++_reads > kMaxZipReads
-			|| _zip.getCurrentFileInfo(
-				&info,
-				nullptr,
-				0,
-				extra.data(),
-				extra.size(),
-				nullptr,
-				0) != UNZ_OK
-			|| info.size_file_extra > extra.size()
-			|| HasZip64(extra, info.size_file_extra)
-			|| info.uncompressed_size > uLong(kMaxZipEntry)) {
-			_failed = true;
-			return {};
-		}
-		_work -= int64(info.compressed_size) + int64(info.uncompressed_size);
-		auto result = (_work >= 0)
-			? _zip.readCurrentFileContent(kMaxZipEntry)
-			: QByteArray();
-		_failed = (_work < 0) || (_zip.error() != UNZ_OK);
-		return _failed ? QByteArray() : result;
-	}
-
-	template <typename Callback>
-	void enumerate(Callback &&callback) {
-		for (auto status = _zip.goToFirstFile()
-			; status == UNZ_OK && !_failed
-			; status = _zip.goToNextFile()) {
-			callback(_zip.getCurrentFileName());
-		}
-		_zip.clearError();
-	}
-
-private:
-	[[nodiscard]] static bool HasZip64(
-			const std::array<char, 1024> &extra,
-			uLong size) {
-		const auto data = QByteArray::fromRawData(extra.data(), size);
-		const auto b = Bytes{ data };
-		for (auto at = int64(0); b.has(at, 4); at += 4 + b.u16(at + 2, true)) {
-			if (b.u16(at, true) == 0x0001) {
-				return true;
-			}
-		}
-		return false;
-	}
-
-	zlib::FileToRead _zip;
-	int64 _work = kMaxZipWork;
-	int _reads = 0;
-	bool _failed = false;
-
-};
 
 [[nodiscard]] Fields ReadZipFields(
 		ZipReader &zip,

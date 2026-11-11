@@ -34,9 +34,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 // AyuGram includes
 #include "ayu/ayu_settings.h"
+#include "ayu/features/filters/filters_controller.h"
 #include "ayu/features/message_shot/message_shot.h"
 #include "ayu/ui/ayu_userpic.h"
-#include "ayu/features/filters/filters_controller.h"
 
 
 namespace HistoryView::Reactions {
@@ -916,18 +916,13 @@ void InlineList::continueAnimations(base::flat_map<
 InlineListData InlineListDataFromMessage(not_null<Element*> view) {
 	using Flag = InlineListData::Flag;
 	const auto item = view->data();
+	const auto peer = item->history()->peer;
 	const auto &settings = AyuSettings::getInstance();
-	if (!settings.showChannelReactions()
-		&& item->history()->peer->isChannel()
-		&& !item->history()->peer->isMegagroup()) {
-		return InlineListData();
-	}
-	if (!settings.showGroupReactions()
-		&& item->history()->peer->isMegagroup()) {
-		return InlineListData();
-	}
-	if (!settings.showPrivateChatReactions()
-		&& item->history()->peer->isUser()) {
+	if ((peer->isChannel()
+			&& !peer->isMegagroup()
+			&& !settings.showChannelReactions())
+		|| (peer->isMegagroup() && !settings.showGroupReactions())
+		|| (peer->isUser() && !settings.showPrivateChatReactions())) {
 		return InlineListData();
 	}
 	auto result = InlineListData();
@@ -1002,26 +997,25 @@ InlineListData InlineListDataFromMessage(not_null<Element*> view) {
 			}
 		}
 	}
-	if (AyuSettings::getInstance().filtersEnabled()) {
+	if (settings.filtersEnabled()) {
 		for (auto &[id, peers] : result.recent) {
-			peers.erase(ranges::remove_if(peers, [](not_null<PeerData*> peer) {
-				return FiltersController::isBlocked(peer);
+			peers.erase(ranges::remove_if(peers, [](not_null<PeerData*> p) {
+				return FiltersController::isBlocked(p);
 			}), end(peers));
 		}
-		for (auto i = result.reactions.begin(); i != result.reactions.end();) {
+		auto &reactions = result.reactions;
+		for (auto i = reactions.begin(); i != reactions.end();) {
 			const auto j = result.recent.find(i->id);
 			if (j == end(result.recent)) {
 				++i;
 				continue;
 			}
-			if (const auto hidden = i->count - int(j->second.size()); hidden > 0) {
-				i->count -= hidden;
-			}
+			i->count = std::min(i->count, int(j->second.size()));
 			if (i->count > 0) {
 				++i;
 			} else {
 				result.recent.erase(j);
-				i = result.reactions.erase(i);
+				i = reactions.erase(i);
 			}
 		}
 	}

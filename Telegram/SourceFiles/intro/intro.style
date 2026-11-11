@@ -60,13 +60,14 @@ introDescription: FlatLabel(defaultFlatLabel) {
 	}
 }
 introFooter: FlatLabel(defaultFlatLabel) {
-    align: align(center);
+	align: align(center);
 	textFg: introDescriptionFg;
 	style: TextStyle(defaultTextStyle) {
 		font: font(11px);
 		lineHeight: 24px;
 	}
 }
+introCoverAyuLogoSkip: 16px;
 introDescriptionTop: 34px;
 
 introLink: defaultLinkButton;

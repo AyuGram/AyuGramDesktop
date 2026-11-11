@@ -27,7 +27,7 @@ void invalidate(not_null<HistoryItem*> item);
 struct ReversiblePattern
 {
 	std::shared_ptr<icu::RegexPattern> pattern;
-	bool reversed;
+	bool reversed = false;
 };
 
 struct HashablePattern
@@ -43,9 +43,9 @@ struct HashablePattern
 struct PatternHasher
 {
 	std::size_t operator()(const HashablePattern &p) const {
-		std::string_view view(p.id.data(), p.id.size());
+		const auto view = std::string_view(p.id.data(), p.id.size());
 		return std::hash<std::string_view>{}(view);
 	}
 };
 
-}
+} // namespace FiltersController

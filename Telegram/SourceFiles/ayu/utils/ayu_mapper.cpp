@@ -6,8 +6,9 @@
 // Copyright @Radolyn, 2026
 #include "ayu/utils/ayu_mapper.h"
 
-#include "apiwrap.h"
 #include "api/api_text_entities.h"
+#include "apiwrap.h"
+#include "data/data_forum_topic.h"
 #include "history/history.h"
 #include "history/history_item.h"
 #include "history/history_item_components.h"
@@ -51,8 +52,7 @@ std::vector<char> serializeObject(MTPObject object) {
 	const auto from = reinterpret_cast<char*>(buffer.data());
 	const auto end = from + buffer.size() * sizeof(mtpPrime);
 
-	std::vector<char> entities(from, end);
-	return entities;
+	return std::vector<char>(from, end);
 }
 
 template<typename MTPObject>
@@ -69,14 +69,14 @@ MTPObject deserializeObject(std::vector<char> serialized) {
 	return data;
 }
 
-std::pair<std::string, std::vector<char>> serializeTextWithEntities(not_null<HistoryItem*> item) {
+auto serializeTextWithEntities(not_null<HistoryItem*> item)
+-> std::pair<std::string, std::vector<char>> {
 	if (item->emptyText()) {
 		return std::make_pair("", std::vector<char>());
 	}
-	auto textWithEntities = item->originalText();
+	const auto textWithEntities = item->originalText();
 
-
-	std::vector<char> entities;
+	auto entities = std::vector<char>();
 	if (!textWithEntities.entities.empty()) {
 		const auto mtpEntities = Api::EntitiesToMTP(
 			&item->history()->session(),
@@ -89,16 +89,17 @@ std::pair<std::string, std::vector<char>> serializeTextWithEntities(not_null<His
 	return std::make_pair(textWithEntities.text.toStdString(), entities);
 }
 
-MTPVector<MTPMessageEntity> deserializeTextWithEntities(std::vector<char> serialized) {
+MTPVector<MTPMessageEntity> deserializeTextWithEntities(
+		std::vector<char> serialized) {
 	return deserializeObject<MTPVector<MTPMessageEntity>>(serialized);
 }
 
 int mapItemFlagsToMTPFlags(not_null<HistoryItem*> item) {
-	int flags = 0;
+	auto flags = 0;
 
 	const auto thread = item->topic()
-							? reinterpret_cast<Data::Thread*>(item->topic())
-							: item->history();
+		? static_cast<Data::Thread*>(item->topic())
+		: static_cast<Data::Thread*>(item->history());
 	if (item->unread(thread)) {
 		flags |= kMessageFlagUnread;
 	}
@@ -208,4 +209,4 @@ int mapItemFlagsToMTPFlags(not_null<HistoryItem*> item) {
 	return flags;
 }
 
-}
+} // namespace AyuMapper

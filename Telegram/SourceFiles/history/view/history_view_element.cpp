@@ -80,10 +80,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_iv.h"
 
 // AyuGram includes
-#include "data/data_groups.h"
 #include "ayu/ayu_settings.h"
 #include "ayu/features/message_shot/message_shot.h"
 #include "ayu/utils/telegram_helpers.h"
+#include "data/data_groups.h"
 #include "styles/style_ayu_styles.h"
 
 
@@ -112,6 +112,8 @@ namespace {
 // A new message from the same sender is attached to previous within 15 minutes.
 constexpr int kAttachMessageToPreviousSecondsDelta = 900;
 constexpr auto kMaxShownLine = 1024 * 1024;
+constexpr auto kDeletedOpacity = 0.7;
+constexpr auto kDeletedOpacityDuration = crl::time(500);
 
 Element *HoveredElement/* = nullptr*/;
 Element *PressedElement/* = nullptr*/;
@@ -767,9 +769,7 @@ QString DateTooltipText(not_null<Element*> view) {
 		dateText += '\n' + tr::lng_you_paid_stars(tr::now, lt_count, stars);
 	}
 	if (!item->isLocal()) {
-		dateText += '\n';
-		dateText += "ID: ";
-		dateText += QString::number(item->id.bare);
+		dateText += u"\nID: "_q + QString::number(item->id.bare);
 	}
 	return dateText;
 }
@@ -837,13 +837,15 @@ void UnreadBar::paint(
 		const auto pillX = (w - pillWidth) / 2;
 		const auto pillY = y + marginTop();
 
-		QPainterPath path;
-		path.addRoundedRect(pillX,
-							pillY,
-							pillWidth,
-							pillHeight,
-							static_cast<double>(pillHeight) / 2,
-							static_cast<double>(pillHeight) / 2);
+		const auto radius = pillHeight / 2.;
+		auto path = QPainterPath();
+		path.addRoundedRect(
+			pillX,
+			pillY,
+			pillWidth,
+			pillHeight,
+			radius,
+			radius);
 		p.fillPath(path, st->historyUnreadBarBg());
 
 		const auto textY = pillY
@@ -1521,9 +1523,9 @@ float64 Element::deletedOpacity() const {
 			const auto allDeleted = ranges::all_of(
 				group->items,
 				&HistoryItem::isDeleted);
-			return allDeleted ? 0.7 : 1.;
+			return allDeleted ? kDeletedOpacity : 1.;
 		}
-		const auto opacity = _deletedOpacityAnimation.value(0.7);
+		const auto opacity = _deletedOpacityAnimation.value(kDeletedOpacity);
 		if (!_deletedOpacityAnimation.animating()) {
 			_deletedOpacityAnimationTarget = nullptr;
 		}
@@ -1551,8 +1553,8 @@ void Element::startDeletedAnimation() {
 			return false;
 		},
 		1.,
-		0.7,
-		500,
+		kDeletedOpacity,
+		kDeletedOpacityDuration,
 		anim::easeOutCubic);
 }
 
@@ -1744,7 +1746,8 @@ int Element::skipBlockWidth() const {
 	if (hidesBottomInfo()) {
 		return 0;
 	}
-	if (AyuFeatures::MessageShot::ignoreRender(AyuFeatures::MessageShot::RenderPart::Date)) {
+	using AyuFeatures::MessageShot::RenderPart;
+	if (AyuFeatures::MessageShot::ignoreRender(RenderPart::Date)) {
 		return st::msgDateDelta.x();
 	}
 
@@ -3349,7 +3352,9 @@ Element *Element::previousInBlocks() const {
 
 Element *Element::previousDisplayedInBlocks() const {
 	auto result = previousInBlocks();
-	while (result && ((result->data()->isEmpty() || result->isHidden()) && !isMessageHidden(data()))) {
+	while (result
+		&& (result->data()->isEmpty() || result->isHidden())
+		&& !isMessageHidden(data())) {
 		result = result->previousInBlocks();
 	}
 	return result == this ? nullptr : result;
@@ -3370,7 +3375,9 @@ Element *Element::nextInBlocks() const {
 
 Element *Element::nextDisplayedInBlocks() const {
 	auto result = nextInBlocks();
-	while (result && ((result->data()->isEmpty() || result->isHidden()) && !isMessageHidden(data()))) {
+	while (result
+		&& (result->data()->isEmpty() || result->isHidden())
+		&& !isMessageHidden(data())) {
 		result = result->nextInBlocks();
 	}
 	return result == this ? nullptr : result;

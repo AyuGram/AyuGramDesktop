@@ -6,30 +6,31 @@
 // Copyright @Radolyn, 2026
 #include "ayu/ui/settings/settings_main.h"
 
-#include "settings/sections/settings_main.h"
 #include "lang_auto.h"
-#include "ayu/ayu_settings.h"
-#include "ayu/ui/ayu_logo.h"
 #include "ayu/ui/settings/settings_appearance.h"
 #include "ayu/ui/settings/settings_ayu.h"
 #include "ayu/ui/settings/settings_chats.h"
 #include "ayu/ui/settings/settings_filters.h"
 #include "ayu/ui/settings/settings_general.h"
 #include "ayu/ui/settings/settings_other.h"
+#include "ayu/ui/ayu_logo.h"
+#include "ayu/ayu_settings.h"
 #include "core/version.h"
 #include "data/data_chat_participant_status.h"
+#include "settings/sections/settings_main.h"
 #include "settings/settings_builder.h"
 #include "settings/settings_common.h"
+#include "ui/widgets/buttons.h"
+#include "ui/widgets/labels.h"
+#include "ui/wrap/vertical_layout.h"
+#include "ui/painter.h"
+#include "window/window_session_controller.h"
+#include "window/window_session_controller_link_info.h"
+
 #include "styles/style_ayu_settings.h"
 #include "styles/style_layers.h"
 #include "styles/style_menu_icons.h"
 #include "styles/style_settings.h"
-#include "ui/painter.h"
-#include "ui/widgets/buttons.h"
-#include "ui/widgets/labels.h"
-#include "ui/wrap/vertical_layout.h"
-#include "window/window_session_controller.h"
-#include "window/window_session_controller_link_info.h"
 
 #include <QDesktopServices>
 
@@ -44,8 +45,8 @@ void BuildLogo(SectionBuilder &builder) {
 		auto logo = object_ptr<Ui::RpWidget>(ctx.container);
 		const auto logoRaw = logo.data();
 		logoRaw->resize(
-			QSize(st::settingsCloudPasswordIconSize,
-				st::settingsCloudPasswordIconSize));
+			st::settingsCloudPasswordIconSize,
+			st::settingsCloudPasswordIconSize);
 		logoRaw->setNaturalWidth(st::settingsCloudPasswordIconSize);
 		logoRaw->paintRequest(
 		) | rpl::on_next([=] {
@@ -71,8 +72,8 @@ void BuildVersionInfo(SectionBuilder &builder) {
 			.widget = object_ptr<Ui::FlatLabel>(
 				ctx.container,
 				rpl::single(
-					QString("AyuGram Desktop v")
-					+ QString::fromLatin1(AppVersionStr)),
+					u"AyuGram Desktop v"_q
+						+ QString::fromLatin1(AppVersionStr)),
 				st::boxTitle),
 			.align = style::al_top,
 		};
@@ -102,7 +103,7 @@ void BuildCategories(SectionBuilder &builder) {
 	builder.addSubsectionTitle(tr::ayu_CategoriesHeader());
 
 	builder.addSectionButton({
-		.title = rpl::single(QString("AyuGram")),
+		.title = rpl::single(u"AyuGram"_q),
 		.targetSection = AyuGhost::Id(),
 		.icon = { &st::menuIconGroupReactions },
 	});
@@ -146,10 +147,10 @@ void BuildLinks(SectionBuilder &builder) {
 		.id = u"ayu/channel"_q,
 		.title = tr::ayu_LinksChannel(),
 		.icon = { &st::menuIconChannel },
-		.label = rpl::single(QString("@ayugram")),
+		.label = rpl::single(u"@ayugram"_q),
 		.onClick = [=] {
 			controller->showPeerByLink(Window::PeerByLinkInfo{
-				.usernameOrId = QString("ayugram"),
+				.usernameOrId = u"ayugram"_q,
 			});
 		},
 	});
@@ -157,10 +158,10 @@ void BuildLinks(SectionBuilder &builder) {
 		.id = u"ayu/chat"_q,
 		.title = tr::ayu_LinksChats(),
 		.icon = { &st::menuIconChats },
-		.label = rpl::single(QString("@ayugramchat")),
+		.label = rpl::single(u"@ayugramchat"_q),
 		.onClick = [=] {
 			controller->showPeerByLink(Window::PeerByLinkInfo{
-				.usernameOrId = QString("ayugramchat"),
+				.usernameOrId = u"ayugramchat"_q,
 			});
 		},
 	});
@@ -168,20 +169,20 @@ void BuildLinks(SectionBuilder &builder) {
 		.id = u"ayu/crowdin"_q,
 		.title = tr::ayu_LinksTranslate(),
 		.icon = { &st::menuIconTranslate },
-		.label = rpl::single(QString("Crowdin")),
+		.label = rpl::single(u"Crowdin"_q),
 		.onClick = [=] {
 			QDesktopServices::openUrl(
-				QString("https://translate.ayugram.one"));
+				QUrl(u"https://translate.ayugram.one"_q));
 		},
 	});
 	builder.addButton({
 		.id = u"ayu/website"_q,
 		.title = tr::ayu_LinksDocumentation(),
 		.icon = { &st::menuIconIpAddress },
-		.label = rpl::single(QString("docs.ayugram.one")),
+		.label = rpl::single(u"docs.ayugram.one"_q),
 		.onClick = [=] {
 			QDesktopServices::openUrl(
-				QString("https://docs.ayugram.one"));
+				QUrl(u"https://docs.ayugram.one"_q));
 		},
 	});
 
@@ -204,12 +205,12 @@ const auto kMeta = BuildHelper({
 } // namespace
 
 rpl::producer<QString> AyuMain::title() {
-	return rpl::single(QString(""));
+	return rpl::single(QString());
 }
 
 AyuMain::AyuMain(
-	QWidget *parent,
-	not_null<Window::SessionController*> controller)
+		QWidget *parent,
+		not_null<Window::SessionController*> controller)
 : Section(parent, controller) {
 	setupContent();
 }

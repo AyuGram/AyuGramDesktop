@@ -41,8 +41,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_chat.h"
 
 // AyuGram includes
-#include "ayu/ui/context_menu/context_menu.h"
 #include "ayu/ayu_settings.h"
+#include "ayu/ui/context_menu/context_menu.h"
 #include "ayu/utils/qt_key_modifiers_extended.h"
 
 
@@ -1348,7 +1348,9 @@ AttachSelectorResult AttachSelectorToMenu(
 	}
 
 	const auto peer = item->history()->peer;
-	if ((peer->isChannel() && !peer->isMegagroup() && !settings.showChannelReactions())
+	if ((peer->isChannel()
+			&& !peer->isMegagroup()
+			&& !settings.showChannelReactions())
 		|| (peer->isMegagroup() && !settings.showGroupReactions())
 		|| (peer->isUser() && !settings.showPrivateChatReactions())) {
 		return AttachSelectorResult::Skipped;

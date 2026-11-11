@@ -11,17 +11,22 @@
 #include "data/data_peer.h"
 #include "lang/lang_text_entity.h"
 
+namespace {
+
 constexpr auto kMaxChannelId = -1000000000000;
 
-QString IDString(const not_null<PeerData*> peer) {
+} // namespace
+
+QString IDString(not_null<PeerData*> peer) {
 	auto resultId = QString::number(getBareID(peer));
 
 	const auto &settings = AyuSettings::getInstance();
 	if (settings.showPeerId() == PeerIdDisplay::BotApi) {
 		if (peer->isChannel()) {
-			resultId = QString::number(peerToChannel(peer->id).bare - kMaxChannelId).prepend("-");
+			resultId = QString::number(
+				peerToChannel(peer->id).bare - kMaxChannelId).prepend('-');
 		} else if (peer->isChat()) {
-			resultId = resultId.prepend("-");
+			resultId.prepend('-');
 		}
 	}
 
@@ -36,7 +41,7 @@ rpl::producer<TextWithEntities> IDValue(not_null<PeerData*> peer) {
 	return AyuSettings::getInstance().showPeerIdValue(
 	) | rpl::map([=](PeerIdDisplay display) {
 		return (display == PeerIdDisplay::Hidden)
-			? TextWithEntities()
+			? tr::marked()
 			: tr::marked(IDString(peer));
 	});
 }
@@ -45,7 +50,7 @@ rpl::producer<TextWithEntities> IDValue(MsgId topicRootId) {
 	return AyuSettings::getInstance().showPeerIdValue(
 	) | rpl::map([=](PeerIdDisplay display) {
 		return (display == PeerIdDisplay::Hidden)
-			? TextWithEntities()
+			? tr::marked()
 			: tr::marked(IDString(topicRootId));
 	});
 }

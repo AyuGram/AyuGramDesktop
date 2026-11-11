@@ -289,7 +289,7 @@ ReactionView::ReactionView(
 
 void ReactionView::setupCustomChatStylePalette() {
 	const auto color = uchar(_data.dark ? 255 : 0);
-	Ui::ChatStyle custom{_chatStyle.get()};
+	auto custom = Ui::ChatStyle(_chatStyle.get());
 	custom.historyTextInFg().set(color, color, color, 255);
 	_chatStyle->applyCustomPalette(&custom);
 }

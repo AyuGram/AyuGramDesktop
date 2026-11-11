@@ -8,12 +8,32 @@
 
 #include "ayu/features/message_shot/message_shot.h"
 #include "ayu/utils/telegram_helpers.h"
-#include "styles/style_ayu_styles.h"
-#include "styles/style_chat.h"
 #include "ui/painter.h"
 
+#include "styles/style_ayu_styles.h"
+#include "styles/style_chat.h"
+
+namespace {
+
+constexpr auto kSwitchDelay = 100;
+constexpr auto kSwitchDuration = crl::time(300);
+
+[[nodiscard]] QRect CenteredImageRect(QRect outer, const QImage &image) {
+	const auto &padding = st::imageViewInnerPadding;
+	const auto inner = outer.marginsRemoved(padding);
+	const auto width = image.width() / style::DevicePixelRatio();
+	const auto height = image.height() / style::DevicePixelRatio();
+	return QRect(
+		(inner.width() - width) / 2 + padding.left(),
+		(inner.height() - height) / 2 + padding.top(),
+		width,
+		height);
+}
+
+} // namespace
+
 ImageView::ImageView(QWidget *parent)
-	: RpWidget(parent) {
+: RpWidget(parent) {
 }
 
 void ImageView::setImage(const QImage &image) {
@@ -21,8 +41,7 @@ void ImageView::setImage(const QImage &image) {
 		return;
 	}
 
-	const auto set = [=]
-	{
+	const auto set = [=] {
 		this->prevImage = this->image;
 		this->image = image;
 
@@ -49,13 +68,10 @@ void ImageView::setImage(const QImage &image) {
 		}
 
 		this->animation.start(
-			[=]
-			{
-				update();
-			},
+			[=] { update(); },
 			0.0,
 			1.0,
-			300,
+			kSwitchDuration,
 			anim::easeInCubic);
 	};
 
@@ -64,12 +80,14 @@ void ImageView::setImage(const QImage &image) {
 		return;
 	}
 
-	dispatchToMainThread(set, 100);
+	dispatchToMainThread(crl::guard(this, set), kSwitchDelay);
 }
 
 void ImageView::computeDiffImages(const QImage &prev, const QImage &curr) {
-	const auto prevConverted = prev.convertToFormat(QImage::Format_ARGB32_Premultiplied);
-	const auto currConverted = curr.convertToFormat(QImage::Format_ARGB32_Premultiplied);
+	const auto prevConverted = prev.convertToFormat(
+		QImage::Format_ARGB32_Premultiplied);
+	const auto currConverted = curr.convertToFormat(
+		QImage::Format_ARGB32_Premultiplied);
 	const auto w = prevConverted.width();
 	const auto h = prevConverted.height();
 
@@ -78,11 +96,15 @@ void ImageView::computeDiffImages(const QImage &prev, const QImage &curr) {
 	auto newDiff = currConverted.copy();
 
 	for (auto y = 0; y < h; ++y) {
-		const auto *prevLine = reinterpret_cast<const QRgb *>(prevConverted.constScanLine(y));
-		const auto *currLine = reinterpret_cast<const QRgb *>(currConverted.constScanLine(y));
-		auto *baseLine = reinterpret_cast<QRgb *>(base.scanLine(y));
-		auto *prevDiffLine = reinterpret_cast<QRgb *>(prevDiff.scanLine(y));
-		auto *newDiffLine = reinterpret_cast<QRgb *>(newDiff.scanLine(y));
+		const auto prevLine = reinterpret_cast<const QRgb*>(
+			prevConverted.constScanLine(y));
+		const auto currLine = reinterpret_cast<const QRgb*>(
+			currConverted.constScanLine(y));
+		const auto baseLine = reinterpret_cast<QRgb*>(base.scanLine(y));
+		const auto prevDiffLine = reinterpret_cast<QRgb*>(
+			prevDiff.scanLine(y));
+		const auto newDiffLine = reinterpret_cast<QRgb*>(
+			newDiff.scanLine(y));
 
 		for (auto x = 0; x < w; ++x) {
 			if (prevLine[x] == currLine[x]) {
@@ -110,10 +132,12 @@ void ImageView::setBackground(Fn<QImage(QSize)> render) {
 }
 
 void ImageView::paintEvent(QPaintEvent *e) {
-	Painter p(this);
+	auto p = Painter(this);
 
 	if (!renderBackground) {
-		p.fillRect(rect(), AyuFeatures::MessageShot::makeDefaultBackgroundColor());
+		p.fillRect(
+			rect(),
+			AyuFeatures::MessageShot::makeDefaultBackgroundColor());
 	} else {
 		if (backgroundCache.size() != size() * style::DevicePixelRatio()) {
 			backgroundCache = renderBackground(size());
@@ -122,13 +146,7 @@ void ImageView::paintEvent(QPaintEvent *e) {
 	}
 
 	if (!baseImage.isNull()) {
-		const auto realRect = rect().marginsRemoved(st::imageViewInnerPadding);
-
-		const auto resizedRect = QRect(
-			(realRect.width() - image.width() / style::DevicePixelRatio()) / 2 + st::imageViewInnerPadding.left(),
-			(realRect.height() - image.height() / style::DevicePixelRatio()) / 2 + st::imageViewInnerPadding.top(),
-			image.width() / style::DevicePixelRatio(),
-			image.height() / style::DevicePixelRatio());
+		const auto resizedRect = CenteredImageRect(rect(), image);
 
 		p.drawImage(resizedRect, baseImage);
 
@@ -147,32 +165,16 @@ void ImageView::paintEvent(QPaintEvent *e) {
 		}
 	} else {
 		if (!prevImage.isNull()) {
-			const auto realRect = rect().marginsRemoved(st::imageViewInnerPadding);
-
-			const auto resizedRect = QRect(
-				(realRect.width() - prevImage.width() / style::DevicePixelRatio()) / 2 + st::imageViewInnerPadding.left(),
-				(realRect.height() - prevImage.height() / style::DevicePixelRatio()) / 2 + st::imageViewInnerPadding.top(),
-				prevImage.width() / style::DevicePixelRatio(),
-				prevImage.height() / style::DevicePixelRatio());
-
 			const auto opacity = 1.0 - animation.value(1.0);
 			p.setOpacity(opacity);
-			p.drawImage(resizedRect, prevImage);
+			p.drawImage(CenteredImageRect(rect(), prevImage), prevImage);
 			p.setOpacity(1.0);
 		}
 
 		if (!image.isNull()) {
-			const auto realRect = rect().marginsRemoved(st::imageViewInnerPadding);
-
-			const auto resizedRect = QRect(
-				(realRect.width() - image.width() / style::DevicePixelRatio()) / 2 + st::imageViewInnerPadding.left(),
-				(realRect.height() - image.height() / style::DevicePixelRatio()) / 2 + st::imageViewInnerPadding.top(),
-				image.width() / style::DevicePixelRatio(),
-				image.height() / style::DevicePixelRatio());
-
 			const auto opacity = animation.value(1.0);
 			p.setOpacity(opacity);
-			p.drawImage(resizedRect, image);
+			p.drawImage(CenteredImageRect(rect(), image), image);
 			p.setOpacity(1.0);
 		}
 	}

@@ -10,7 +10,7 @@
 
 namespace Window {
 class SessionController;
-}
+} // namespace Window
 
 namespace Ui {
 
@@ -18,7 +18,7 @@ class GenericBox;
 
 void ShowPluginInfoBox(
 	not_null<Window::SessionController*> controller,
-	const QString& pluginPath,
+	const QString &pluginPath,
 	AyuMetadata::PluginMetadata metadata);
 
 } // namespace Ui

@@ -15,10 +15,9 @@
 #include <map>
 #include <unordered_set>
 
-
 namespace Main {
 class Session;
-}
+} // namespace Main
 
 enum class PeerIdDisplay {
 	Hidden = 0,
@@ -178,6 +177,7 @@ private:
 	rpl::variable<bool> _sendOnlinePacketsLocked = false;
 	rpl::variable<bool> _sendUploadProgressLocked = false;
 	rpl::variable<bool> _sendOfflinePacketAfterOnlineLocked = false;
+
 };
 
 void to_json(nlohmann::json &j, const GhostModeAccountSettings &s);
@@ -207,7 +207,12 @@ public:
 	void setRevealSpoilers(bool val);
 
 	void setEmbeddedTheme(int type, uint32 accentColor = 0);
-	void setCloudTheme(uint64 accountId, uint64 id, uint64 accessHash, uint64 documentId, const QString &title);
+	void setCloudTheme(
+		uint64 accountId,
+		uint64 id,
+		uint64 accessHash,
+		uint64 documentId,
+		const QString &title);
 	void clearTheme();
 
 	friend void to_json(nlohmann::json &j, const MessageShotSettings &s);
@@ -215,6 +220,7 @@ public:
 
 private:
 	friend class AyuSettings;
+
 	[[nodiscard]] bool isCloudThemeEmpty() const;
 	void clearCloudThemeData();
 
@@ -728,6 +734,7 @@ private:
 	std::map<uint64, std::unique_ptr<GhostModeAccountSettings>> _ghostAccounts;
 
 	MessageShotSettings _messageShotSettings;
+
 };
 
 void to_json(nlohmann::json &j, const AyuSettings &s);

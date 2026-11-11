@@ -21,10 +21,11 @@ class SessionController;
 
 namespace Settings {
 
-class AyuFiltersList : public Section<AyuFiltersList>
-{
+class AyuFiltersList : public Section<AyuFiltersList> {
 public:
-	AyuFiltersList(QWidget *parent, not_null<Window::SessionController*> controller);
+	AyuFiltersList(
+		QWidget *parent,
+		not_null<Window::SessionController*> controller);
 
 	[[nodiscard]] rpl::producer<QString> title() override;
 
@@ -47,7 +48,8 @@ private:
 	Ui::FlatLabel *excludedTitle = nullptr;
 
 	std::optional<long long> dialogId;
-	bool shadowBan;
+	bool shadowBan = false;
+
 };
 
 } // namespace Settings

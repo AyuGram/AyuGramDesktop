@@ -15,24 +15,23 @@
 
 namespace Ayu::Translator {
 
-class YandexTranslator final : public MultiThreadTranslator
-{
+class YandexTranslator final : public MultiThreadTranslator {
 	Q_OBJECT
 
 public:
-	static YandexTranslator &instance();
+	static YandexTranslator &Instance();
 
 	[[nodiscard]] QSet<QString> supportedLanguages() const override;
 
 	[[nodiscard]] QPointer<QNetworkReply> startSingleTranslation(
-		const MultiThreadArgs &args
-	) override;
+		const MultiThreadArgs &args) override;
 
 private:
 	explicit YandexTranslator(QObject *parent = nullptr);
 
 	QNetworkAccessManager _nam;
 	QString _uuid;
+
 };
 
-}
+} // namespace Ayu::Translator

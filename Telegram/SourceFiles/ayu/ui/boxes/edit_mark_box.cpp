@@ -9,62 +9,51 @@
 #include "ayu/ayu_settings.h"
 #include "boxes/peer_list_controllers.h"
 #include "lang/lang_keys.h"
+#include "ui/widgets/fields/input_field.h"
+#include "ui/widgets/fields/special_fields.h"
+#include "ui/widgets/popup_menu.h"
+
 #include "styles/style_add_contact_box.h"
 #include "styles/style_boxes.h"
 #include "styles/style_layers.h"
 #include "styles/style_widgets.h"
-#include "ui/widgets/popup_menu.h"
-#include "ui/widgets/fields/input_field.h"
-#include "ui/widgets/fields/special_fields.h"
 
 #include <utility>
 
-EditMarkBox::EditMarkBox(QWidget *,
-						 rpl::producer<QString> title,
-						 const QString &currentValue,
-						 QString defaultValue,
-						 const Fn<void(const QString &)> &saveCallback)
-	: _title(title)
-	  , _defaultValue(std::move(defaultValue))
-	  , _saveCallback(saveCallback)
-	  , _text(
-		  this,
-		  st::defaultInputField,
-		  title,
-		  currentValue) {
+EditMarkBox::EditMarkBox(
+	QWidget*,
+	rpl::producer<QString> title,
+	const QString &currentValue,
+	QString defaultValue,
+	const Fn<void(const QString&)> &saveCallback)
+: _title(rpl::duplicate(title))
+, _defaultValue(std::move(defaultValue))
+, _saveCallback(saveCallback)
+, _text(
+	this,
+	st::defaultInputField,
+	std::move(title),
+	currentValue) {
 }
 
 void EditMarkBox::prepare() {
 	auto newHeight = st::contactPadding.top() + _text->height();
 
-	setTitle(_title);
+	setTitle(std::move(_title));
 
 	newHeight += st::boxPadding.bottom() + st::contactPadding.bottom();
 	setDimensions(st::boxWidth, newHeight);
 
-	addLeftButton(tr::ayu_BoxActionReset(),
-				  [=]
-				  {
-					  _text->setText(_defaultValue);
-				  });
+	addLeftButton(tr::ayu_BoxActionReset(), [=] {
+		_text->setText(_defaultValue);
+	});
+	addButton(tr::lng_settings_save(), [=] { save(); });
+	addButton(tr::lng_cancel(), [=] { closeBox(); });
 
-	addButton(tr::lng_settings_save(),
-			  [=]
-			  {
-				  save();
-			  });
-	addButton(tr::lng_cancel(),
-			  [=]
-			  {
-				  closeBox();
-			  });
-
-	const auto submitted = [=]
-	{
-		submit();
-	};
 	_text->submits(
-	) | rpl::on_next(submitted, _text->lifetime());
+	) | rpl::on_next([=] {
+		submit();
+	}, _text->lifetime());
 }
 
 void EditMarkBox::setInnerFocus() {

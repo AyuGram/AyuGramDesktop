@@ -7,11 +7,10 @@
 #include "ayu/features/filters/filters_utils.h"
 
 #include "apiwrap.h"
-#include "lang_auto.h"
-#include "ayu/ayu_settings.h"
 #include "ayu/data/ayu_database.h"
 #include "ayu/features/filters/filters_cache_controller.h"
 #include "ayu/utils/telegram_helpers.h"
+#include "ayu/ayu_settings.h"
 #include "base/qthelp_url.h"
 #include "boxes/abstract_box.h"
 #include "core/local_url_handlers.h"
@@ -25,6 +24,7 @@
 #include "history/history.h"
 #include "history/history_item.h"
 #include "lang/lang_text_entity.h"
+#include "lang_auto.h"
 #include "main/main_account.h"
 #include "main/main_domain.h"
 #include "main/main_session.h"
@@ -180,7 +180,7 @@ std::optional<PeerResolveHint> ParsePeerResolveHint(QString value) {
 			.value = value.mid(1),
 		};
 	}
-	if (value.startsWith("joinchat/"_q, Qt::CaseInsensitive)) {
+	if (value.startsWith(u"joinchat/"_q, Qt::CaseInsensitive)) {
 		return PeerResolveHint{
 			.type = PeerResolveHintType::Invite,
 			.value = value.mid(9),
@@ -228,12 +228,13 @@ PeerData *LoadedPeerFromDialogId(not_null<Data::Session*> data, ID dialogId) {
 }
 
 void ResolveFilterBackupPeers(const std::vector<QString> &peerHints) {
-	auto session = currentSession();
-	auto hintsCopy = peerHints;
+	const auto weak = base::make_weak(currentSession());
 
-	crl::async([=]
-	{
-		for (const auto &entry : hintsCopy) {
+	crl::async([=, hints = peerHints] {
+		for (const auto &entry : hints) {
+			if (!weak) {
+				return;
+			}
 			const auto hint = ParsePeerResolveHint(entry);
 			if (!hint || hint->value.isEmpty()) {
 				continue;
@@ -241,23 +242,21 @@ void ResolveFilterBackupPeers(const std::vector<QString> &peerHints) {
 			auto latch = std::make_shared<TimedCountDownLatch>(1);
 			auto floodWait = std::make_shared<std::atomic_bool>(false);
 
-			auto onFail = [=](const MTP::Error &error)
-			{
+			const auto onFail = [=](const MTP::Error &error) {
 				if (MTP::IsFloodError(error.type())) {
 					floodWait->store(true);
 				}
 				latch->countDown();
 			};
 
-			crl::on_main([=]
-			{
+			crl::on_main(weak, [=] {
+				const auto session = weak.get();
 				if (hint->type == PeerResolveHintType::Username) {
 					session->api().request(MTPcontacts_ResolveUsername(
 						MTP_flags(0),
 						MTP_string(hint->value),
 						MTP_string()
-					)).done([=](const MTPcontacts_ResolvedPeer &result)
-					{
+					)).done([=](const MTPcontacts_ResolvedPeer &result) {
 						const auto &data = result.data();
 						session->data().processUsers(data.vusers());
 						session->data().processChats(data.vchats());
@@ -266,15 +265,11 @@ void ResolveFilterBackupPeers(const std::vector<QString> &peerHints) {
 				} else {
 					session->api().checkChatInvite(
 						hint->value,
-						[=](const MTPChatInvite &invite)
-						{
-							invite.match([=](const MTPDchatInvite &data)
-							{
-							}, [=](const MTPDchatInviteAlready &data)
-							{
+						[=](const MTPChatInvite &invite) {
+							invite.match([](const MTPDchatInvite &) {
+							}, [=](const MTPDchatInviteAlready &data) {
 								session->data().processChat(data.vchat());
-							}, [=](const MTPDchatInvitePeek &data)
-							{
+							}, [=](const MTPDchatInvitePeek &data) {
 								session->data().processChat(data.vchat());
 							});
 							latch->countDown();
@@ -345,25 +340,20 @@ void FilterUtils::importFromLink(const QString &link) {
 void FilterUtils::publishFilters() {
 	const auto exported = exportFilters();
 
-	auto multiPart = new QHttpMultiPart(QHttpMultiPart::FormDataType);
+	const auto multiPart = new QHttpMultiPart(QHttpMultiPart::FormDataType);
+	const auto append = [&](const QString &name, const QByteArray &body) {
+		auto part = QHttpPart();
+		part.setHeader(
+			QNetworkRequest::ContentDispositionHeader,
+			QVariant(u"form-data; name=\""_q + name + u"\""_q));
+		part.setBody(body);
+		multiPart->append(part);
+	};
+	append(u"content"_q, exported.toUtf8());
+	append(u"syntax"_q, "json");
+	append(u"title"_q, "AyuGram Filters");
 
-	QHttpPart contentPart;
-	contentPart.setHeader(QNetworkRequest::ContentDispositionHeader, QVariant("form-data; name=\"content\""));
-	contentPart.setBody(exported.toUtf8());
-
-	QHttpPart syntaxPart;
-	syntaxPart.setHeader(QNetworkRequest::ContentDispositionHeader, QVariant("form-data; name=\"syntax\""));
-	syntaxPart.setBody("json");
-
-	QHttpPart titlePart;
-	titlePart.setHeader(QNetworkRequest::ContentDispositionHeader, QVariant("form-data; name=\"title\""));
-	titlePart.setBody("AyuGram Filters");
-
-	multiPart->append(contentPart);
-	multiPart->append(syntaxPart);
-	multiPart->append(titlePart);
-
-	QNetworkRequest request(QUrl("https://dpaste.com/api/v2/"));
+	const auto request = QNetworkRequest(QUrl(u"https://dpaste.com/api/v2/"_q));
 
 	const auto reply = _manager->post(request, multiPart);
 	multiPart->setParent(reply);
@@ -384,7 +374,8 @@ void FilterUtils::publishFilters() {
 
 				Ui::Toast::Show(tr::lng_stickers_copied(tr::now));
 			} else {
-				LOG(("Failed to publish filters to dpaste, error: %1").arg(reply->errorString()));
+				LOG(("Failed to publish filters to dpaste, error: %1"
+				).arg(reply->errorString()));
 
 				Ui::Toast::Show(tr::ayu_FiltersToastFailPublish(tr::now));
 			}
@@ -435,11 +426,11 @@ void FilterUtils::importFromJson(const QByteArray &json) {
 
 struct BackupExclusion
 {
-	ID dialogId;
+	ID dialogId = 0;
 	std::vector<char> filterId;
 
 	QJsonObject toJson() const {
-		QJsonObject json;
+		auto json = QJsonObject();
 		json["dialogId"] = dialogId;
 
 		// make it look like java's UUID
@@ -456,25 +447,24 @@ struct BackupExclusion
 };
 
 QString FilterUtils::exportFilters() {
-	auto createJsonArray = [&](const auto &container)
-	{
-		QJsonArray jsonArray;
+	const auto createJsonArray = [&](const auto &container) {
+		auto jsonArray = QJsonArray();
 		for (const auto &item : container) {
 			jsonArray.append(item.toJson());
 		}
 		return jsonArray;
 	};
 
-	QJsonArray filtersArray;
-	QJsonObject jsonObject;
+	auto filtersArray = QJsonArray();
+	auto jsonObject = QJsonObject();
 	jsonObject["version"] = BACKUP_VERSION;
 	const auto filters = AyuDatabase::getAllRegexFilters();
 
 	for (const auto &item : filters) {
-		QJsonObject filterJson;
+		auto filterJson = QJsonObject();
 		filterJson["caseInsensitive"] = item.caseInsensitive;
-		if (item.dialogId.has_value()) {
-			filterJson["dialogId"] = item.dialogId.value();
+		if (item.dialogId) {
+			filterJson["dialogId"] = *item.dialogId;
 		} else {
 			filterJson["dialogId"] = QJsonValue();
 		}
@@ -497,37 +487,34 @@ QString FilterUtils::exportFilters() {
 
 	const auto excl = AyuDatabase::getAllFiltersExclusions();
 
-
-	std::vector<BackupExclusion> exclusions;
+	auto exclusions = std::vector<BackupExclusion>();
 	exclusions.reserve(excl.size());
-
 	for (const auto &item : excl) {
-		exclusions.push_back(BackupExclusion{item.dialogId, item.filterId});
+		exclusions.push_back(BackupExclusion{ item.dialogId, item.filterId });
 	}
 
 	jsonObject["exclusions"] = createJsonArray(exclusions);
 	jsonObject["removeFiltersById"] = QJsonValue();
 	jsonObject["removeExclusions"] = QJsonValue();
 
-	QJsonObject peers;
+	auto peers = QJsonObject();
 	for (const auto &item : filters) {
-		const auto &session = currentSession();
-		if (!item.dialogId.has_value()) {
+		if (!item.dialogId) {
 			continue;
 		}
-		if (const auto peer = LoadedPeerFromDialogId(&session->data(), item.dialogId.value())) {
+		const auto dialogId = *item.dialogId;
+		if (const auto peer = LoadedPeerFromDialogId(
+				&currentSession()->data(),
+				dialogId)) {
 			if (!peer->username().isEmpty()) {
-				QString key = QString::number(item.dialogId.value());
-				peers[key] = peer->username();
+				peers[QString::number(dialogId)] = peer->username();
 			}
 		}
 	}
 	jsonObject["peers"] = peers;
 
-
-	QJsonDocument jsonDoc(jsonObject);
-	QByteArray jsonData = jsonDoc.toJson(QJsonDocument::Indented);
-	return QString::fromUtf8(jsonData);
+	return QString::fromUtf8(
+		QJsonDocument(jsonObject).toJson(QJsonDocument::Indented));
 }
 
 // for compatibility with Android version
@@ -660,11 +647,11 @@ int typeOfMessage(const HistoryItem *item) {
 		if (item->Get<HistoryServiceCommunityAdded>()) {
 			return 37; // TYPE_COMMUNITY_CHANGED
 		}
-		if (const auto finish = item->Get<HistoryServiceSuggestFinish>();
-			finish
-			&& finish->refundType != SuggestRefundType::None
-			&& !finish->price.empty()) {
-			return 34; // TYPE_GIFT_OFFER_REJECTED
+		if (const auto finish = item->Get<HistoryServiceSuggestFinish>()) {
+			if (finish->refundType != SuggestRefundType::None
+				&& !finish->price.empty()) {
+				return 34; // TYPE_GIFT_OFFER_REJECTED
+			}
 		}
 		return 10; // TYPE_DATE
 	}
@@ -673,7 +660,7 @@ int typeOfMessage(const HistoryItem *item) {
 
 QString extractSingle(const not_null<HistoryItem*> item) {
 	const auto original = item->originalText();
-	QString text(original.text);
+	auto text = original.text;
 	if (!original.entities.empty()) {
 		for (const auto &entity : original.entities) {
 			if (entity.type() == EntityType::Url) {
@@ -689,7 +676,9 @@ QString extractSingle(const not_null<HistoryItem*> item) {
 	return text;
 }
 
-QString FilterUtils::extractAllText(const not_null<HistoryItem*> item, const Data::Group *group) {
+QString FilterUtils::ExtractAllText(
+		not_null<HistoryItem*> item,
+		const Data::Group *group) {
 	auto text = QString();
 	if (group) {
 		for (const auto &groupItem : group->items) {
@@ -706,14 +695,21 @@ QString FilterUtils::extractAllText(const not_null<HistoryItem*> item, const Dat
 		if (!markup->data.isNull()) {
 			for (const auto &row : markup->data.rows) {
 				for (const auto &button : row) {
-					text.append("<button>").append(button.text).append(" ").append(qs(button.data)).append("</button>");
-					text.append("\n");
+					text.append("<button>")
+						.append(button.text)
+						.append(" ")
+						.append(qs(button.data))
+						.append("</button>")
+						.append("\n");
 				}
 			}
 		}
 	}
 
-	text.append("\n").append("<type>").append(QString::number(typeOfMessage(item))).append("</type>");
+	text.append("\n")
+		.append("<type>")
+		.append(QString::number(typeOfMessage(item)))
+		.append("</type>");
 
 	return text;
 }
@@ -739,155 +735,147 @@ ApplyChanges FilterUtils::prepareChanges(const QJsonObject &root) {
 		return {};
 	}
 
-
 	const auto existingFilters = AyuDatabase::getAllRegexFilters();
 	const auto existingExclusions = AyuDatabase::getAllFiltersExclusions();
 
-	std::vector<RegexFilter> filtersOverrides;
-	std::map<std::vector<char>, RegexFilter> newFilters;
-	std::vector<RegexFilterGlobalExclusion> newExclusions;
-	std::vector<std::vector<char>> removeFiltersById;
-	std::vector<RegexFilterGlobalExclusion> removeExclusions;
-	std::vector<QString> peersToBeResolved;
+	auto filtersOverrides = std::vector<RegexFilter>();
+	auto newFilters = std::map<std::vector<char>, RegexFilter>();
+	auto newExclusions = std::vector<RegexFilterGlobalExclusion>();
+	auto removeFiltersById = std::vector<std::vector<char>>();
+	auto removeExclusions = std::vector<RegexFilterGlobalExclusion>();
+	auto peersToBeResolved = std::vector<QString>();
 
+	const auto filters = root.value("filters").toArray();
+	for (const auto &filterRef : filters) {
+		const auto filter = filterRef.toObject();
+		if (filter.isEmpty()) {
+			continue;
+		}
+		auto regex = RegexFilter();
+		regex.caseInsensitive = filter.value("caseInsensitive").toBool();
 
-	if (const auto &filters = root.value("filters").toArray(); !filters.isEmpty()) {
-		for (const auto &filterRef : filters) {
-			if (const auto filter = filterRef.toObject(); !filter.isEmpty()) {
-				RegexFilter regex;
-				regex.caseInsensitive = filter.value("caseInsensitive").toBool();
+		const auto dialogIdValue = filter.value("dialogId");
+		if (!dialogIdValue.isNull()) {
+			regex.dialogId = dialogIdValue.toVariant().toLongLong();
+		} else {
+			regex.dialogId = std::nullopt;
+		}
+		regex.enabled = filter.value("enabled").toBool();
 
-				const auto dialogIdValue = filter.value("dialogId");
-				if (!dialogIdValue.isNull()) {
-					regex.dialogId = filter.value("dialogId").toVariant().toLongLong();
-				} else {
-					regex.dialogId = std::nullopt;
-				}
-				regex.enabled = filter.value("enabled").toBool();
+		regex.id = ParseFilterId(filter.value("id").toString());
+		if (regex.id.empty()) {
+			continue;
+		}
 
-				regex.id = ParseFilterId(filter.value("id").toString());
-				if (regex.id.empty()) {
-					continue;
-				}
+		regex.reversed = filter.value("reversed").toBool();
+		regex.text = filter.value("text").toString().toStdString();
 
-				regex.reversed = filter.value("reversed").toBool();
-				regex.text = filter.value("text").toString().toStdString();
-
-
-				auto it = std::ranges::find_if(existingFilters,
-											   [&regex](const RegexFilter &f)
-											   {
-												   return f.id == regex.id;
-											   });
-				if (it != existingFilters.end()) {
-					const RegexFilter &existing = *it;
-					if (existing != regex) {
-						filtersOverrides.push_back(std::move(regex));
-					}
-				} else {
-					newFilters[regex.id] = std::move(regex);
-				}
+		const auto it = std::ranges::find_if(
+			existingFilters,
+			[&](const RegexFilter &f) { return f.id == regex.id; });
+		if (it != existingFilters.end()) {
+			if (*it != regex) {
+				filtersOverrides.push_back(std::move(regex));
 			}
+		} else {
+			newFilters[regex.id] = std::move(regex);
 		}
 	}
 
-	if (const auto exclusions = root.value("exclusions").toArray(); !exclusions.isEmpty()) {
-		for (const auto &exclusionRef : exclusions) {
-			if (const auto exclusion = exclusionRef.toObject(); !exclusion.isEmpty()) {
-				RegexFilterGlobalExclusion regex;
+	const auto exclusions = root.value("exclusions").toArray();
+	for (const auto &exclusionRef : exclusions) {
+		const auto exclusion = exclusionRef.toObject();
+		if (exclusion.isEmpty()) {
+			continue;
+		}
+		auto regex = RegexFilterGlobalExclusion();
+		regex.dialogId = exclusion.value("dialogId").toVariant().toLongLong();
+		regex.filterId = ParseFilterId(
+			exclusion.value("filterId").toString());
+		if (regex.filterId.empty()) {
+			continue;
+		}
 
-				regex.dialogId = exclusion.value("dialogId").toVariant().toLongLong();
-
-				regex.filterId = ParseFilterId(exclusion.value("filterId").toString());
-				if (regex.filterId.empty()) {
-					continue;
-				}
-
-				auto it = std::ranges::find_if(
-					existingExclusions,
-					[&regex](const RegexFilterGlobalExclusion &f)
-					{
-						return f.dialogId == regex.dialogId && f.filterId == regex.filterId;
-					});
-
-				if (it == existingExclusions.end()) {
-					newExclusions.push_back(std::move(regex));
-				}
-			}
+		const auto it = std::ranges::find_if(
+			existingExclusions,
+			[&](const RegexFilterGlobalExclusion &f) {
+				return f.dialogId == regex.dialogId
+					&& f.filterId == regex.filterId;
+			});
+		if (it == existingExclusions.end()) {
+			newExclusions.push_back(std::move(regex));
 		}
 	}
 
-	if (const auto removeFiltersByIdJson = root.value("removeFiltersById").toArray(); !removeFiltersByIdJson.
-		isEmpty()) {
-		for (const auto &filterRef : removeFiltersByIdJson) {
-			const auto filterId = ParseFilterId(filterRef.toString());
-			if (filterId.empty()) {
-				continue;
-			}
+	const auto removeFiltersByIdJson = root.value(
+		"removeFiltersById").toArray();
+	for (const auto &filterRef : removeFiltersByIdJson) {
+		const auto filterId = ParseFilterId(filterRef.toString());
+		if (filterId.empty()) {
+			continue;
+		}
 
-			const auto exists = std::ranges::any_of(
-				existingFilters,
-				[&](const RegexFilter &f)
-				{
-					return f.id == filterId;
-				});
-			if (exists) {
-				removeFiltersById.push_back(filterId);
-			}
+		const auto exists = std::ranges::any_of(
+			existingFilters,
+			[&](const RegexFilter &f) { return f.id == filterId; });
+		if (exists) {
+			removeFiltersById.push_back(filterId);
 		}
 	}
 
-	if (const auto removeExclusionsJson = root.value("removeExclusions").toArray(); !removeExclusionsJson.isEmpty()) {
-		for (const auto &exclusionRef : removeExclusionsJson) {
-			const auto exclusionObj = exclusionRef.toObject();
-			const qint64 dialogId = exclusionObj.value("dialogId").toVariant().toLongLong();
+	const auto removeExclusionsJson = root.value(
+		"removeExclusions").toArray();
+	for (const auto &exclusionRef : removeExclusionsJson) {
+		const auto exclusionObj = exclusionRef.toObject();
+		const auto dialogId = exclusionObj.value(
+			"dialogId").toVariant().toLongLong();
 
-			const auto filterId = ParseFilterId(exclusionObj.value("filterId").toString());
-			if (filterId.empty()) {
-				continue;
-			}
+		const auto filterId = ParseFilterId(
+			exclusionObj.value("filterId").toString());
+		if (filterId.empty()) {
+			continue;
+		}
 
-			const bool exists = std::ranges::any_of(
-				existingExclusions,
-				[&](const RegexFilterGlobalExclusion &x)
-				{
-					return x.filterId == filterId && x.dialogId == dialogId;
-				});
-
-			if (exists) {
-				RegexFilterGlobalExclusion regex;
-				regex.dialogId = dialogId;
-				regex.filterId = filterId;
-				removeExclusions.push_back(regex);
-			}
+		const auto exists = std::ranges::any_of(
+			existingExclusions,
+			[&](const RegexFilterGlobalExclusion &x) {
+				return x.filterId == filterId && x.dialogId == dialogId;
+			});
+		if (exists) {
+			auto regex = RegexFilterGlobalExclusion();
+			regex.dialogId = dialogId;
+			regex.filterId = filterId;
+			removeExclusions.push_back(std::move(regex));
 		}
 	}
 
-	if (const auto peersJson = root.value("peers").toObject(); !peersJson.isEmpty()) {
-		for (const auto &dialogIdStr : peersJson.keys()) {
-			bool parsed;
-			const auto dialogId = dialogIdStr.toLongLong(&parsed);
+	const auto peersJson = root.value("peers").toObject();
+	for (const auto &dialogIdStr : peersJson.keys()) {
+		auto parsed = false;
+		const auto dialogId = dialogIdStr.toLongLong(&parsed);
 
-			PeerData *peerMaybe = nullptr;
-			if (parsed) {
-				for (const auto &[index, account] : Core::App().domain().accounts()) {
-					if (const auto session = account->maybeSession()) {
-						if (const auto peer = LoadedPeerFromDialogId(&session->data(), dialogId)) {
-							peerMaybe = peer;
-							break;
-						}
+		auto peerMaybe = (PeerData*)nullptr;
+		if (parsed) {
+			const auto &accounts = Core::App().domain().accounts();
+			for (const auto &[index, account] : accounts) {
+				if (const auto session = account->maybeSession()) {
+					peerMaybe = LoadedPeerFromDialogId(
+						&session->data(),
+						dialogId);
+					if (peerMaybe) {
+						break;
 					}
 				}
 			}
+		}
 
-			if (!peerMaybe) {
-				const auto resolverHint = peersJson.value(dialogIdStr).toString();
-				peersToBeResolved.push_back(resolverHint);
-			}
+		if (!peerMaybe) {
+			peersToBeResolved.push_back(
+				peersJson.value(dialogIdStr).toString());
 		}
 	}
 
-	ApplyChanges changes;
+	auto changes = ApplyChanges();
 	for (auto &filter : newFilters) {
 		changes.newFilters.push_back(std::move(filter.second));
 	}
@@ -937,8 +925,7 @@ void FilterUtils::applyChanges(const ApplyChanges &changes) {
 	}
 
 	FiltersCacheController::rebuildCache();
-	crl::on_main([]
-	{
+	crl::on_main([] {
 		FiltersCacheController::fireUpdate();
 	});
 }

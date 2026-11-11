@@ -212,7 +212,16 @@ struct ServiceTimeMetrics {
 	int additionalWidth = 0;
 };
 
-[[nodiscard]] ServiceTimeMetrics ComputeServiceTimeMetrics(const QString &text) {
+[[nodiscard]] QString ServiceTimeText(
+		const Ui::Text::String &text,
+		const QDateTime &dateTime) {
+	return (!text.isEmpty() && dateTime.isValid())
+		? formatMessageTime(dateTime.time())
+		: QString();
+}
+
+[[nodiscard]] ServiceTimeMetrics ComputeServiceTimeMetrics(
+		const QString &text) {
 	auto result = ServiceTimeMetrics();
 	if (text.isEmpty()) {
 		return result;
@@ -226,7 +235,7 @@ struct ServiceTimeMetrics {
 			+ result.width
 			+ st::ayuServiceTimeBadgeTrailingInset
 			- st::msgServicePadding.right(),
-			0);
+		0);
 	return result;
 }
 
@@ -246,7 +255,7 @@ void PaintServiceTime(
 		metrics.width,
 		metrics.height);
 	const auto bg = QColor(0x00, 0x00, 0x00, 0x1e);
-	PainterHighQualityEnabler hq(p);
+	auto hq = PainterHighQualityEnabler(p);
 	p.setPen(Qt::NoPen);
 	p.setBrush(bg);
 	const auto radius = rect.height() / 2.;
@@ -539,18 +548,6 @@ bool Service::consumeHorizontalScroll(
 	return false;
 }
 
-namespace {
-
-[[nodiscard]] QString ServiceTimeText(
-		const Ui::Text::String &text,
-		const QDateTime &dateTime) {
-	return (!text.isEmpty() && dateTime.isValid())
-		? formatMessageTime(dateTime.time())
-		: QString();
-}
-
-} // namespace
-
 QRect Service::countGeometry() const {
 	auto result = QRect(0, 0, width(), height());
 	if (delegate()->elementChatMode() == ElementChatMode::Wide) {
@@ -596,7 +593,9 @@ QSize Service::performCountCurrentSize(int newWidth) {
 	const auto media = this->media();
 	const auto mediaDisplayed = media && media->isDisplayed();
 	const auto hideText = mediaDisplayed && media->hideServiceText();
-	const auto timeText = hideText ? QString() : ServiceTimeText(text(), dateTime());
+	const auto timeText = hideText
+		? QString()
+		: ServiceTimeText(text(), dateTime());
 	const auto timeMetrics = ComputeServiceTimeMetrics(timeText);
 	auto contentWidth = newWidth;
 	if (delegate()->elementChatMode() == ElementChatMode::Wide) {
@@ -759,7 +758,9 @@ void Service::draw(Painter &p, const PaintContext &context) const {
 	const auto mediaDisplayed = media && media->isDisplayed();
 	const auto onlyMedia = (mediaDisplayed && media->hideServiceText());
 	const auto gramTransfer = data()->Has<HistoryServiceGramTransfer>();
-	const auto timeText = onlyMedia ? QString() : ServiceTimeText(text(), dateTime());
+	const auto timeText = onlyMedia
+		? QString()
+		: ServiceTimeText(text(), dateTime());
 	const auto timeMetrics = ComputeServiceTimeMetrics(timeText);
 
 	if (_reactions) {
@@ -804,7 +805,7 @@ void Service::draw(Painter &p, const PaintContext &context) const {
 			- st::msgServicePadding;
 		auto lineWidths = text().countLineWidths(trect.width());
 		for (auto &lineWidth : lineWidths) {
-			lineWidth = qMax(lineWidth, 0);
+			lineWidth = std::max(lineWidth, 0);
 		}
 		const auto lastLineWidthAdd = (lineWidths.size() > 1
 			&& lineWidths.back() > timeMetrics.additionalWidth
@@ -849,7 +850,7 @@ void Service::draw(Painter &p, const PaintContext &context) const {
 
 		if (!timeText.isEmpty() && !lineWidths.empty()) {
 			const auto lastLineWidth = lineWidths.back();
-			const auto lastTextWidth = qMax(
+			const auto lastTextWidth = std::max(
 				lastLineWidth - timeMetrics.additionalWidth,
 				0);
 			const auto gap = lastTextWidth ? st::ayuServiceTimeBadgeGap : 0;

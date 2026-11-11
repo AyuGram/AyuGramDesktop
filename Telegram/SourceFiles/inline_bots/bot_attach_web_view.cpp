@@ -872,9 +872,11 @@ void BotAction::handleKeyPress(not_null<QKeyEvent*> e) {
 	}
 }
 
-QString WebviewPlatform() {
+[[nodiscard]] QString WebviewPlatform() {
 	const auto &settings = AyuSettings::getInstance();
-	return settings.spoofWebviewAsAndroid() ? "android" : "tdesktop";
+	return settings.spoofWebviewAsAndroid()
+		? u"android"_q
+		: u"tdesktop"_q;
 }
 
 } // namespace

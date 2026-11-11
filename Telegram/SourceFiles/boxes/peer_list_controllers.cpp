@@ -71,51 +71,64 @@ public:
 	using PeerListRow::PeerListRow;
 
 protected:
-	QSize rightActionSize() const override {
-		return isMutualContact()
-			? QSize(st::ayuContactsMutualIcon.width(), st::ayuContactsMutualIcon.height())
-			: QSize();
-	}
-
-	QMargins rightActionMargins() const override {
-		const auto size = rightActionSize();
-		if (size.isEmpty()) {
-			return QMargins();
-		}
-		const auto right = st::contactsWithStories.item.photoPosition.x();
-		return QMargins(
-			right,
-			(st::contactsWithStories.item.height - size.height()) / 2,
-			right,
-			0);
-	}
-
-	bool rightActionDisabled() const override {
-		return false;
-	}
-
+	QSize rightActionSize() const override;
+	QMargins rightActionMargins() const override;
+	bool rightActionDisabled() const override;
 	void rightActionPaint(
-			Painter &p,
-			int x,
-			int y,
-			int outerWidth,
-			bool selected,
-			bool actionSelected) override {
-		if (!isMutualContact()) {
-			return;
-		}
-		(selected || actionSelected
-			? st::ayuContactsMutualIconOver
-			: st::ayuContactsMutualIcon).paint(p, x, y, outerWidth);
-	}
+		Painter &p,
+		int x,
+		int y,
+		int outerWidth,
+		bool selected,
+		bool actionSelected) override;
 
 private:
-	[[nodiscard]] bool isMutualContact() const {
-		const auto user = peer()->asUser();
-		return user && (user->flags() & UserDataFlag::MutualContact);
-	}
+	[[nodiscard]] bool isMutualContact() const;
 
 };
+
+QSize ContactsMutualRow::rightActionSize() const {
+	return isMutualContact()
+		? st::ayuContactsMutualIcon.size()
+		: QSize();
+}
+
+QMargins ContactsMutualRow::rightActionMargins() const {
+	const auto size = rightActionSize();
+	if (size.isEmpty()) {
+		return QMargins();
+	}
+	const auto right = st::contactsWithStories.item.photoPosition.x();
+	return QMargins(
+		right,
+		(st::contactsWithStories.item.height - size.height()) / 2,
+		right,
+		0);
+}
+
+bool ContactsMutualRow::rightActionDisabled() const {
+	return false;
+}
+
+void ContactsMutualRow::rightActionPaint(
+		Painter &p,
+		int x,
+		int y,
+		int outerWidth,
+		bool selected,
+		bool actionSelected) {
+	if (!isMutualContact()) {
+		return;
+	}
+	(selected || actionSelected
+		? st::ayuContactsMutualIconOver
+		: st::ayuContactsMutualIcon).paint(p, x, y, outerWidth);
+}
+
+bool ContactsMutualRow::isMutualContact() const {
+	const auto user = peer()->asUser();
+	return user && (user->flags() & UserDataFlag::MutualContact);
+}
 
 void ShowChooseTopicBox(
 		not_null<PeerListController*> controller,
@@ -198,8 +211,8 @@ object_ptr<Ui::BoxContent> PrepareContactsBox(
 
 		void rowRightActionClicked(
 				not_null<PeerListRow*> row) override {
-			if (const auto user = row->peer()->asUser();
-				user && (user->flags() & UserDataFlag::MutualContact)) {
+			const auto user = row->peer()->asUser();
+			if (user && (user->flags() & UserDataFlag::MutualContact)) {
 				delegate()->peerListUiShow()->showToast(
 					tr::ayu_MutualContactInfo(tr::now));
 			}

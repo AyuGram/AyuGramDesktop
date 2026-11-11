@@ -42,7 +42,7 @@ void apply(bool enabled) {
 			continue;
 		}
 		if (enabled) {
-			if (widget->isVisible()
+			if (!widget->isHidden()
 				&& !IsWindowCaptureExcluded(widget)) {
 				SetWindowCaptureExcluded(widget, true);
 			}

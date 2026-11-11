@@ -82,8 +82,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 // AyuGram includes
 #include "ayu/ayu_settings.h"
 #include "ayu/utils/telegram_helpers.h"
-#include "styles/style_ayu_styles.h"
 #include "data/data_user.h"
+#include "styles/style_ayu_styles.h"
 
 
 namespace {
@@ -1007,76 +1007,50 @@ void StickerSetBox::updateButtons() {
 				menu->addAction(std::move(item));
 			});
 		}();
-		const auto addPackIdActions = [=](Ui::PopupMenu *menu)
-		{
-			if (type == Data::StickersType::Stickers || type == Data::StickersType::Emoji) {
-				const auto &settings = AyuSettings::getInstance();
-				const auto weak = base::make_weak(this);
-				const auto session = _session;
-				const auto setId = _inner->setId();
-				const auto innerId = setId >> 32;
+		const auto addPackIdActions = [=](not_null<Ui::PopupMenu*> menu) {
+			if (type != Data::StickersType::Stickers
+				&& type != Data::StickersType::Emoji) {
+				return;
+			}
+			const auto weak = base::make_weak(this);
+			const auto session = _session;
+			const auto setId = _inner->setId();
+			const auto ownerId = setId >> 32;
 
-				menu->addAction(
-					tr::ayu_MessageDetailsPackOwnerPC(tr::now),
-					[weak, session, innerId]
-					{
-						if (!weak) {
-							return;
-						}
-
-						const auto strong = weak.get();
-						if (!strong) {
-							return;
-						}
-
-						searchUserById(
-							innerId,
-							session,
-							[session, weak, innerId](const QString &username, PeerData *user)
-							{
-								if (!weak) {
-									return;
-								}
-
-								const auto strongInner = weak.get();
-								if (!strongInner) {
-									return;
-								}
-
-								if (!user) {
-									QGuiApplication::clipboard()->setText(QString::number(innerId));
-									strongInner->showToast(tr::ayu_IDCopiedToast(tr::now));
-									return;
-								}
-
-								if (const auto window = session->tryResolveWindow()) {
-									if (const auto mainWidget = window->widget()->sessionController()) {
-										mainWidget->showPeer(user);
-									}
-								}
-							});
-					},
-					&st::menuIconProfile);
-
-				if (settings.showPeerId() != PeerIdDisplay::Hidden) {
-					menu->addAction(
-						tr::ayu_ContextCopyID(tr::now),
-						[weak, setId]
-						{
-							if (!weak) {
-								return;
-							}
-
-							const auto strongInner = weak.get();
-							if (!strongInner) {
-								return;
-							}
-
-							QGuiApplication::clipboard()->setText(QString::number(setId));
-							strongInner->showToast(tr::ayu_IDCopiedToast(tr::now));
-						},
-						&st::menuIconCopy);
+			menu->addAction(tr::ayu_MessageDetailsPackOwnerPC(tr::now), [=] {
+				if (!weak) {
+					return;
 				}
+				searchUserById(ownerId, session, [=](
+						const QString &username,
+						PeerData *user) {
+					const auto strong = weak.get();
+					if (!strong) {
+						return;
+					} else if (!user) {
+						QGuiApplication::clipboard()->setText(
+							QString::number(ownerId));
+						strong->showToast(tr::ayu_IDCopiedToast(tr::now));
+						return;
+					}
+					if (const auto window = session->tryResolveWindow()) {
+						const auto widget = window->widget();
+						if (const auto controller = widget->sessionController()) {
+							controller->showPeer(user);
+						}
+					}
+				});
+			}, &st::menuIconProfile);
+
+			const auto &settings = AyuSettings::getInstance();
+			if (settings.showPeerId() != PeerIdDisplay::Hidden) {
+				menu->addAction(tr::ayu_ContextCopyID(tr::now), [=] {
+					if (const auto strong = weak.get()) {
+						QGuiApplication::clipboard()->setText(
+							QString::number(setId));
+						strong->showToast(tr::ayu_IDCopiedToast(tr::now));
+					}
+				}, &st::menuIconCopy);
 			}
 		};
 		if (_inner->notInstalled()) {
@@ -1854,12 +1828,10 @@ void StickerSetBox::Inner::contextMenuEvent(QContextMenuEvent *e) {
 
 			const auto &settings = AyuSettings::getInstance();
 			if (settings.showPeerId() != PeerIdDisplay::Hidden) {
-				_menu->addAction(tr::ayu_ContextCopyID(tr::now),
-								 [=]
-								 {
-									 QGuiApplication::clipboard()->setText(QString::number(_pack[index]->id));
-								 },
-								 &st::menuIconCopy);
+				const auto id = chosenDocument->id;
+				_menu->addAction(tr::ayu_ContextCopyID(tr::now), [=] {
+					QGuiApplication::clipboard()->setText(QString::number(id));
+				}, &st::menuIconCopy);
 			}
 		}
 		if (!amSetCreator()) {
@@ -2511,8 +2483,11 @@ void StickerSetBox::Inner::paintSticker(
 	auto lottieFrame = QImage();
 
 	if (sticker->setType == Data::StickersType::Stickers) {
-		QPainterPath path;
-		path.addRoundedRect(QRectF(innerPos, size), st::stickerRoundingSize, st::stickerRoundingSize);
+		auto path = QPainterPath();
+		path.addRoundedRect(
+			QRectF(innerPos, size),
+			st::stickerRoundingSize,
+			st::stickerRoundingSize);
 
 		p.save();
 

@@ -33,8 +33,7 @@ class FixedBar;
 class InnerWidget;
 class SectionMemento;
 
-class Widget final : public Window::SectionWidget
-{
+class Widget final : public Window::SectionWidget {
 public:
 	Widget(
 		QWidget *parent,
@@ -86,20 +85,19 @@ private:
 	object_ptr<Ui::PlainShadow> _fixedBarShadow;
 	object_ptr<HistoryView::TopBarWidget> _selectionBar;
 	FullMsgId _itemId;
-	ID _topicId;
+	ID _topicId = 0;
 	Ui::Controls::SwipeBackResult _swipeBackData;
 
 };
 
-class SectionMemento : public Window::SectionMemento
-{
+class SectionMemento : public Window::SectionMemento {
 public:
 	using Element = HistoryView::Element;
 
 	SectionMemento(not_null<PeerData*> peer, FullMsgId itemId, ID topicId)
-		: _peer(peer),
-		  _itemId(itemId),
-		  _topicId(topicId) {
+	: _peer(peer)
+	, _itemId(itemId)
+	, _topicId(topicId) {
 	}
 
 	object_ptr<Window::SectionWidget> createWidget(
@@ -110,6 +108,14 @@ public:
 
 	not_null<PeerData*> getPeer() const {
 		return _peer;
+	}
+
+	FullMsgId getItemId() const {
+		return _itemId;
+	}
+
+	ID getTopicId() const {
+		return _topicId;
 	}
 
 	void setScrollTop(int scrollTop) {
@@ -164,7 +170,7 @@ public:
 private:
 	not_null<PeerData*> _peer;
 	FullMsgId _itemId;
-	ID _topicId;
+	ID _topicId = 0;
 	int _scrollTop = 0;
 	std::vector<OwnedItem> _items;
 	std::set<uint64> _messageIds;
@@ -172,6 +178,7 @@ private:
 	bool _upLoaded = false;
 	bool _downLoaded = true;
 	QString _searchQuery;
+
 };
 
 } // namespace MessageHistory

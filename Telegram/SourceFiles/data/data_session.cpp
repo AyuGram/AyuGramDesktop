@@ -3088,28 +3088,26 @@ void Session::updateEditedMessage(const MTPMessage &data) {
 	}
 
 	// AyuGram saveMessagesHistory
-	const auto &settings = AyuSettings::getInstance();
-	HistoryMessageEdition edit;
-
-	if (data.type() != mtpc_message) {
-		goto proceed;
-	}
-	edit = HistoryMessageEdition(_session, data.c_message());
-	if (settings.saveMessagesHistory() && !existing->isLocal() && !existing->author()->isSelf() && !edit.isEditHide) {
+	if (data.type() == mtpc_message) {
+		const auto &settings = AyuSettings::getInstance();
+		const auto edit = HistoryMessageEdition(_session, data.c_message());
+		const auto save = settings.saveMessagesHistory()
+			&& !existing->isLocal()
+			&& !existing->author()->isSelf()
+			&& !edit.isEditHide;
 		const auto &msg = existing->originalText();
-		const auto unchanged = edit.richPage
-			? (Iv::FlattenRichPageSummary(edit.richPage) == msg)
-			: (edit.textWithEntities == msg);
-		if (unchanged || msg.empty()) {
-			goto proceed;
+		const auto skip = save
+			&& (msg.empty()
+				|| (edit.richPage
+					? (Iv::FlattenRichPageSummary(edit.richPage) == msg)
+					: (edit.textWithEntities == msg)));
+		if (!skip) {
+			if (save) {
+				AyuMessages::addEditedMessage(existing);
+			}
+			FiltersController::invalidate(existing);
 		}
-
-		AyuMessages::addEditedMessage(existing);
 	}
-
-	FiltersController::invalidate(existing);
-
-proceed:
 
 	if (existing->isLocalUpdateMedia() && data.type() == mtpc_message) {
 		updateExistingMessage(data.c_message());
@@ -3192,7 +3190,6 @@ void Session::registerMessage(not_null<HistoryItem*> item) {
 	const auto peerId = item->history()->peer->id;
 	const auto list = messagesListForInsert(peerId);
 	const auto itemId = item->id;
-
 	const auto i = list->find(itemId);
 	if (i != list->end()) {
 		LOG(("App Error: Trying to re-registerMessage()."));
@@ -3262,17 +3259,10 @@ void Session::checkTTLs() {
 		}
 		expired.insert(expired.end(), items.begin(), items.end());
 	}
-	auto toDestroy = std::vector<not_null<HistoryItem*>>();
-	for (const auto &item : expired) {
-		if (isMessageSavable(item)) {
-			processMessageDelete(item);
-		} else {
-			toDestroy.push_back(item);
-		}
-	}
-	if (!toDestroy.empty()) {
-		notifyItemsAboutToBeDestroyed(toDestroy);
-		for (const auto &item : toDestroy) {
+	std::erase_if(expired, SaveDeletedMessage);
+	if (!expired.empty()) {
+		notifyItemsAboutToBeDestroyed(expired);
+		for (const auto &item : expired) {
 			item->destroy();
 		}
 	}
@@ -3405,18 +3395,14 @@ void Session::processMessagesDeleted(
 	for (const auto &messageId : data) {
 		const auto i = list ? list->find(messageId.v) : Messages::iterator();
 		if (list && i != list->end()) {
-			const auto item = i->second;
-			const auto history = item->history();
-			if (isMessageSavable(item)) {
-				processMessageDelete(item);
-			} else {
-				toDestroy.push_back(item);
-			}
+			const auto history = i->second->history();
+			toDestroy.push_back(i->second);
 			historiesToCheck.emplace(history);
 		} else if (affected) {
 			affected->unknownMessageDeleted(messageId.v);
 		}
 	}
+	std::erase_if(toDestroy, SaveDeletedMessage);
 	if (!toDestroy.empty()) {
 		notifyItemsAboutToBeDestroyed(toDestroy);
 		for (const auto &item : toDestroy) {
@@ -3437,14 +3423,11 @@ void Session::processNonChannelMessagesDeleted(const QVector<MTPint> &data) {
 	for (const auto &messageId : data) {
 		if (const auto item = nonChannelMessage(messageId.v)) {
 			const auto history = item->history();
-			if (isMessageSavable(item)) {
-				processMessageDelete(item);
-			} else {
-				toDestroy.push_back(item);
-			}
+			toDestroy.push_back(item);
 			historiesToCheck.emplace(history);
 		}
 	}
+	std::erase_if(toDestroy, SaveDeletedMessage);
 	if (!toDestroy.empty()) {
 		notifyItemsAboutToBeDestroyed(toDestroy);
 		for (const auto &item : toDestroy) {
@@ -5620,7 +5603,6 @@ void Session::registerItemView(not_null<ViewElement*> view) {
 }
 
 void Session::unregisterItemView(not_null<ViewElement*> view) {
-	// Expects(!_heavyViewParts.contains(view));
 	if (_heavyViewParts.contains(view)) {
 		view->unloadHeavyPart(); // AyuGram: fix crash when using `saveDeletedMessages`
 	}

@@ -1007,9 +1007,9 @@ void Updates::updateOnline(crl::time lastNonIdleTime, bool gotOtherOffline) {
 
 	// AyuGram sendOnlinePackets
 	const auto &ghost = AyuSettings::ghost(_session);
-	const auto& config = _session->serverConfig();
-	bool isOnlineOrig = Core::App().hasActiveWindow(&session());
-	bool isOnline = ghost.sendOnlinePackets() && isOnlineOrig;
+	const auto &config = _session->serverConfig();
+	const auto isOnlineOrig = Core::App().hasActiveWindow(&session());
+	auto isOnline = ghost.sendOnlinePackets() && isOnlineOrig;
 
 	int updateIn = config.onlineUpdatePeriod;
 	Assert(updateIn >= 0);

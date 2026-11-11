@@ -8,43 +8,46 @@
 
 #include "apiwrap.h"
 #include "ayu/ayu_url_handlers.h"
+#include "base/call_delayed.h"
+#include "chat_helpers/stickers_lottie.h"
 #include "core/file_utilities.h"
 #include "core/ui_integration.h"
+#include "data/stickers/data_stickers_set.h"
 #include "data/data_document.h"
 #include "data/data_document_media.h"
 #include "data/data_file_origin.h"
 #include "data/data_session.h"
-#include "data/stickers/data_stickers_set.h"
-#include "lang/lang_keys.h"
-#include "chat_helpers/stickers_lottie.h"
 #include "history/view/media/history_view_sticker_player.h"
+#include "lang/lang_keys.h"
 #include "main/main_session.h"
+#include "ui/layers/generic_box.h"
+#include "ui/text/text_utilities.h"
+#include "ui/widgets/fields/input_field.h"
+#include "ui/widgets/buttons.h"
+#include "ui/widgets/labels.h"
+#include "ui/widgets/scroll_area.h"
+#include "ui/painter.h"
+#include "ui/rect.h"
+#include "ui/vertical_list.h"
+#include "window/window_session_controller.h"
+
 #include "styles/style_ayu_styles.h"
 #include "styles/style_boxes.h"
 #include "styles/style_chat.h"
 #include "styles/style_giveaway.h"
 #include "styles/style_layers.h"
 #include "styles/style_premium.h"
-#include "ui/painter.h"
-#include "ui/rect.h"
-#include "ui/vertical_list.h"
-#include "ui/layers/generic_box.h"
-#include "ui/text/text_utilities.h"
-#include "ui/widgets/buttons.h"
-#include "ui/widgets/fields/input_field.h"
-#include "ui/widgets/labels.h"
-#include "ui/widgets/scroll_area.h"
-#include "window/window_session_controller.h"
 
 #include <QPainterPath>
 #include <QRegularExpression>
 
-
 namespace Ui {
 namespace {
 
+constexpr auto kStickerLoadTimeout = crl::time(1500);
+
 TextWithEntities ParsePluginDescriptionPlain(const QString &text) {
-	auto result = TextWithEntities{ text };
+	auto result = tr::marked(text);
 	TextUtilities::ParseEntities(
 		result,
 		TextParseLinks | TextParseMentions);
@@ -70,9 +73,7 @@ TextWithEntities ParsePluginDescriptionLinks(const QString &text) {
 		}
 		result.append(ParsePluginDescriptionPlain(
 			text.mid(offset, match.capturedStart() - offset)));
-		result.append(Ui::Text::Link(
-			match.captured(1),
-			url.toString()));
+		result.append(tr::link(match.captured(1), url.toString()));
 		offset = match.capturedEnd();
 	}
 	result.append(ParsePluginDescriptionPlain(text.mid(offset)));
@@ -90,9 +91,8 @@ TextWithEntities ParsePluginDescription(const QString &text) {
 		const auto match = matches.next();
 		result.append(ParsePluginDescriptionLinks(
 			text.mid(offset, match.capturedStart() - offset)));
-		result.append(Ui::Text::Wrapped(
-			ParsePluginDescriptionLinks(match.captured(1)),
-			EntityType::Bold));
+		result.append(tr::bold(
+			ParsePluginDescriptionLinks(match.captured(1))));
 		offset = match.capturedEnd();
 	}
 	result.append(ParsePluginDescriptionLinks(text.mid(offset)));
@@ -110,11 +110,9 @@ void FillPluginInfoBox(
 	box->setWidth(st::aboutWidth);
 	box->verticalLayout()->resizeToWidth(box->width());
 
-	box->addTopButton(st::pluginShowInFolder,
-					  [=]
-					  {
-						  File::ShowInFolder(pluginPath);
-					  });
+	box->addTopButton(st::pluginShowInFolder, [=] {
+		File::ShowInFolder(pluginPath);
+	});
 
 	Ui::AddSkip(box->verticalLayout());
 	Ui::AddSkip(box->verticalLayout());
@@ -185,7 +183,7 @@ void FillPluginInfoBox(
 			auto p = QPainter(widget);
 			PainterHighQualityEnabler hq(p);
 			const auto x = (widget->width() - stickerSize) / 2;
-			QPainterPath path;
+			auto path = QPainterPath();
 			path.addRoundedRect(
 				QRectF(x, 0, stickerSize, stickerSize),
 				radius,
@@ -227,9 +225,7 @@ void FillPluginInfoBox(
 				+ u" \u2022 "_q
 				+ tr::ayu_PluginNoAuthor(tr::now));
 		} else {
-			auto text = TextWithEntities{
-				versionPrefix + u" \u2022 "_q,
-			};
+			auto text = tr::marked(versionPrefix + u" \u2022 "_q);
 			static const auto usernameRe = QRegularExpression(
 				u"@([A-Za-z0-9_]+)"_q);
 			const auto &author = metadata.author;
@@ -238,24 +234,18 @@ void FillPluginInfoBox(
 			while (it.hasNext()) {
 				const auto match = it.next();
 				if (match.capturedStart() > lastEnd) {
-					text.append(TextWithEntities{
-						author.mid(lastEnd,
-								   match.capturedStart() - lastEnd)
-					});
+					text.append(author.mid(
+						lastEnd,
+						match.capturedStart() - lastEnd));
 				}
-				text.append(Ui::Text::Link(
+				text.append(tr::link(
 					match.captured(0),
 					controller->session().createInternalLinkFull(
 						match.captured(1))));
 				lastEnd = match.capturedEnd();
 			}
 			if (lastEnd < author.size()) {
-				text.append(TextWithEntities{
-					author.mid(lastEnd)
-				});
-			}
-			if (lastEnd == 0) {
-				text.append(TextWithEntities{author});
+				text.append(author.mid(lastEnd));
 			}
 			versionLabel->setMarkedText(
 				text,
@@ -272,7 +262,7 @@ void FillPluginInfoBox(
 		const auto hasDescription = !metadata.description.isEmpty();
 		const auto descText = hasDescription
 			? ParsePluginDescription(metadata.description)
-			: TextWithEntities{tr::ayu_PluginNoDescription(tr::now)};
+			: tr::ayu_PluginNoDescription(tr::now, tr::marked);
 
 		const auto availableWidth = box->width()
 			- st::boxRowPadding.left()
@@ -294,11 +284,11 @@ void FillPluginInfoBox(
 			}));
 		descLabel->resizeToWidth(availableWidth);
 
-		const auto needsScroll =
-			descLabel->height() > st::maxPluginDescriptionHeight;
+		const auto needsScroll = descLabel->height()
+			> st::maxPluginDescriptionHeight;
 		const auto scrollPad = needsScroll
-								   ? (st::boxScroll.width + st::lineWidth)
-								   : 0;
+			? (st::boxScroll.width + st::lineWidth)
+			: 0;
 		if (needsScroll) {
 			descLabel->resizeToWidth(availableWidth - scrollPad);
 		}
@@ -309,12 +299,10 @@ void FillPluginInfoBox(
 		container->resize(availableWidth, containerHeight);
 
 		container->sizeValue(
-		) | rpl::on_next([=](QSize size)
-						 {
-							 scroll->setGeometry(0, 0, size.width(), size.height());
-							 descLabel->resizeToWidth(size.width() - scrollPad);
-						 },
-						 container->lifetime());
+		) | rpl::on_next([=](QSize size) {
+			scroll->setGeometry(0, 0, size.width(), size.height());
+			descLabel->resizeToWidth(size.width() - scrollPad);
+		}, container->lifetime());
 
 		Ui::AddSkip(box->verticalLayout());
 	}
@@ -346,34 +334,32 @@ void FillPluginInfoBox(
 			std::vector<Ui::RoundButton*>>(std::move(chips));
 
 		chipsContainer->sizeValue(
-		) | rpl::on_next([=](QSize size)
-						 {
-							 const auto skip = st::pluginChipSkip;
-							 auto x = 0;
-							 auto y = 0;
-							 auto widthLeft = size.width();
-							 auto firstRow = true;
-							 for (const auto chip : *chipsPtr) {
-								 const auto chipWidth = chip->width();
-								 const auto chipHeight = chip->height();
-								 if (!firstRow && chipWidth > widthLeft) {
-									 x = 0;
-									 y += chipHeight + skip;
-									 widthLeft = size.width();
-								 }
-								 firstRow = false;
-								 chip->moveToLeft(x, y);
-								 x += chipWidth + skip;
-								 widthLeft = size.width() - x;
-							 }
-							 if (!chipsPtr->empty()) {
-								 const auto lastChip = chipsPtr->back();
-								 chipsContainer->resize(
-									 size.width(),
-									 lastChip->y() + lastChip->height());
-							 }
-						 },
-						 chipsContainer->lifetime());
+		) | rpl::on_next([=](QSize size) {
+			const auto skip = st::pluginChipSkip;
+			auto x = 0;
+			auto y = 0;
+			auto widthLeft = size.width();
+			auto firstRow = true;
+			for (const auto chip : *chipsPtr) {
+				const auto chipWidth = chip->width();
+				const auto chipHeight = chip->height();
+				if (!firstRow && chipWidth > widthLeft) {
+					x = 0;
+					y += chipHeight + skip;
+					widthLeft = size.width();
+				}
+				firstRow = false;
+				chip->moveToLeft(x, y);
+				x += chipWidth + skip;
+				widthLeft = size.width() - x;
+			}
+			if (!chipsPtr->empty()) {
+				const auto lastChip = chipsPtr->back();
+				chipsContainer->resize(
+					size.width(),
+					lastChip->y() + lastChip->height());
+			}
+		}, chipsContainer->lifetime());
 
 		Ui::AddSkip(box->verticalLayout());
 	}
@@ -394,26 +380,22 @@ void FillPluginInfoBox(
 		[=] { box->closeBox(); });
 	const auto buttonWidth = box->width()
 		- rect::m::sum::h(st::starrefFooterBox.buttonPadding);
-	closeButton->widthValue() | rpl::filter([=]
-	{
+	closeButton->widthValue() | rpl::filter([=] {
 		return (closeButton->widthNoMargins() != buttonWidth);
-	}) | rpl::on_next([=]
-					  {
-						  closeButton->resizeToWidth(buttonWidth);
-					  },
-					  closeButton->lifetime());
+	}) | rpl::on_next([=] {
+		closeButton->resizeToWidth(buttonWidth);
+	}, closeButton->lifetime());
 }
 
-}
+} // namespace
 
 void ShowPluginInfoBox(
 	not_null<Window::SessionController*> controller,
 	const QString &pluginPath,
 	AyuMetadata::PluginMetadata metadata) {
 	const auto showBox = [controller, pluginPath](
-		AyuMetadata::PluginMetadata md,
-		DocumentData *stickerDoc)
-	{
+			AyuMetadata::PluginMetadata md,
+			DocumentData *stickerDoc) {
 		controller->show(Box(
 			FillPluginInfoBox,
 			controller,
@@ -433,7 +415,7 @@ void ShowPluginInfoBox(
 		return;
 	}
 
-	const auto& shortName = parts[0];
+	const auto &shortName = parts[0];
 	const auto index = parts[1].toInt();
 	const auto session = &controller->session();
 	const auto shared = std::make_shared<AyuMetadata::PluginMetadata>(
@@ -444,19 +426,16 @@ void ShowPluginInfoBox(
 			.shortName = shortName,
 		}),
 		MTP_int(0)
-	)).done([=](const MTPmessages_StickerSet &result)
-	{
-		auto doc = (DocumentData*) nullptr;
-		result.match([&](const MTPDmessages_stickerSet &data)
-					 {
-						 const auto &v = data.vdocuments().v;
-						 if (index >= 0 && index < v.size()) {
-							 doc = session->data().processDocument(v[index]);
-						 }
-					 },
-					 [](const MTPDmessages_stickerSetNotModified &)
-					 {
-					 });
+	)).done(crl::guard(controller, [=](
+			const MTPmessages_StickerSet &result) {
+		auto doc = (DocumentData*)nullptr;
+		result.match([&](const MTPDmessages_stickerSet &data) {
+			const auto &v = data.vdocuments().v;
+			if (index >= 0 && index < v.size()) {
+				doc = session->data().processDocument(v[index]);
+			}
+		}, [](const MTPDmessages_stickerSetNotModified &) {
+		});
 
 		if (!doc) {
 			showBox(std::move(*shared), nullptr);
@@ -471,18 +450,22 @@ void ShowPluginInfoBox(
 			return;
 		}
 
+		const auto waiting = std::make_shared<bool>(true);
+		const auto finish = [=] {
+			if (base::take(*waiting)) {
+				showBox(std::move(*shared), doc);
+			}
+		};
 		rpl::single() | rpl::then(
 			session->downloaderTaskFinished()
 		) | rpl::filter([=] {
 			return media->loaded();
-		}) | rpl::take(1) | rpl::on_next([=] {
-			showBox(std::move(*shared), doc);
-		}, session->lifetime());
+		}) | rpl::take(1) | rpl::on_next(finish, controller->lifetime());
+		base::call_delayed(kStickerLoadTimeout, controller, finish);
 		media->automaticLoad(doc->stickerSetOrigin(), nullptr);
-	}).fail([=](const MTP::Error &)
-	{
+	})).fail(crl::guard(controller, [=] {
 		showBox(std::move(*shared), nullptr);
-	}).send();
+	})).send();
 }
 
-}
+} // namespace Ui

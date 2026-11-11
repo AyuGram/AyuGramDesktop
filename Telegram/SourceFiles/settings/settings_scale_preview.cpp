@@ -774,7 +774,8 @@ void Preview::validateBubbleCache() {
 	if (!_bubbleCorners.p[0].isNull()) {
 		return;
 	}
-	const auto radius = scaled(Ui::BubbleRadiusLarge());
+	const auto radius = scaled(16) * Ui::BubbleRadiusLarge()
+		/ st::bubbleRadiusLarge; // st::bubbleRadiusLarge
 	_bubbleCorners = Ui::PrepareCornerPixmaps(radius, st::msgInBg);
 	_bubbleCorners.p[2] = {};
 	_bubbleTail = scaled(st::historyBubbleTailInLeft, st::msgInBg->c);

@@ -6,8 +6,9 @@
 // Copyright @Radolyn, 2026
 #pragma once
 
-QString IDString(not_null<PeerData*> peer);
-QString IDString(MsgId topicRootId);
+[[nodiscard]] QString IDString(not_null<PeerData*> peer);
+[[nodiscard]] QString IDString(MsgId topicRootId);
 
-rpl::producer<TextWithEntities> IDValue(not_null<PeerData*> peer);
-rpl::producer<TextWithEntities> IDValue(MsgId topicRootId);
+[[nodiscard]] rpl::producer<TextWithEntities> IDValue(
+	not_null<PeerData*> peer);
+[[nodiscard]] rpl::producer<TextWithEntities> IDValue(MsgId topicRootId);

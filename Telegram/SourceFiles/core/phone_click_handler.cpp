@@ -122,7 +122,7 @@ ResolvePhoneAction::ResolvePhoneAction(
 			});
 		}).fail([=](const MTP::Error &error) {
 			if (error.code() == 400) {
-				bool ok = false;
+				auto ok = false;
 				const auto possibleId = formattedPhone.toLongLong(&ok);
 				if (!ok) {
 					_peer.force_assign(nullptr);
@@ -133,27 +133,18 @@ ResolvePhoneAction::ResolvePhoneAction(
 				const auto weak = base::make_weak(this);
 				const auto session = &controller->session();
 
-				searchUserById(
-					possibleId,
-					session,
-					[weak](const QString &username, PeerData *user)
-					{
-						if (!weak) {
-							return;
-						}
-
-						const auto strong = weak.get();
-						if (!strong) {
-							return;
-						}
-
-						if (user) {
-							strong->_peer = user;
-						}
-
-						strong->_loaded.force_assign(true);
+				searchUserById(possibleId, session, [=](
+						const QString &username,
+						PeerData *user) {
+					const auto strong = weak.get();
+					if (!strong) {
+						return;
 					}
-				);
+					if (user) {
+						strong->_peer = user;
+					}
+					strong->_loaded.force_assign(true);
+				});
 			}
 		}).send();
 	}

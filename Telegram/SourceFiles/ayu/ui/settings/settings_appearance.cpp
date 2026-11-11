@@ -7,29 +7,30 @@
 #include "ayu/ui/settings/settings_appearance.h"
 
 #include "lang_auto.h"
-#include "ayu/ayu_settings.h"
-#include "ayu/ayu_ui_settings.h"
 #include "ayu/ui/boxes/font_selector.h"
 #include "ayu/ui/components/avatar_corners_preview.h"
 #include "ayu/ui/components/icon_picker.h"
 #include "ayu/ui/settings/ayu_builder.h"
 #include "ayu/ui/settings/settings_ayu_utils.h"
 #include "ayu/ui/settings/settings_main.h"
+#include "ayu/ayu_settings.h"
+#include "ayu/ayu_ui_settings.h"
 #include "inline_bots/bot_attach_web_view.h"
 #include "main/main_session.h"
 #include "settings/settings_builder.h"
 #include "settings/settings_common.h"
+#include "ui/widgets/labels.h"
+#include "ui/wrap/padding_wrap.h"
+#include "ui/wrap/vertical_layout.h"
+#include "ui/painter.h"
+#include "window/window_session_controller.h"
+
 #include "styles/style_ayu_icons.h"
 #include "styles/style_ayu_styles.h"
 #include "styles/style_dialogs.h"
 #include "styles/style_layers.h"
 #include "styles/style_menu_icons.h"
 #include "styles/style_settings.h"
-#include "ui/painter.h"
-#include "ui/widgets/labels.h"
-#include "ui/wrap/padding_wrap.h"
-#include "ui/wrap/vertical_layout.h"
-#include "window/window_session_controller.h"
 
 namespace Settings {
 
@@ -75,18 +76,17 @@ void BuildAppIcon(SectionBuilder &builder, AyuSectionBuilder &ayu) {
 	builder.addSkip();
 	builder.addDividerText(tr::ayu_HideNotificationBadgeDescription());
 	builder.addSkip();
-#else
-    builder.addDivider();
-    builder.addSkip();
-#endif
+#else // Q_OS_WIN || Q_OS_MAC
+	builder.addDivider();
+	builder.addSkip();
+#endif // Q_OS_WIN || Q_OS_MAC
 }
 
 void BuildAvatarCorners(SectionBuilder &builder, AyuSectionBuilder &ayu) {
-	auto *settings = &AyuSettings::getInstance();
+	const auto settings = &AyuSettings::getInstance();
 	const auto controller = builder.controller();
 
-	const auto mapRadius = [](int val)
-	{
+	const auto mapRadius = [](int val) {
 		if (val == 0) {
 			return tr::ayu_AvatarCornersSquare(tr::now).toUpper();
 		} else if (val == AyuUiSettings::kMaxAvatarCorners) {
@@ -141,8 +141,8 @@ void BuildAvatarCorners(SectionBuilder &builder, AyuSectionBuilder &ayu) {
 		};
 	});
 
-	auto *previewRaw = static_cast<AvatarCornersPreview*>(nullptr);
-	builder.add([&](const Builder::WidgetContext &ctx) -> SectionBuilder::WidgetToAdd {
+	auto previewRaw = static_cast<AvatarCornersPreview*>(nullptr);
+	builder.add([&](const WidgetContext &ctx) -> SectionBuilder::WidgetToAdd {
 		auto preview = object_ptr<AvatarCornersPreview>(
 			ctx.container,
 			controller);
@@ -186,7 +186,7 @@ void BuildAvatarCorners(SectionBuilder &builder, AyuSectionBuilder &ayu) {
 }
 
 void BuildAppearance(SectionBuilder &builder, AyuSectionBuilder &ayu) {
-	auto *settings = &AyuSettings::getInstance();
+	const auto settings = &AyuSettings::getInstance();
 
 	builder.addSubsectionTitle(tr::ayu_CategoryAppearance());
 
@@ -216,10 +216,12 @@ void BuildAppearance(SectionBuilder &builder, AyuSectionBuilder &ayu) {
 		.id = u"ayu/monoFont"_q,
 		.title = tr::ayu_MonospaceFont(),
 		.st = &st::settingsButtonNoIcon,
-		.label = rpl::single(
-			settings->monoFont().isEmpty()
-				? tr::ayu_FontDefault(tr::now)
-				: settings->monoFont()),
+		.label = rpl::combine(
+			settings->monoFontValue(),
+			tr::ayu_FontDefault()
+		) | rpl::map([](const QString &font, const QString &fallback) {
+			return font.isEmpty() ? fallback : font;
+		}),
 		.onClick = [=] {
 			AyuUi::FontSelectorBox::Show(
 				controller,
@@ -270,7 +272,7 @@ void BuildTrayElements(SectionBuilder &builder, AyuSectionBuilder &ayu) {
 		.getter = &AyuSettings::showStreamerToggleInTray,
 		.setter = &AyuSettings::setShowStreamerToggleInTray,
 	});
-#endif
+#endif // Q_OS_WIN || Q_OS_MAC
 
 	ayu.addSectionDivider();
 }
@@ -369,7 +371,7 @@ void BuildDrawerElements(SectionBuilder &builder, AyuSectionBuilder &ayu) {
 		.setter = &AyuSettings::setShowStreamerToggleInDrawer,
 		.icon = { &st::ayuStreamerModeMenuIcon },
 	});
-#endif
+#endif // Q_OS_WIN || Q_OS_MAC
 
 	builder.addSkip();
 }
@@ -399,8 +401,8 @@ rpl::producer<QString> AyuAppearance::title() {
 }
 
 AyuAppearance::AyuAppearance(
-	QWidget *parent,
-	not_null<Window::SessionController*> controller)
+		QWidget *parent,
+		not_null<Window::SessionController*> controller)
 : Section(parent, controller) {
 	setupContent();
 }

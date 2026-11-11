@@ -567,6 +567,7 @@ private:
 		const HistoryView::TextState &replyState) const
 	-> HistoryView::ReplyButton::ButtonParameters;
 	void toggleFavoriteReaction(not_null<Element*> view) const;
+	void forceClicked(QPoint globalPosition);
 	void reactionChosen(const ChosenReaction &reaction);
 
 	void setupSharingDisallowed();

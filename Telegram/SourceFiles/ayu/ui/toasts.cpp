@@ -1,9 +1,8 @@
 #include "ayu/ui/toasts.h"
 
-#include "styles/style_chat.h"
 #include "ui/widgets/buttons.h"
 
-#include <memory>
+#include "styles/style_chat.h"
 
 namespace Ayu::Ui {
 
@@ -12,8 +11,9 @@ void ShowToastWithAction(
 		const QString &buttonText,
 		Fn<void()> callback) {
 	const auto st = std::make_shared<style::Toast>(*config.st);
-	st->padding.setRight(st::historyPremiumViewSet.style.font->width(buttonText)
-		- st::historyPremiumViewSet.width);
+	st->padding.setRight(
+		st::historyPremiumViewSet.style.font->width(buttonText)
+			- st::historyPremiumViewSet.width);
 	config.st = st.get();
 	config.acceptinput = true;
 
@@ -63,4 +63,4 @@ void ShowToastWithAction(
 	});
 }
 
-}
+} // namespace Ayu::Ui

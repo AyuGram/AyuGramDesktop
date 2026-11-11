@@ -228,9 +228,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 // AyuGram includes
 #include "ayu/ayu_settings.h"
 #include "ayu/features/filters/filters_cache_controller.h"
-#include "ayu/utils/telegram_helpers.h"
-#include "ayu/features/message_shot/message_shot.h"
 #include "ayu/features/forward/ayu_forward.h"
+#include "ayu/features/message_shot/message_shot.h"
+#include "ayu/utils/telegram_helpers.h"
 #include "boxes/abstract_box.h"
 
 
@@ -262,13 +262,6 @@ const auto kPsaAboutPrefix = "cloud_lng_about_psa_";
 		return history ? history->peer.get() : nullptr;
 	});
 }
-
-#define SWITCH_BUTTON(button, show_v) \
-	if (show_v) { \
-		(button)->show(); \
-	} else { \
-		(button)->hide(); \
-	}
 
 } // namespace
 
@@ -338,7 +331,8 @@ HistoryWidget::HistoryWidget(
 	this,
 	tr::lng_channel_mute(tr::now).toUpper(),
 	st::historyComposeButton)
-, _discuss(this,
+, _discuss(
+	this,
 	tr::ayu_ChannelBottomButtonDiscuss(tr::now).toUpper(),
 	st::historyComposeButton)
 , _reportMessages(this, QString(), st::historyComposeButton)
@@ -485,19 +479,20 @@ HistoryWidget::HistoryWidget(
 	});
 	_unblock->addClickHandler([=] { unblockUser(); });
 	_botStart->setAcceptBoth(true);
-	_botStart->clicks() | rpl::on_next(
-		[=](Qt::MouseButton button)
-		{
-			if (button == Qt::LeftButton) {
-				sendBotStartCommand();
-			} else if (button == Qt::RightButton && isBotStart() && !_peer->asUser()->botInfo->startToken.isEmpty()) {
-				_peer->asUser()->botInfo->startToken = QString();
+	_botStart->clicks(
+	) | rpl::on_next([=](Qt::MouseButton button) {
+		if (button == Qt::LeftButton) {
+			sendBotStartCommand();
+		} else if (button == Qt::RightButton && isBotStart()) {
+			const auto info = _peer->asUser()->botInfo.get();
+			if (!info->startToken.isEmpty()) {
+				info->startToken = QString();
 				session().changes().peerUpdated(
 					_peer,
 					Data::PeerUpdate::Flag::BotStartToken);
 			}
-		},
-		_botStart->lifetime());
+		}
+	}, _botStart->lifetime());
 	_joinChannel->addClickHandler([=] { joinChannel(); });
 	_muteUnmute->addClickHandler([=] { toggleMuteUnmute(); });
 	_discuss->addClickHandler([=] { goToDiscussionGroup(); });
@@ -829,38 +824,33 @@ HistoryWidget::HistoryWidget(
 			Data::PeerUpdate::Flag::IsBlocked
 		) | rpl::to_empty,
 		FiltersCacheController::updates()
-	) | rpl::on_next(
-		[=]
-		{
-			crl::on_main(
-				this,
-				[=]
-				{
-					if (_history) {
-						_history->forceFullResize();
-						if (_migrated) {
-							_migrated->forceFullResize();
-						}
-						updateHistoryGeometry();
-						update();
+	) | rpl::on_next([=] {
+		crl::on_main(this, [=] {
+			if (!_history) {
+				return;
+			}
+			_history->forceFullResize();
+			if (_migrated) {
+				_migrated->forceFullResize();
+			}
+			updateHistoryGeometry();
+			update();
 
-						for (const auto &item : _history->blocks) {
-							if (!item) {
-								continue;
-							}
-							for (const auto &msg : item->messages) {
-								if (!msg) {
-									continue;
-								}
-
-								_history->owner().requestViewResize(msg.get());
-								_history->owner().requestItemViewRefresh(msg->data());
-							}
-						}
+			const auto owner = &_history->owner();
+			for (const auto &block : _history->blocks) {
+				if (!block) {
+					continue;
+				}
+				for (const auto &view : block->messages) {
+					if (!view) {
+						continue;
 					}
-				});
-		},
-		lifetime());
+					owner->requestViewResize(view.get());
+					owner->requestItemViewRefresh(view->data());
+				}
+			}
+		});
+	}, lifetime());
 
 	Core::App().settings().largeEmojiChanges(
 	) | rpl::on_next([=] {
@@ -1311,8 +1301,7 @@ HistoryWidget::HistoryWidget(
 			cancelReplyOrSuggest(lastKeyboardUsed);
 			const auto &ghost = AyuSettings::ghost(&controller->session());
 			if (!ghost.isUseScheduledMessages()) {
-				crl::on_main(this, [=, history = action.history]
-				{
+				crl::on_main(this, [=, history = action.history] {
 					controller->showSection(
 						std::make_shared<HistoryView::ScheduledMemento>(history));
 				});
@@ -3872,7 +3861,10 @@ void HistoryWidget::setHistory(History *history) {
 	const auto &settings = AyuSettings::getInstance();
 
 	const auto was = _attachBotsMenu && _history && _history->peer->isUser();
-	const auto now = _attachBotsMenu && history && history->peer->isUser() && settings.showAttachPopup();
+	const auto now = _attachBotsMenu
+		&& history
+		&& history->peer->isUser()
+		&& settings.showAttachPopup();
 	if (was && !now) {
 		_attachToggle->removeEventFilter(_attachBotsMenu.get());
 		_attachBotsMenu->hideFast();
@@ -4523,8 +4515,9 @@ void HistoryWidget::updateControlsVisibility() {
 			const auto startToken = _peer->asUser()->botInfo->startToken;
 			if (!startToken.isEmpty()) {
 				const auto shortened = startToken.left(20);
-				const auto s = QString("%1 (%2)").arg(tr::lng_bot_start(tr::now).toUpper()).arg(shortened);
-				_botStart->setText(s);
+				_botStart->setText(u"%1 (%2)"_q.arg(
+					tr::lng_bot_start(tr::now).toUpper(),
+					shortened));
 			} else {
 				_botStart->setText(tr::lng_bot_start(tr::now).toUpper());
 			}
@@ -4626,27 +4619,31 @@ void HistoryWidget::updateControlsVisibility() {
 			_botCommandStart->hide();
 		} else if (_kbReplyTo) {
 			_kbScroll->hide();
-			SWITCH_BUTTON(_tabbedSelectorToggle, settings.showEmojiButtonInMessageField());
+			_tabbedSelectorToggle->setVisible(
+				settings.showEmojiButtonInMessageField());
 			_botKeyboardHide->hide();
 			_botKeyboardShow->hide();
 			_botCommandStart->hide();
 		} else {
 			_kbScroll->hide();
-			SWITCH_BUTTON(_tabbedSelectorToggle, settings.showEmojiButtonInMessageField());
+			_tabbedSelectorToggle->setVisible(
+				settings.showEmojiButtonInMessageField());
 			_botKeyboardHide->hide();
 			if (_keyboard->hasMarkup()) {
 				_botKeyboardShow->show();
 				_botCommandStart->hide();
 			} else {
 				_botKeyboardShow->hide();
-				_botCommandStart->setVisible(_cmdStartShown && settings.showCommandsButtonInMessageField());
+				_botCommandStart->setVisible(_cmdStartShown
+					&& settings.showCommandsButtonInMessageField());
 			}
 		}
 		if (_replaceMedia) {
 			_replaceMedia->show();
 			_attachToggle->hide();
 		} else {
-			SWITCH_BUTTON(_attachToggle, settings.showAttachButtonInMessageField());
+			_attachToggle->setVisible(
+				settings.showAttachButtonInMessageField());
 		}
 		if (_botMenu) {
 			_botMenu->show();
@@ -6476,14 +6473,16 @@ void HistoryWidget::goToDiscussionGroup() {
 
 bool HistoryWidget::hasDiscussionGroup() const {
 	const auto &settings = AyuSettings::getInstance();
-	if (settings.channelBottomButton() != ChannelBottomButton::DiscussWithFallback) {
+	const auto button = settings.channelBottomButton();
+	if (button != ChannelBottomButton::DiscussWithFallback) {
 		return false;
 	}
 
 	const auto channel = _peer ? _peer->asChannel() : nullptr;
 	return channel
 		&& channel->isBroadcast()
-		&& (channel->flags() & ChannelDataFlag::HasLink);
+		&& (channel->flags() & ChannelDataFlag::HasLink)
+		&& channel->discussionLink();
 }
 
 void HistoryWidget::reportSelectedMessages() {
@@ -7485,7 +7484,8 @@ void HistoryWidget::toggleKeyboard(bool manual) {
 		_botKeyboardHide->hide();
 		_botKeyboardShow->hide();
 		if (fieldEnabled) {
-			SWITCH_BUTTON(_botCommandStart, settings.showCommandsButtonInMessageField());
+			_botCommandStart->setVisible(
+				settings.showCommandsButtonInMessageField());
 		}
 		_kbScroll->hide();
 		_kbShown = false;
@@ -7536,9 +7536,10 @@ void HistoryWidget::toggleKeyboard(bool manual) {
 	updateSendAsFileVisibility();
 	updateExpandButtonVisibility();
 	updateFieldPlaceholder();
-	SWITCH_BUTTON(_tabbedSelectorToggle, _botKeyboardHide->isHidden()
+	_tabbedSelectorToggle->setVisible(_botKeyboardHide->isHidden()
 		&& canWriteMessage()
-		&& !_showAnimation && settings.showEmojiButtonInMessageField());
+		&& !_showAnimation
+		&& settings.showEmojiButtonInMessageField());
 	updateField();
 }
 
@@ -7876,9 +7877,9 @@ void HistoryWidget::moveFieldControls() {
 	if (_replaceMedia) {
 		_replaceMedia->moveToLeft(left, buttonsBottom);
 	}
-	if (settings.showAttachButtonInMessageField()) {
+	if (_replaceMedia || settings.showAttachButtonInMessageField()) {
 		_attachToggle->moveToLeft(left, buttonsBottom);
-	left += _attachToggle->width();
+		left += _attachToggle->width();
 	}
 	if (_sendAs) {
 		_sendAs->moveToLeft(left, buttonsBottom);
@@ -7897,14 +7898,19 @@ void HistoryWidget::moveFieldControls() {
 	_voiceRecordBar->moveToLeft(0, bottom - _voiceRecordBar->height());
 	_tabbedSelectorToggle->moveToRight(right, buttonsBottom);
 	_botKeyboardHide->moveToRight(right, buttonsBottom);
-	right += settings.showEmojiButtonInMessageField() || !_botKeyboardHide->isHidden() ? _botKeyboardHide->width() : 0;
+	right += (settings.showEmojiButtonInMessageField()
+			|| !_botKeyboardHide->isHidden())
+		? _botKeyboardHide->width()
+		: 0;
 	_botKeyboardShow->moveToRight(right, buttonsBottom);
 	_botCommandStart->moveToRight(right, buttonsBottom);
 	if (_silent) {
 		_silent->moveToRight(right, buttonsBottom);
 	}
 	const auto kbShowShown = _history && !_kbShown && _keyboard->hasMarkup();
-	if (kbShowShown || (_cmdStartShown && settings.showCommandsButtonInMessageField()) || _silent) {
+	if (kbShowShown
+		|| (_cmdStartShown && settings.showCommandsButtonInMessageField())
+		|| _silent) {
 		right += _botCommandStart->width();
 	}
 	if (_toggleSuggestPost) {
@@ -7963,10 +7969,14 @@ void HistoryWidget::updateFieldSize() {
 
 	const auto kbShowShown = _history && !_kbShown && _keyboard->hasMarkup();
 	auto fieldWidth = width()
-		- (settings.showAttachButtonInMessageField() ? _attachToggle->width() : 0)
+		- ((_replaceMedia || settings.showAttachButtonInMessageField())
+			? _attachToggle->width()
+			: 0)
 		- st::historySendRight
 		- _send->width()
-		- (settings.showEmojiButtonInMessageField() ? _tabbedSelectorToggle->width() : 0);
+		- (settings.showEmojiButtonInMessageField()
+			? _tabbedSelectorToggle->width()
+			: 0);
 	if (_botMenu) {
 		fieldWidth -= st::historyBotMenuSkip + _botMenu->width();
 	}
@@ -7991,7 +8001,9 @@ void HistoryWidget::updateFieldSize() {
 	if (_scheduled && !_scheduled->isHidden()) {
 		fieldWidth -= _scheduled->width();
 	}
-	if (_ttlInfo && _ttlInfo->isVisible() && settings.showAutoDeleteButtonInMessageField()) {
+	if (_ttlInfo
+		&& _ttlInfo->isVisible()
+		&& settings.showAutoDeleteButtonInMessageField()) {
 		fieldWidth -= _ttlInfo->width();
 	}
 
@@ -8499,7 +8511,8 @@ void HistoryWidget::handleHistoryChange(not_null<const History*> history) {
 					&& !unblock
 					&& !botStart
 					&& !joinChannel
-					&& (_muteUnmute->isHidden() == muteUnmute || _discuss->isHidden() == discuss));
+					&& (_muteUnmute->isHidden() == muteUnmute
+						|| _discuss->isHidden() == discuss));
 			if (update) {
 				updateControlsVisibility();
 				updateControlsGeometry();
@@ -9388,7 +9401,8 @@ void HistoryWidget::updateBotKeyboard(History *h, bool force) {
 					showKeyboardHideButton();
 				} else {
 					_kbScroll->hide();
-					SWITCH_BUTTON(_tabbedSelectorToggle, settings.showEmojiButtonInMessageField());
+					_tabbedSelectorToggle->setVisible(
+						settings.showEmojiButtonInMessageField());
 					_botKeyboardHide->hide();
 				}
 				_botKeyboardShow->hide();
@@ -9412,7 +9426,8 @@ void HistoryWidget::updateBotKeyboard(History *h, bool force) {
 		} else {
 			if (!_showAnimation) {
 				_kbScroll->hide();
-				SWITCH_BUTTON(_tabbedSelectorToggle, settings.showEmojiButtonInMessageField());
+				_tabbedSelectorToggle->setVisible(
+					settings.showEmojiButtonInMessageField());
 				_botKeyboardHide->hide();
 				_botKeyboardShow->show();
 				_botCommandStart->hide();
@@ -9431,8 +9446,8 @@ void HistoryWidget::updateBotKeyboard(History *h, bool force) {
 	} else {
 		if (!_scroll->isHidden()) {
 			_kbScroll->hide();
-			//SWITCH_BUTTON(_tabbedSelectorToggle, settings.showEmojiButtonInMessageField);
-			_tabbedSelectorToggle->show();
+			_tabbedSelectorToggle->setVisible(
+				settings.showEmojiButtonInMessageField());
 			_botKeyboardHide->hide();
 			_botKeyboardShow->hide();
 			_botCommandStart->setVisible(!_editMsgId && settings.showCommandsButtonInMessageField());

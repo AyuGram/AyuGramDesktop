@@ -44,26 +44,30 @@ std::shared_ptr<const Cache> buildCache() {
 	const auto filters = AyuDatabase::getAllRegexFilters();
 	const auto exclusions = AyuDatabase::getAllFiltersExclusions();
 
-	std::vector<HashablePattern> shared;
-	std::unordered_map<ID, std::vector<ReversiblePattern>> byDialogId;
+	auto shared = std::vector<HashablePattern>();
+	auto byDialogId = std::unordered_map<ID, std::vector<ReversiblePattern>>();
 
 	for (const auto &filter : filters) {
 		if (!filter.enabled || filter.text.empty()) {
 			continue;
 		}
 
-		int flags = UREGEX_MULTILINE;
-		if (filter.caseInsensitive) flags |= UREGEX_CASE_INSENSITIVE;
+		auto flags = int(UREGEX_MULTILINE);
+		if (filter.caseInsensitive) {
+			flags |= UREGEX_CASE_INSENSITIVE;
+		}
 
 		auto status = U_ZERO_ERROR;
-		auto pattern = icu::RegexPattern::compile(icu::UnicodeString::fromUTF8(filter.text), flags, status);
-
+		const auto pattern = icu::RegexPattern::compile(
+			icu::UnicodeString::fromUTF8(filter.text),
+			flags,
+			status);
 		if (!pattern) {
 			continue;
 		}
 
-		if (filter.dialogId.has_value()) {
-			byDialogId[filter.dialogId.value()].push_back({
+		if (filter.dialogId) {
+			byDialogId[*filter.dialogId].push_back({
 				std::shared_ptr<icu::RegexPattern>(pattern),
 				filter.reversed,
 			});
@@ -88,21 +92,21 @@ std::shared_ptr<const Cache> buildCache() {
 }
 
 void rebuildCache() {
-	std::lock_guard rebuildLock(rebuildMutex);
+	const auto rebuildLock = std::lock_guard(rebuildMutex);
 	auto next = buildCache();
 	{
-		std::lock_guard cacheLock(cacheMutex);
-		std::lock_guard filteredLock(filteredMessagesMutex);
+		const auto cacheLock = std::lock_guard(cacheMutex);
+		const auto filteredLock = std::lock_guard(filteredMessagesMutex);
 		cache = std::move(next);
 		filteredMessages.clear();
 		dialogsWithHiddenBlockedMessages.clear();
 	}
 }
 
-std::unordered_map<long long, std::unordered_set<HashablePattern, PatternHasher>> buildExclusions(
-	const std::vector<RegexFilterGlobalExclusion> &exclusions,
-	const std::vector<HashablePattern> &shared) {
-	std::unordered_map<long long, std::unordered_set<HashablePattern, PatternHasher>> exclusionsByDialogId;
+ExclusionsByDialogId buildExclusions(
+		const std::vector<RegexFilterGlobalExclusion> &exclusions,
+		const std::vector<HashablePattern> &shared) {
+	auto exclusionsByDialogId = ExclusionsByDialogId();
 
 	for (const auto &exclusion : exclusions) {
 		auto &exclusionSet = exclusionsByDialogId[exclusion.dialogId];
@@ -119,22 +123,22 @@ std::unordered_map<long long, std::unordered_set<HashablePattern, PatternHasher>
 
 std::shared_ptr<const Cache> snapshot() {
 	{
-		std::lock_guard lock(cacheMutex);
+		const auto lock = std::lock_guard(cacheMutex);
 		if (cache) {
 			return cache;
 		}
 	}
 
-	std::lock_guard rebuildLock(rebuildMutex);
+	const auto rebuildLock = std::lock_guard(rebuildMutex);
 	{
-		std::lock_guard lock(cacheMutex);
+		const auto lock = std::lock_guard(cacheMutex);
 		if (cache) {
 			return cache;
 		}
 	}
 
 	auto next = buildCache();
-	std::lock_guard lock(cacheMutex);
+	const auto lock = std::lock_guard(cacheMutex);
 	if (!cache) {
 		cache = std::move(next);
 	}
@@ -142,8 +146,8 @@ std::shared_ptr<const Cache> snapshot() {
 }
 
 std::optional<bool> isFiltered(not_null<HistoryItem*> item) {
-	std::lock_guard lock(filteredMessagesMutex);
-	auto dialogIt = filteredMessages.find(item->history()->peer->id.value);
+	const auto lock = std::lock_guard(filteredMessagesMutex);
+	const auto dialogIt = filteredMessages.find(item->history()->peer->id.value);
 
 	if (dialogIt == filteredMessages.end()) {
 		return std::nullopt;
@@ -158,7 +162,7 @@ std::optional<bool> isFiltered(not_null<HistoryItem*> item) {
 }
 
 bool hasFilteredMessages(not_null<PeerData*> peer) {
-	std::lock_guard lock(filteredMessagesMutex);
+	const auto lock = std::lock_guard(filteredMessagesMutex);
 	if (dialogsWithHiddenBlockedMessages.contains(peer->id.value)) {
 		return true;
 	}
@@ -175,7 +179,7 @@ bool hasFilteredMessages(not_null<PeerData*> peer) {
 }
 
 void putHiddenBlockedMessage(not_null<HistoryItem*> item) {
-	std::lock_guard lock(filteredMessagesMutex);
+	const auto lock = std::lock_guard(filteredMessagesMutex);
 	dialogsWithHiddenBlockedMessages.insert(item->history()->peer->id.value);
 }
 
@@ -184,16 +188,17 @@ void putFiltered(
 		const Data::Group *group,
 		bool res,
 		const std::shared_ptr<const Cache> &matchedCache) {
-	std::lock_guard cacheLock(cacheMutex);
+	const auto cacheLock = std::lock_guard(cacheMutex);
 	if (cache != matchedCache) {
 		return;
 	}
 
-	std::lock_guard filteredLock(filteredMessagesMutex);
-	filteredMessages[item->history()->peer->id.value][item->id.bare] = res;
+	const auto filteredLock = std::lock_guard(filteredMessagesMutex);
+	auto &dialog = filteredMessages[item->history()->peer->id.value];
+	dialog[item->id.bare] = res;
 	if (group && res) {
-		for (const auto& groupItem : group->items) {
-			filteredMessages[item->history()->peer->id.value][groupItem->id.bare] = true;
+		for (const auto &groupItem : group->items) {
+			dialog[groupItem->id.bare] = true;
 		}
 	}
 }
@@ -214,9 +219,9 @@ void invalidateSingle(not_null<HistoryItem*> item) {
 }
 
 void invalidate(not_null<HistoryItem*> item) {
-	std::lock_guard lock(filteredMessagesMutex);
+	const auto lock = std::lock_guard(filteredMessagesMutex);
 	if (const auto group = item->history()->owner().groups().find(item)) {
-		for (const auto& groupItem : group->items) {
+		for (const auto &groupItem : group->items) {
 			invalidateSingle(groupItem);
 		}
 	} else {
@@ -224,4 +229,4 @@ void invalidate(not_null<HistoryItem*> item) {
 	}
 }
 
-}
+} // namespace FiltersCacheController

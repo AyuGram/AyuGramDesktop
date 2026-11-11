@@ -6,11 +6,11 @@
 // Copyright @Radolyn, 2026
 #include "ayu/features/message_shot/message_shot.h"
 
-#include "qguiapplication.h"
-#include "ayu/ayu_settings.h"
 #include "ayu/ui/boxes/message_shot_box.h"
 #include "ayu/ui/message_history/history_inner.h"
 #include "ayu/utils/telegram_helpers.h"
+#include "ayu/ayu_settings.h"
+#include "base/call_delayed.h"
 #include "boxes/abstract_box.h"
 #include "data/data_document.h"
 #include "data/data_document_media.h"
@@ -21,25 +21,32 @@
 #include "data/data_photo_media.h"
 #include "data/data_session.h"
 #include "dialogs/ui/dialogs_video_userpic.h"
+#include "history/view/media/history_view_media.h"
+#include "history/view/history_view_element.h"
 #include "history/history.h"
 #include "history/history_inner_widget.h"
 #include "history/history_item.h"
 #include "history/history_item_components.h"
-#include "history/view/history_view_element.h"
-#include "history/view/media/history_view_media.h"
 #include "main/main_session.h"
 #include "mainwidget.h"
 #include "mainwindow.h"
-#include "styles/style_ayu_styles.h"
-#include "styles/style_chat.h"
-#include "styles/style_layers.h"
-#include "ui/painter.h"
+#include "qguiapplication.h"
 #include "ui/chat/chat_theme.h"
 #include "ui/effects/path_shift_gradient.h"
 #include "ui/layers/box_content.h"
+#include "ui/painter.h"
 #include "window/themes/window_theme.h"
 
+#include "styles/style_ayu_styles.h"
+#include "styles/style_chat.h"
+#include "styles/style_layers.h"
+
 namespace AyuFeatures::MessageShot {
+namespace {
+
+constexpr auto kPreloadTimeout = crl::time(3000);
+
+} // namespace
 
 ShotConfig *config = nullptr;
 
@@ -100,27 +107,28 @@ public:
 	HistoryView::ElementChatMode elementChatMode() override;
 
 private:
-	const not_null<QWidget*> _parent;
+	const QPointer<QWidget> _parent;
 	const std::unique_ptr<Ui::PathShiftGradient> _pathGradient;
 	not_null<History*> _history;
+
 };
 
 MessageShotDelegate::MessageShotDelegate(
-	not_null<QWidget*> parent,
-	not_null<Ui::ChatStyle*> st,
-	Fn<void()> update,
-	not_null<History*> history)
-	: _parent(parent)
-	  , _pathGradient(HistoryView::MakePathShiftGradient(st, update))
-	  , _history(history) {
+		not_null<QWidget*> parent,
+		not_null<Ui::ChatStyle*> st,
+		Fn<void()> update,
+		not_null<History*> history)
+: _parent(parent.get())
+, _pathGradient(HistoryView::MakePathShiftGradient(st, update))
+, _history(history) {
 }
 
 bool MessageShotDelegate::elementAnimationsPaused() {
-	return _parent->window()->isActiveWindow();
+	return _parent && _parent->window()->isActiveWindow();
 }
 
 auto MessageShotDelegate::elementPathShiftGradient()
-	-> not_null<Ui::PathShiftGradient*> {
+-> not_null<Ui::PathShiftGradient*> {
 	return _pathGradient.get();
 }
 
@@ -128,16 +136,18 @@ HistoryView::Context MessageShotDelegate::elementContext() {
 	return HistoryView::Context::AdminLog;
 }
 
-bool MessageShotDelegate::elementHideReply(not_null<const HistoryView::Element*> view) {
+bool MessageShotDelegate::elementHideReply(
+		not_null<const HistoryView::Element*> view) {
 	if (const auto reply = view->data()->Get<HistoryMessageReply>()) {
 		const auto replyToPeerId = reply->externalPeerId()
-									   ? reply->externalPeerId()
-									   : _history->peer->id;
+			? reply->externalPeerId()
+			: _history->peer->id;
 
 		if (reply->fields().manualQuote) {
 			return false;
 		} else if (replyToPeerId == _history->peer->id) {
-			return _history->asForum() && _history->asForum()->topicFor(reply->messageId());
+			const auto forum = _history->asForum();
+			return forum && forum->topicFor(reply->messageId());
 		}
 	}
 	return false;
@@ -153,14 +163,21 @@ QImage removeEmptySpaceAround(const QImage &original) {
 		return {};
 	}
 
-	int minX = original.width();
-	int minY = original.height();
-	int maxX = 0;
-	int maxY = 0;
+	const auto image = (original.format()
+			== QImage::Format_ARGB32_Premultiplied)
+		? original
+		: original.convertToFormat(QImage::Format_ARGB32_Premultiplied);
 
-	for (int x = 0; x < original.width(); ++x) {
-		for (int y = 0; y < original.height(); ++y) {
-			if (qAlpha(original.pixel(x, y)) != 0) {
+	auto minX = image.width();
+	auto minY = image.height();
+	auto maxX = 0;
+	auto maxY = 0;
+
+	for (auto y = 0; y < image.height(); ++y) {
+		const auto line = reinterpret_cast<const QRgb*>(
+			image.constScanLine(y));
+		for (auto x = 0; x < image.width(); ++x) {
+			if (qAlpha(line[x]) != 0) {
 				minX = std::min(minX, x);
 				minY = std::min(minY, y);
 				maxX = std::max(maxX, x);
@@ -174,8 +191,8 @@ QImage removeEmptySpaceAround(const QImage &original) {
 		return {};
 	}
 
-	const QRect bounds(minX, minY, maxX - minX + 1, maxY - minY + 1);
-	return original.copy(bounds);
+	return image.copy(
+		QRect(minX, minY, maxX - minX + 1, maxY - minY + 1));
 }
 
 QImage addPadding(const QImage &original) {
@@ -183,16 +200,19 @@ QImage addPadding(const QImage &original) {
 		return {};
 	}
 
-	QImage paddedImage(
-		original.width() + 2 * st::messageShotPadding * style::DevicePixelRatio(),
-		original.height() + 2 * st::messageShotPadding * style::DevicePixelRatio(),
-		QImage::Format_ARGB32_Premultiplied
-	);
+	const auto padding = st::messageShotPadding * style::DevicePixelRatio();
+	auto paddedImage = QImage(
+		original.width() + 2 * padding,
+		original.height() + 2 * padding,
+		QImage::Format_ARGB32_Premultiplied);
 	paddedImage.setDevicePixelRatio(style::DevicePixelRatio());
 	paddedImage.fill(Qt::transparent);
 
-	Painter painter(&paddedImage);
-	painter.drawImage(st::messageShotPadding, st::messageShotPadding, original);
+	auto painter = Painter(&paddedImage);
+	painter.drawImage(
+		st::messageShotPadding,
+		st::messageShotPadding,
+		original);
 	painter.end();
 
 	return paddedImage;
@@ -309,7 +329,10 @@ QImage renderBackground(
 	return result;
 }
 
-void Make(not_null<QWidget*> box, const ShotConfig &config, const Fn<void(QImage&,bool)>& callback) {
+void Make(
+		not_null<QWidget*> box,
+		const ShotConfig &config,
+		const Fn<void(QImage&, bool)> &callback) {
 	const auto controller = config.controller;
 	const auto st = config.st;
 	auto messages = config.messages;
@@ -318,39 +341,44 @@ void Make(not_null<QWidget*> box, const ShotConfig &config, const Fn<void(QImage
 		return;
 	}
 
-	auto delegate = std::make_shared<MessageShotDelegate>(
-		box,
-		st.get(),
-		[=]
-		{
-			box->update();
-		},
-		messages.front()->history());
-
 	// remove deleted messages
-	messages.erase(
-		std::ranges::remove_if(
-			messages,
-			[=](const auto &message)
-			{
-				return !message || !controller->session().data().message(message->fullId());
-			}).begin(),
-		messages.end()
-	);
+	const auto &data = controller->session().data();
+	const auto removed = std::ranges::remove_if(messages, [&](
+			const auto &message) {
+		return !data.message(message->fullId());
+	});
+	messages.erase(removed.begin(), removed.end());
 
 	if (messages.empty()) {
 		return;
 	}
 
-	auto createdViews = std::make_shared<std::unordered_map<not_null<HistoryItem*>, std::shared_ptr<HistoryView::Element>>>();
-	createdViews->reserve(messages.size());
+	struct CreatedViews {
+		std::shared_ptr<MessageShotDelegate> delegate;
+		std::unordered_map<
+			not_null<HistoryItem*>,
+			std::shared_ptr<HistoryView::Element>> list;
+	};
+	const auto createdViews = std::make_shared<CreatedViews>();
+	const auto weakBox = QPointer<QWidget>(box.get());
+	createdViews->delegate = std::make_shared<MessageShotDelegate>(
+		box,
+		st.get(),
+		[=] {
+			if (weakBox) {
+				weakBox->update();
+			}
+		},
+		messages.front()->history());
+	createdViews->list.reserve(messages.size());
 	for (const auto &message : messages) {
-		createdViews->emplace(message, message->createView(delegate.get()));
+		createdViews->list.emplace(
+			message,
+			message->createView(createdViews->delegate.get()));
 	}
 
-	auto getView = [createdViews](not_null<HistoryItem*> msg)
-	{
-		return createdViews->at(msg).get();
+	const auto getView = [createdViews](not_null<HistoryItem*> msg) {
+		return createdViews->list.at(msg).get();
 	};
 
 	// recalculate blocks
@@ -364,8 +392,10 @@ void Make(not_null<QWidget*> box, const ShotConfig &config, const Fn<void(QImage
 			} else {
 				const auto viewDate = getView(currentMsg)->dateTime();
 				const auto nextDate = getView(nextMsg)->dateTime();
-				getView(nextMsg)->setDisplayDate(nextDate.date() != viewDate.date());
-				auto attached = getView(nextMsg)->computeIsAttachToPrevious(getView(currentMsg));
+				getView(nextMsg)->setDisplayDate(
+					nextDate.date() != viewDate.date());
+				const auto attached = getView(nextMsg)->computeIsAttachToPrevious(
+					getView(currentMsg));
 				getView(nextMsg)->setAttachToPrevious(attached, getView(currentMsg));
 				getView(currentMsg)->setAttachToNext(attached, getView(nextMsg));
 				currentMsg = nextMsg;
@@ -385,7 +415,9 @@ void Make(not_null<QWidget*> box, const ShotConfig &config, const Fn<void(QImage
 	auto preload = std::make_shared<MediaPreload>();
 
 	for (const auto &message : messages) {
-		if (!message->media()) continue;
+		if (!message->media()) {
+			continue;
+		}
 		const auto origin = Data::FileOrigin(message->fullId());
 		if (const auto photo = message->media()->photo()) {
 			auto media = photo->activeMediaView()
@@ -416,16 +448,14 @@ void Make(not_null<QWidget*> box, const ShotConfig &config, const Fn<void(QImage
 		st::msgMinWidth,
 		st::msgMaxWidth + boxSkip);
 
-	auto render = [=, messages = std::move(messages), delegate = std::move(delegate)](bool final)
-	{
+	const auto render = [=, messages = std::move(messages)](bool final) {
 		takingShot = true;
 
 		// calculate the size of the image
-		int width = shotWidth;
-		int height = 0;
+		auto width = shotWidth;
+		auto height = 0;
 
-		for (int i = 0; i < messages.size(); i++) {
-			const auto &message = messages[i];
+		for (const auto &message : messages) {
 			const auto view = getView(message);
 
 			view->itemDataChanged(); // refresh reactions
@@ -435,25 +465,25 @@ void Make(not_null<QWidget*> box, const ShotConfig &config, const Fn<void(QImage
 			}
 		}
 
-		width *= style::DevicePixelRatio();
-		height *= style::DevicePixelRatio();
-
 		// create the image
-		QImage image(width, height, QImage::Format_ARGB32_Premultiplied);
-		image.setDevicePixelRatio(style::DevicePixelRatio());
+		const auto ratio = style::DevicePixelRatio();
+		auto image = QImage(
+			QSize(width, height) * ratio,
+			QImage::Format_ARGB32_Premultiplied);
+		image.setDevicePixelRatio(ratio);
 		image.fill(Qt::transparent);
 
 		const auto viewport = QRect(0, 0, width, height);
 
-		base::flat_map<not_null<PeerData*>, Ui::PeerUserpicView> userpics;
-		base::flat_map<MsgId, Ui::PeerUserpicView> hiddenSenderUserpics;
+		auto userpics = base::flat_map<
+			not_null<PeerData*>,
+			Ui::PeerUserpicView>();
 
-		Painter p(&image);
+		auto p = Painter(&image);
 
 		// draw the messages
-		int y = 0;
-		for (int i = 0; i < messages.size(); i++) {
-			const auto &message = messages[i];
+		auto y = 0;
+		for (const auto &message : messages) {
 			const auto view = getView(message);
 
 			const auto displayUserpic = view->displayFromPhoto() || message->isPost();
@@ -500,6 +530,7 @@ void Make(not_null<QWidget*> box, const ShotConfig &config, const Fn<void(QImage
 
 			y += view->height();
 		}
+		p.end();
 
 		takingShot = false;
 
@@ -507,40 +538,59 @@ void Make(not_null<QWidget*> box, const ShotConfig &config, const Fn<void(QImage
 		callback(result, final);
 	};
 
-	if (!preload->documents.empty() || !preload->photos.empty()) {
-		render(false); // render immediately to give box width
-
-		auto lifetime = std::make_shared<rpl::lifetime>();
-		auto latch = std::make_shared<TimedCountDownLatch>(1);
-		rpl::single() | rpl::then(
-			config.controller->session().downloaderTaskFinished()
-		) | rpl::filter([=]
-			{
-				for (const auto &media : preload->photos) {
-					if (media->owner()->loading()) return false;
-				}
-				for (const auto &media : preload->documents) {
-					if (media->owner()->thumbnailLoading()) return false;
-				}
-				return true;
-			}
-		) | rpl::take(1) | rpl::on_next([=]
-		{
-			latch->countDown();
-		}, *lifetime);
-
-		crl::async([=, render = std::move(render)]
-		{
-			latch->await(std::chrono::seconds(3));
-			crl::on_main([=]
-			{
-				lifetime->destroy();
-				render(true);
-			});
-		});
-	} else {
+	if (preload->documents.empty() && preload->photos.empty()) {
 		render(true);
+		return;
 	}
+	render(false); // render immediately to give box width
+
+	struct PreloadState {
+		Fn<void(bool)> render;
+		rpl::lifetime lifetime;
+	};
+	const auto state = std::make_shared<PreloadState>();
+	state->render = render;
+	const auto finish = [](not_null<PreloadState*> raw) {
+		if (const auto taken = base::take(raw->render)) {
+			raw->lifetime.destroy();
+			taken(true);
+		}
+	};
+	const auto weak = std::weak_ptr<PreloadState>(state);
+	rpl::single() | rpl::then(
+		controller->session().downloaderTaskFinished()
+	) | rpl::filter([=] {
+		for (const auto &media : preload->photos) {
+			if (media->owner()->loading()) {
+				return false;
+			}
+		}
+		for (const auto &media : preload->documents) {
+			if (media->owner()->thumbnailLoading()) {
+				return false;
+			}
+		}
+		return true;
+	}) | rpl::take(1) | rpl::on_next(crl::guard(box, [=] {
+		if (const auto strong = weak.lock()) {
+			finish(strong.get());
+		}
+	}), state->lifetime);
+	controller->session().data().itemRemoved(
+	) | rpl::filter([=](not_null<const HistoryItem*> item) {
+		return std::ranges::any_of(createdViews->list, [&](const auto &pair) {
+			return (pair.first.get() == item.get());
+		});
+	}) | rpl::on_next([=] {
+		if (const auto strong = weak.lock()) {
+			strong->render = nullptr;
+			createdViews->list.clear();
+			strong->lifetime.destroy();
+		}
+	}, state->lifetime);
+	base::call_delayed(kPreloadTimeout, box, [=] {
+		finish(state.get());
+	});
 }
 
 namespace {
@@ -576,16 +626,17 @@ void ShowMessageShotBox(
 		return;
 	}
 
-	const AyuFeatures::MessageShot::ShotConfig config = {
+	const auto config = ShotConfig{
 		controller,
 		BuildShotChatStyle(controller),
 		messages,
 	};
 	auto box = Box<MessageShotBox>(config);
 	const auto raw = box.data();
-	raw->boxClosing() | rpl::on_next([=]
-	{
-		if (raw->tookShot()) clearSelected();
+	raw->boxClosing() | rpl::on_next([=] {
+		if (raw->tookShot()) {
+			clearSelected();
+		}
 	}, raw->lifetime());
 	Ui::show(std::move(box));
 }
@@ -613,27 +664,33 @@ void WrapperImpl(
 		std::move(clearSelected));
 }
 
-}
+} // namespace
 
-void Wrapper(not_null<HistoryView::ListWidget*> widget, Fn<void()> clearSelected) {
+void Wrapper(
+		not_null<HistoryView::ListWidget*> widget,
+		Fn<void()> clearSelected) {
 	WrapperImpl(
 		widget,
 		[](const auto widget) { return widget->getSelectedIds(); },
 		std::move(clearSelected));
 }
 
-void Wrapper(not_null<HistoryInner*> widget, Fn<void()> clearSelected) {
+void Wrapper(
+		not_null<HistoryInner*> widget,
+		Fn<void()> clearSelected) {
 	WrapperImpl(
 		widget,
 		[](const auto widget) { return widget->getSelectedItems(); },
 		std::move(clearSelected));
 }
 
-void Wrapper(not_null<MessageHistory::InnerWidget*> widget, Fn<void()> clearSelected) {
+void Wrapper(
+		not_null<MessageHistory::InnerWidget*> widget,
+		Fn<void()> clearSelected) {
 	WrapperImpl(
 		widget,
 		[](const auto widget) { return widget->getSelectedIds(); },
 		std::move(clearSelected));
 }
 
-}
+} // namespace AyuFeatures::MessageShot

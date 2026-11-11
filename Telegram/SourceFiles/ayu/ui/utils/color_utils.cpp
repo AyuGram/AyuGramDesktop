@@ -23,12 +23,11 @@ std::array<float, 3> ColorUtils::RGBToHSL(int r, int g, int b) {
 	const auto min = std::min({rf, gf, bf});
 	const auto deltaMaxMin = max - min;
 
-	float h = 0.0f, s = 0.0f;
+	auto h = 0.0f;
+	auto s = 0.0f;
 	const auto l = (max + min) / 2.0f;
 
-	if (max == min) {
-		h = s = 0.0f;
-	} else {
+	if (max != min) {
 		if (max == rf) {
 			h = std::fmod((gf - bf) / deltaMaxMin, 6.0f);
 		} else if (max == gf) {
@@ -46,13 +45,13 @@ std::array<float, 3> ColorUtils::RGBToHSL(int r, int g, int b) {
 	}
 
 	return {
-		constrain(h, 0.0f, 360.0f),
-		constrain(s, 0.0f, 1.0f),
-		constrain(l, 0.0f, 1.0f)
+		Constrain(h, 0.0f, 360.0f),
+		Constrain(s, 0.0f, 1.0f),
+		Constrain(l, 0.0f, 1.0f)
 	};
 }
 
-std::array<float, 3> ColorUtils::colorToHSL(QRgb color) {
+std::array<float, 3> ColorUtils::ColorToHSL(QRgb color) {
 	return RGBToHSL(qRed(color), qGreen(color), qBlue(color));
 }
 
@@ -63,39 +62,50 @@ QRgb ColorUtils::HSLToRGB(float h, float s, float l) {
 
 	const auto hueSegment = static_cast<int>(h / 60.0f);
 
-	int r = 0, g = 0, b = 0;
+	const auto component = [](float value) {
+		return int(std::round(255 * value));
+	};
+	auto r = 0;
+	auto g = 0;
+	auto b = 0;
 
 	switch (hueSegment) {
-		case 0: r = static_cast<int>(std::round(255 * (c + m)));
-			g = static_cast<int>(std::round(255 * (x + m)));
-			b = static_cast<int>(std::round(255 * m));
-			break;
-		case 1: r = static_cast<int>(std::round(255 * (x + m)));
-			g = static_cast<int>(std::round(255 * (c + m)));
-			b = static_cast<int>(std::round(255 * m));
-			break;
-		case 2: r = static_cast<int>(std::round(255 * m));
-			g = static_cast<int>(std::round(255 * (c + m)));
-			b = static_cast<int>(std::round(255 * (x + m)));
-			break;
-		case 3: r = static_cast<int>(std::round(255 * m));
-			g = static_cast<int>(std::round(255 * (x + m)));
-			b = static_cast<int>(std::round(255 * (c + m)));
-			break;
-		case 4: r = static_cast<int>(std::round(255 * (x + m)));
-			g = static_cast<int>(std::round(255 * m));
-			b = static_cast<int>(std::round(255 * (c + m)));
-			break;
-		case 5:
-		case 6: r = static_cast<int>(std::round(255 * (c + m)));
-			g = static_cast<int>(std::round(255 * m));
-			b = static_cast<int>(std::round(255 * (x + m)));
-			break;
+	case 0:
+		r = component(c + m);
+		g = component(x + m);
+		b = component(m);
+		break;
+	case 1:
+		r = component(x + m);
+		g = component(c + m);
+		b = component(m);
+		break;
+	case 2:
+		r = component(m);
+		g = component(c + m);
+		b = component(x + m);
+		break;
+	case 3:
+		r = component(m);
+		g = component(x + m);
+		b = component(c + m);
+		break;
+	case 4:
+		r = component(x + m);
+		g = component(m);
+		b = component(c + m);
+		break;
+	case 5:
+	case 6:
+		r = component(c + m);
+		g = component(m);
+		b = component(x + m);
+		break;
 	}
 
-	r = constrain(r, 0, 255);
-	g = constrain(g, 0, 255);
-	b = constrain(b, 0, 255);
+	r = Constrain(r, 0, 255);
+	g = Constrain(g, 0, 255);
+	b = Constrain(b, 0, 255);
 
 	return qRgb(r, g, b);
 }
@@ -104,7 +114,7 @@ QRgb ColorUtils::HSLToRGB(const std::array<float, 3> &hsl) {
 	return HSLToRGB(hsl[0], hsl[1], hsl[2]);
 }
 
-void ColorUtils::colorToXYZ(QRgb color, double *outXyz) {
+void ColorUtils::ColorToXYZ(QRgb color, double *outXyz) {
 	auto r = qRed(color) / 255.0;
 	auto g = qGreen(color) / 255.0;
 	auto b = qBlue(color) / 255.0;
@@ -132,50 +142,54 @@ void ColorUtils::colorToXYZ(QRgb color, double *outXyz) {
 	outXyz[2] = 100 * (r * 0.0193 + g * 0.1192 + b * 0.9505);
 }
 
-double ColorUtils::calculateLuminance(QRgb color) {
-	double xyz[3];
-	colorToXYZ(color, xyz);
+double ColorUtils::CalculateLuminance(QRgb color) {
+	double xyz[3] = { 0. };
+	ColorToXYZ(color, xyz);
 	return xyz[1] / 100.0;
 }
 
-double ColorUtils::calculateContrast(QRgb foreground, QRgb background) {
+double ColorUtils::CalculateContrast(QRgb foreground, QRgb background) {
 	if (qAlpha(background) != 255) {
 		return -1.0;
 	}
 
 	if (qAlpha(foreground) < 255) {
-		foreground = compositeColors(foreground, background);
+		foreground = CompositeColors(foreground, background);
 	}
 
-	const auto luminance1 = calculateLuminance(foreground) + 0.05;
-	const auto luminance2 = calculateLuminance(background) + 0.05;
+	const auto luminance1 = CalculateLuminance(foreground) + 0.05;
+	const auto luminance2 = CalculateLuminance(background) + 0.05;
 
 	return std::max(luminance1, luminance2) / std::min(luminance1, luminance2);
 }
 
-int ColorUtils::calculateMinimumAlpha(QRgb foreground, QRgb background, float minContrastRatio) {
+int ColorUtils::CalculateMinimumAlpha(
+		QRgb foreground,
+		QRgb background,
+		float minContrastRatio) {
 	if (qAlpha(background) != 255) {
 		return -1;
 	}
 
-	auto testForeground = setAlphaComponent(foreground, 255);
-	auto testRatio = calculateContrast(testForeground, background);
+	auto testForeground = SetAlphaComponent(foreground, 255);
+	auto testRatio = CalculateContrast(testForeground, background);
 	if (testRatio < minContrastRatio) {
 		return -1;
 	}
 
-	constexpr int MAX_ITERATIONS = 10;
-	constexpr int PRECISION = 1;
+	constexpr auto kMaxIterations = 10;
+	constexpr auto kPrecision = 1;
 
-	int numIterations = 0;
-	int minAlpha = 0;
-	int maxAlpha = 255;
+	auto numIterations = 0;
+	auto minAlpha = 0;
+	auto maxAlpha = 255;
 
-	while (numIterations <= MAX_ITERATIONS && (maxAlpha - minAlpha) > PRECISION) {
+	while (numIterations <= kMaxIterations
+		&& (maxAlpha - minAlpha) > kPrecision) {
 		const auto testAlpha = (minAlpha + maxAlpha) / 2;
 
-		testForeground = setAlphaComponent(foreground, testAlpha);
-		testRatio = calculateContrast(testForeground, background);
+		testForeground = SetAlphaComponent(foreground, testAlpha);
+		testRatio = CalculateContrast(testForeground, background);
 
 		if (testRatio < minContrastRatio) {
 			minAlpha = testAlpha;
@@ -189,40 +203,51 @@ int ColorUtils::calculateMinimumAlpha(QRgb foreground, QRgb background, float mi
 	return maxAlpha;
 }
 
-int ColorUtils::compositeAlpha(int foregroundAlpha, int backgroundAlpha) {
-	return 0xFF - (((0xFF - backgroundAlpha) * (0xFF - foregroundAlpha)) / 0xFF);
+int ColorUtils::CompositeAlpha(int foregroundAlpha, int backgroundAlpha) {
+	return 0xFF
+		- (((0xFF - backgroundAlpha) * (0xFF - foregroundAlpha)) / 0xFF);
 }
 
-int ColorUtils::compositeComponent(int fgC, int fgA, int bgC, int bgA, int a) {
-	if (a == 0) return 0;
+int ColorUtils::CompositeComponent(
+		int fgC,
+		int fgA,
+		int bgC,
+		int bgA,
+		int a) {
+	if (a == 0) {
+		return 0;
+	}
 	return ((0xFF * fgC * fgA) + (bgC * bgA * (0xFF - fgA))) / (a * 0xFF);
 }
 
-QRgb ColorUtils::compositeColors(QRgb foreground, QRgb background) {
+QRgb ColorUtils::CompositeColors(QRgb foreground, QRgb background) {
 	const auto bgAlpha = qAlpha(background);
 	const auto fgAlpha = qAlpha(foreground);
-	const auto a = compositeAlpha(fgAlpha, bgAlpha);
+	const auto a = CompositeAlpha(fgAlpha, bgAlpha);
 
-	const auto r = compositeComponent(qRed(foreground),
-									  fgAlpha,
-									  qRed(background),
-									  bgAlpha,
-									  a);
-	const auto g = compositeComponent(qGreen(foreground),
-									  fgAlpha,
-									  qGreen(background),
-									  bgAlpha,
-									  a);
-	const auto b = compositeComponent(qBlue(foreground),
-									  fgAlpha,
-									  qBlue(background),
-									  bgAlpha,
-									  a);
+	const auto r = CompositeComponent(
+		qRed(foreground),
+		fgAlpha,
+		qRed(background),
+		bgAlpha,
+		a);
+	const auto g = CompositeComponent(
+		qGreen(foreground),
+		fgAlpha,
+		qGreen(background),
+		bgAlpha,
+		a);
+	const auto b = CompositeComponent(
+		qBlue(foreground),
+		fgAlpha,
+		qBlue(background),
+		bgAlpha,
+		a);
 
 	return qRgba(r, g, b, a);
 }
 
-QRgb ColorUtils::setAlphaComponent(QRgb color, int alpha) {
+QRgb ColorUtils::SetAlphaComponent(QRgb color, int alpha) {
 	return qRgba(qRed(color), qGreen(color), qBlue(color), alpha);
 }
 

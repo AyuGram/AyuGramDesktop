@@ -31,14 +31,22 @@ struct RichMedia
 	base::flat_map<DocumentId, not_null<DocumentData*>> documents;
 };
 
-[[nodiscard]] PhotoData *resolvePhoto(not_null<Main::Session*> session, PhotoId id, PhotoData *photo) {
-	return photo ? photo : (id ? session->data().photo(id).get() : nullptr);
+[[nodiscard]] PhotoData *resolvePhoto(
+		not_null<Main::Session*> session,
+		PhotoId id,
+		PhotoData *photo) {
+	return photo
+		? photo
+		: (id ? session->data().photo(id).get() : nullptr);
 }
 
-[[nodiscard]] DocumentData *resolveDocument(not_null<Main::Session*> session,
-											DocumentId id,
-											DocumentData *document) {
-	return document ? document : (id ? session->data().document(id).get() : nullptr);
+[[nodiscard]] DocumentData *resolveDocument(
+		not_null<Main::Session*> session,
+		DocumentId id,
+		DocumentData *document) {
+	return document
+		? document
+		: (id ? session->data().document(id).get() : nullptr);
 }
 
 [[nodiscard]] bool isSerializableKind(BlockKind kind) {
@@ -55,7 +63,10 @@ struct RichMedia
 	}
 }
 
-void collectMedia(not_null<Main::Session*> session, const std::vector<Block> &blocks, RichMedia &media) {
+void collectMedia(
+		not_null<Main::Session*> session,
+		const std::vector<Block> &blocks,
+		RichMedia &media) {
 	const auto addPhoto = [&](PhotoId id, PhotoData *photo)
 	{
 		if (const auto resolved = resolvePhoto(session, id, photo)) {
@@ -103,19 +114,20 @@ void collectMedia(not_null<Main::Session*> session, const std::vector<Block> &bl
 	}
 }
 
-[[nodiscard]] RichMedia reuploadMedia(not_null<Main::Session*> session,
-									  not_null<PeerData*> peer,
-									  Data::FileOrigin origin,
-									  const RichMedia &source,
-									  const Fn<bool()> &cancelled) {
+[[nodiscard]] RichMedia reuploadMedia(
+		not_null<Main::Session*> session,
+		not_null<PeerData*> peer,
+		Data::FileOrigin origin,
+		const RichMedia &source,
+		const Fn<bool()> &cancelled) {
 	auto result = RichMedia();
 
-	const auto ensureUploaded = [&](const QString &path,
-									int64 expected,
-									const Fn<void()> &load,
-									SendMediaType type,
-									bool forceFile)
-	{
+	const auto ensureUploaded = [&](
+			const QString &path,
+			int64 expected,
+			const Fn<void()> &load,
+			SendMediaType type,
+			bool forceFile) {
 		const auto ready = [&]
 		{
 			const auto size = AyuSync::fileSize(path);
@@ -150,7 +162,8 @@ void collectMedia(not_null<Main::Session*> session, const std::vector<Block> &bl
 		if (uploaded.photo) {
 			result.photos.emplace(id, uploaded.photo);
 		} else {
-			LOG(("AyuForward: failed to transfer photo %1 for rich message").arg(id));
+			LOG(("AyuForward: failed to transfer photo %1 for rich message"
+				).arg(id));
 		}
 	}
 
@@ -185,7 +198,8 @@ void collectMedia(not_null<Main::Session*> session, const std::vector<Block> &bl
 		if (uploaded.document) {
 			result.documents.emplace(id, uploaded.document);
 		} else {
-			LOG(("AyuForward: failed to transfer document %1 for rich message").arg(id));
+			LOG(("AyuForward: failed to transfer document %1 for rich message"
+				).arg(id));
 		}
 	}
 
@@ -226,7 +240,8 @@ void sanitizeRichText(Iv::RichPage::RichText &text) {
 	text.text.entities.erase(removed.begin(), removed.end());
 }
 
-[[nodiscard]] bool isSerializableButton(const HistoryMessageMarkupButton &button) {
+[[nodiscard]] bool isSerializableButton(
+		const HistoryMessageMarkupButton &button) {
 	using Type = HistoryMessageMarkupButton::Type;
 	switch (button.type) {
 	case Type::Url:
@@ -240,9 +255,15 @@ void sanitizeRichText(Iv::RichPage::RichText &text) {
 	}
 }
 
-void pruneBlocks(not_null<Main::Session*> session, std::vector<Block> &blocks, const RichMedia &remap);
+void pruneBlocks(
+	not_null<Main::Session*> session,
+	std::vector<Block> &blocks,
+	const RichMedia &remap);
 
-[[nodiscard]] bool prepareBlock(not_null<Main::Session*> session, Block &block, const RichMedia &remap) {
+[[nodiscard]] bool prepareBlock(
+		not_null<Main::Session*> session,
+		Block &block,
+		const RichMedia &remap) {
 	if (!isSerializableKind(block.kind)) {
 		return false;
 	}
@@ -250,7 +271,9 @@ void pruneBlocks(not_null<Main::Session*> session, std::vector<Block> &blocks, c
 	const auto remapPhoto = [&](PhotoId &id, PhotoData *&photo)
 	{
 		const auto resolved = resolvePhoto(session, id, photo);
-		const auto i = resolved ? remap.photos.find(resolved->id) : remap.photos.end();
+		const auto i = resolved
+			? remap.photos.find(resolved->id)
+			: remap.photos.end();
 		if (i == remap.photos.end()) {
 			return false;
 		}
@@ -261,7 +284,9 @@ void pruneBlocks(not_null<Main::Session*> session, std::vector<Block> &blocks, c
 	const auto remapDocument = [&](DocumentId &id, DocumentData *&document)
 	{
 		const auto resolved = resolveDocument(session, id, document);
-		const auto i = resolved ? remap.documents.find(resolved->id) : remap.documents.end();
+		const auto i = resolved
+			? remap.documents.find(resolved->id)
+			: remap.documents.end();
 		if (i == remap.documents.end()) {
 			return false;
 		}
@@ -358,7 +383,10 @@ void pruneBlocks(not_null<Main::Session*> session, std::vector<Block> &blocks, c
 	return true;
 }
 
-void pruneBlocks(not_null<Main::Session*> session, std::vector<Block> &blocks, const RichMedia &remap) {
+void pruneBlocks(
+		not_null<Main::Session*> session,
+		std::vector<Block> &blocks,
+		const RichMedia &remap) {
 	auto write = blocks.begin();
 	for (auto read = blocks.begin(); read != blocks.end(); ++read) {
 		if (prepareBlock(session, *read, remap)) {
@@ -374,13 +402,12 @@ void pruneBlocks(not_null<Main::Session*> session, std::vector<Block> &blocks, c
 } // namespace
 
 bool forwardRichMessage(
-	not_null<Main::Session*> session,
-	FullMsgId itemId,
-	const Api::SendAction &action,
-	Fn<bool()> cancelled) {
+		not_null<Main::Session*> session,
+		FullMsgId itemId,
+		const Api::SendAction &action,
+		Fn<bool()> cancelled) {
 	if (!cancelled) {
-		cancelled = []
-		{
+		cancelled = [] {
 			return false;
 		};
 	}

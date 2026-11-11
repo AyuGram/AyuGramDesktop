@@ -6,14 +6,14 @@
 // Copyright @Radolyn, 2026
 #include "ayu/features/message_shot/message_shot_theme_state.h"
 
-#include "lang_auto.h"
-#include "ayu/ayu_settings.h"
 #include "ayu/utils/telegram_helpers.h"
+#include "ayu/ayu_settings.h"
 #include "data/data_document.h"
 #include "data/data_document_media.h"
 #include "data/data_file_origin.h"
 #include "data/data_session.h"
 #include "data/data_wall_paper.h"
+#include "lang_auto.h"
 #include "main/main_session.h"
 #include "ui/style/style_palette_colorizer.h"
 #include "window/themes/window_theme.h"
@@ -87,16 +87,20 @@ SavedThemeApplyResult tryApplyEmbeddedThemePalette(
 		return SavedThemeApplyResult::Failed;
 	}
 
-	const auto type = static_cast<Window::Theme::EmbeddedType>(shot.embeddedThemeType());
+	const auto type = static_cast<Window::Theme::EmbeddedType>(
+		shot.embeddedThemeType());
 	const auto themes = Window::Theme::EmbeddedThemes();
-	const auto it = ranges::find(themes, type, &Window::Theme::EmbeddedScheme::type);
+	const auto it = ranges::find(
+		themes,
+		type,
+		&Window::Theme::EmbeddedScheme::type);
 	if (it == themes.end()) {
 		return SavedThemeApplyResult::Failed;
 	}
 
 	const auto accentRgb = shot.embeddedThemeAccentColor();
 	if (it->path.isEmpty() && type == Window::Theme::EmbeddedType::Default) {
-		style::palette embeddedPalette;
+		auto embeddedPalette = style::palette();
 		const auto accent = (accentRgb != 0)
 			? std::optional<QColor>(QColor::fromRgb(accentRgb))
 			: std::nullopt;
@@ -118,7 +122,12 @@ SavedThemeApplyResult tryApplyEmbeddedThemePalette(
 		const auto color = QColor::fromRgb(accentRgb);
 		const auto colorizer = Window::Theme::ColorizerFrom(*it, color);
 		auto instance = Window::Theme::Instance();
-		if (!Window::Theme::LoadFromFile(it->path, &instance, nullptr, nullptr, colorizer)) {
+		if (!Window::Theme::LoadFromFile(
+				it->path,
+				&instance,
+				nullptr,
+				nullptr,
+				colorizer)) {
 			return SavedThemeApplyResult::Failed;
 		}
 
@@ -133,7 +142,7 @@ SavedThemeApplyResult tryApplyEmbeddedThemePalette(
 		return SavedThemeApplyResult::AppliedSync;
 	}
 
-	const Data::CloudTheme cloud;
+	const auto cloud = Data::CloudTheme();
 	const auto preview = Window::Theme::PreviewFromFile(
 		QByteArray(),
 		it->path,
@@ -205,7 +214,7 @@ void applyCloudThemeAsync(
 	}, controller->lifetime());
 }
 
-}
+} // namespace
 
 void setDefaultSelected(const Window::Theme::EmbeddedType type) {
 	resetCustomSelected();
@@ -316,7 +325,8 @@ std::optional<Ui::ChatThemeBackground> getPersistedBackground() {
 }
 
 void ensureChatThemesRefreshed() {
-	const auto accountId = AyuSettings::getInstance().messageShotSettings().cloudThemeAccountId();
+	const auto &shot = AyuSettings::getInstance().messageShotSettings();
+	const auto accountId = shot.cloudThemeAccountId();
 	if (!accountId) {
 		return;
 	}
@@ -356,7 +366,8 @@ QString resolveThemeName() {
 		return shot.cloudThemeTitle();
 	}
 	if (shot.embeddedThemeType() != -1) {
-		const auto type = static_cast<Window::Theme::EmbeddedType>(shot.embeddedThemeType());
+		const auto type = static_cast<Window::Theme::EmbeddedType>(
+			shot.embeddedThemeType());
 		return embeddedThemeDisplayName(type);
 	}
 	return tr::ayu_MessageShotThemeDefault(tr::now);
@@ -376,7 +387,10 @@ SavedThemeApplyResult applySavedThemePalette(
 	const auto &shot = AyuSettings::getInstance().messageShotSettings();
 
 	if (shot.embeddedThemeType() != -1) {
-		return tryApplyEmbeddedThemePalette(shot, std::move(palette), std::move(onApplied));
+		return tryApplyEmbeddedThemePalette(
+			shot,
+			std::move(palette),
+			std::move(onApplied));
 	}
 
 	if (shot.cloudThemeId() == 0) {
@@ -397,7 +411,7 @@ SavedThemeApplyResult applySavedThemePalette(
 		}
 	}
 
-	Data::CloudTheme saved;
+	auto saved = Data::CloudTheme();
 	saved.id = shot.cloudThemeId();
 	saved.accessHash = shot.cloudThemeAccessHash();
 	saved.documentId = shot.cloudThemeDocumentId();
@@ -431,7 +445,6 @@ void subscribeToCloudThemeLoad(
 	}
 
 	const auto id = shot.cloudThemeId();
-	const auto weak = base::make_weak(controller);
 	const auto tryApplyFromTheme = [=](const Data::CloudTheme &theme) {
 		applyCloudThemeAsync(controller, session, theme, palette, onApplied);
 	};
@@ -441,22 +454,16 @@ void subscribeToCloudThemeLoad(
 		return;
 	}
 
-	const auto found = std::make_shared<bool>(false);
-	const auto tryFind = [=] {
-		if (*found || !weak) {
-			return;
-		}
-
+	rpl::merge(
+		session->data().cloudThemes().chatThemesUpdated(),
+		session->data().cloudThemes().updated()
+	) | rpl::filter([=] {
+		return findCloudThemeById(session, id).has_value();
+	}) | rpl::take(1) | rpl::on_next([=] {
 		if (const auto theme = findCloudThemeById(session, id)) {
-			*found = true;
 			tryApplyFromTheme(*theme);
 		}
-	};
-
-	session->data().cloudThemes().chatThemesUpdated(
-	) | rpl::on_next(tryFind, controller->lifetime());
-	session->data().cloudThemes().updated(
-	) | rpl::on_next(tryFind, controller->lifetime());
+	}, controller->lifetime());
 }
 
-}
+} // namespace AyuFeatures::MessageShot

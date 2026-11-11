@@ -641,15 +641,15 @@ void HistoryMessageReply::updateData(
 		&& (asExternal || _fields.manualQuote);
 	_multiline = !_fields.storyId && (asExternal || nonEmptyQuote);
 
-	const auto filtered = resolvedMessage &&
-			!resolvedMessage.empty() &&
-			FiltersController::filtered(resolvedMessage.get());
+	const auto filtered = resolvedMessage
+		&& !resolvedMessage.empty()
+		&& FiltersController::filtered(resolvedMessage.get());
 
 	const auto displaying = resolvedMessage
 		|| resolvedStory
 		|| ((nonEmptyQuote || _fields.externalMedia)
 			&& (!_fields.messageId || force));
-	_displaying = displaying && !filtered ? 1 : 0;
+	_displaying = (displaying && !filtered) ? 1 : 0;
 
 	const auto unavailable = !resolvedMessage
 		&& !resolvedStory
@@ -838,8 +838,11 @@ auto ReplyMarkupClickHandler::getUrlButton() const
 -> const HistoryMessageMarkupButton* {
 	if (const auto button = getButton()) {
 		using Type = HistoryMessageMarkupButton::Type;
-		if (button->type == Type::Url || button->type == Type::Auth || button->type == Type::Callback ||
-			button->type == Type::WebView || button->type == Type::SimpleWebView) {
+		if (button->type == Type::Url
+			|| button->type == Type::Auth
+			|| button->type == Type::Callback
+			|| button->type == Type::WebView
+			|| button->type == Type::SimpleWebView) {
 			return button;
 		}
 	}

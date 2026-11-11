@@ -7,25 +7,26 @@
 #include "ayu/ui/settings/filters/per_dialog_filter.h"
 
 #include "lang_auto.h"
-#include "ayu/ayu_settings.h"
 #include "ayu/data/ayu_database.h"
 #include "ayu/ui/settings/filters/settings_filters_list.h"
 #include "ayu/utils/telegram_helpers.h"
+#include "ayu/ayu_settings.h"
 #include "data/data_peer.h"
 #include "data/data_session.h"
 #include "main/main_session.h"
-#include "styles/style_menu_icons.h"
 #include "ui/painter.h"
 #include "window/window_session_controller.h"
+
+#include "styles/style_menu_icons.h"
 
 #include <utility>
 
 namespace Settings {
 
 PerDialogFiltersListRow::PerDialogFiltersListRow(ID dialogId)
-	: PeerListRow(PeerListRowId(dialogId))
-	  , _dialogId(dialogId)
-	  , peerId(PeerId(PeerIdHelper(abs(dialogId)))) {
+: PeerListRow(PeerListRowId(dialogId))
+, _dialogId(dialogId)
+, peerId(PeerId(PeerIdHelper(std::abs(dialogId)))) {
 }
 
 ID PerDialogFiltersListRow::dialogId() const {
@@ -33,36 +34,37 @@ ID PerDialogFiltersListRow::dialogId() const {
 }
 
 QString PerDialogFiltersListRow::generateName() {
-	if (const auto from = getPeerFromDialogId(peerId.value & PeerId::kChatTypeMask)) {
-		this->setPeer(from);
+	const auto realId = peerId.value & PeerId::kChatTypeMask;
+	if (const auto from = getPeerFromDialogId(realId)) {
+		setPeer(from);
 		return PeerListRow::generateName();
 	}
-	return QString("UNKNOWN (ID: %1)").arg(QString::number(peerId.value & PeerId::kChatTypeMask));
+	return u"UNKNOWN (ID: %1)"_q.arg(realId);
 }
 
-PaintRoundImageCallback PerDialogFiltersListRow::generatePaintUserpicCallback(bool forceRound) {
-	if (const auto from = getPeerFromDialogId(peerId.value & PeerId::kChatTypeMask)) {
-		this->setPeer(from);
+PaintRoundImageCallback PerDialogFiltersListRow::generatePaintUserpicCallback(
+		bool forceRound) {
+	const auto realId = peerId.value & PeerId::kChatTypeMask;
+	if (const auto from = getPeerFromDialogId(realId)) {
+		setPeer(from);
 		return PeerListRow::generatePaintUserpicCallback(forceRound);
 	}
 
-	return [=](Painter &p, int x, int y, int outerWidth, int size) mutable
-	{
-		using namespace Ui;
-		const auto realId = peerId.value & PeerId::kChatTypeMask;
-		auto _userpicEmpty = std::make_unique<EmptyUserpic>(
-			EmptyUserpic::UserpicColor(realId % 7),
-			QString("U")); // U - Unknown
-		_userpicEmpty->paintCircle(p, x, y, outerWidth, size);
+	return [=](Painter &p, int x, int y, int outerWidth, int size) {
+		auto userpic = Ui::EmptyUserpic(
+			Ui::EmptyUserpic::UserpicColor(realId % 7),
+			u"U"_q); // U - Unknown
+		userpic.paintCircle(p, x, y, outerWidth, size);
 	};
 }
 
-PerDialogFiltersListController::PerDialogFiltersListController(not_null<Main::Session*> session,
-															   not_null<Window::SessionController*> controller,
-															   bool shadowBan)
-	: _session(session)
-	  , _controller(controller)
-	  , shadowBan(shadowBan) {
+PerDialogFiltersListController::PerDialogFiltersListController(
+		not_null<Main::Session*> session,
+		not_null<Window::SessionController*> controller,
+		bool shadowBan)
+: _session(session)
+, _controller(controller)
+, shadowBan(shadowBan) {
 }
 
 Main::Session &PerDialogFiltersListController::session() const {
@@ -74,7 +76,8 @@ void PerDialogFiltersListController::prepareShadowBan() {
 	const auto &shadowBanned = settings.shadowBanIds();
 
 	for (const auto id : shadowBanned) {
-		delegate()->peerListAppendRow(std::make_unique<PerDialogFiltersListRow>(id));
+		delegate()->peerListAppendRow(
+			std::make_unique<PerDialogFiltersListRow>(id));
 	}
 }
 
@@ -94,7 +97,7 @@ void PerDialogFiltersListController::prepare() {
 
 	for (const auto &filter : filters) {
 		if (filter.dialogId.has_value()) {
-			countsByDialogIds[filter.dialogId.value()].filters++;
+			countsByDialogIds[*filter.dialogId].filters++;
 		}
 	}
 	for (const auto &exclusion : exclusions) {
@@ -105,13 +108,19 @@ void PerDialogFiltersListController::prepare() {
 		auto row = std::make_unique<PerDialogFiltersListRow>(id);
 		auto status = QString();
 		if (count.filters > 0) {
-			status += tr::ayu_RegexFiltersAmount(tr::now, lt_count, count.filters);
+			status += tr::ayu_RegexFiltersAmount(
+				tr::now,
+				lt_count,
+				count.filters);
 			if (count.exclusions > 0) {
-				status += ", ";
+				status += u", "_q;
 			}
 		}
 		if (count.exclusions > 0) {
-			status += tr::ayu_RegexFiltersExcludedAmount(tr::now, lt_count, count.exclusions);
+			status += tr::ayu_RegexFiltersExcludedAmount(
+				tr::now,
+				lt_count,
+				count.exclusions);
 		}
 
 		row->setCustomStatus(status, false);
@@ -125,23 +134,25 @@ void PerDialogFiltersListController::prepare() {
 }
 
 void PerDialogFiltersListController::rowClicked(not_null<PeerListRow*> peer) {
-	ID did;
+	auto did = ID(0);
 	if (const auto row = dynamic_cast<PerDialogFiltersListRow*>(peer.get())) {
 		did = row->dialogId();
 	} else if (peer->special()) {
-		const auto pred = static_cast<long long>(peer->id() & PeerId::kChatTypeMask);
+		const auto pred = static_cast<long long>(
+			peer->id() & PeerId::kChatTypeMask);
 		did = countsByDialogIds.contains(pred) ? pred : -pred;
 	} else {
 		did = getDialogIdFromPeer(peer->peer());
 	}
 	if (shadowBan) {
-		auto _contextMenu = new Ui::PopupMenu(nullptr, st::popupMenuWithIcons);
-		_contextMenu->setAttribute(Qt::WA_DeleteOnClose);
+		const auto menu = new Ui::PopupMenu(
+			nullptr,
+			st::popupMenuWithIcons);
+		menu->setAttribute(Qt::WA_DeleteOnClose);
 
-		_contextMenu->addAction(
+		menu->addAction(
 			tr::lng_theme_delete(tr::now),
-			[=]
-			{
+			[=] {
 				if (AyuSettings::getInstance().isShadowBanned(did)) {
 					AyuSettings::getInstance().removeShadowBan(did);
 				} else {
@@ -150,7 +161,7 @@ void PerDialogFiltersListController::rowClicked(not_null<PeerListRow*> peer) {
 			},
 			&st::menuIconDelete);
 
-		_contextMenu->popup(QCursor::pos());
+		menu->popup(QCursor::pos());
 		return;
 	}
 	_controller->dialogId = did;
@@ -158,4 +169,4 @@ void PerDialogFiltersListController::rowClicked(not_null<PeerListRow*> peer) {
 	_controller->showSettings(AyuFiltersList::Id());
 }
 
-}
+} // namespace Settings

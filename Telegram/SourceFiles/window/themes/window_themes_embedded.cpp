@@ -325,7 +325,10 @@ style::colorizer ColorizerForTheme(const QString &absolutePath) {
 		}
 	}
 	const auto &colors = settings.themesAccentColors();
-	if (const auto accent = AyuFeatures::MessageShot::isChoosingTheme() ? AyuFeatures::MessageShot::getSelectedColorFromDefault() : colors.get(i->type)) {
+	const auto accent = AyuFeatures::MessageShot::isChoosingTheme()
+		? AyuFeatures::MessageShot::getSelectedColorFromDefault()
+		: colors.get(i->type);
+	if (accent) {
 		return ColorizerFrom(*i, *accent);
 	}
 	return {};

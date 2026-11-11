@@ -8,6 +8,7 @@
 
 #include "base/random.h"
 
+#include <array>
 #include <cmath>
 #include <memory>
 #include <vector>
@@ -19,8 +20,9 @@
 #include <QtCore/QTimer>
 
 namespace Ayu::Translator {
+namespace {
 
-std::vector<QString> desktopUserAgents = {
+constexpr auto kDesktopUserAgents = std::array{
 	// zen
 	"Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:142.0) Gecko/20100101 Firefox/142.0",
 	// cent
@@ -28,62 +30,71 @@ std::vector<QString> desktopUserAgents = {
 	// orion mac
 	"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15",
 	// chrome mac
-	"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/139.0.0.0 Safari/537.36"
+	"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/139.0.0.0 Safari/537.36",
 };
 
-QString randomDesktopUserAgent() {
-	return desktopUserAgents[base::RandomIndex(static_cast<int>(desktopUserAgents.size()))];
+[[nodiscard]] QJsonValue IndexInto(const QJsonValue &value, int index) {
+	if (!value.isArray()) {
+		return QJsonValue(QJsonValue::Undefined);
+	}
+	const auto array = value.toArray();
+	return (index >= 0 && index < array.size())
+		? array.at(index)
+		: QJsonValue(QJsonValue::Undefined);
 }
 
-bool shouldWrapInHtml() {
+[[nodiscard]] QString TranslatedText(const QJsonObject &object) {
+	return object.contains(u"trans"_q)
+		? object.value(u"trans"_q).toString()
+		: object.contains(u"text"_q)
+		? object.value(u"text"_q).toString()
+		: QString();
+}
+
+} // namespace
+
+QString RandomDesktopUserAgent() {
+	return QString::fromLatin1(kDesktopUserAgents[
+		base::RandomIndex(int(kDesktopUserAgents.size()))]);
+}
+
+bool ShouldWrapInHtml() {
 	// todo: make an option
 	return true;
 }
 
-QString parseJsonPath(const QByteArray &body, const QString &jsonPath, bool *ok) {
-	if (ok) *ok = false;
+QString ParseJsonPath(
+		const QByteArray &body,
+		const QString &jsonPath,
+		bool *ok) {
+	if (ok) {
+		*ok = false;
+	}
 	if (body.isEmpty()) {
 		return {};
 	}
 
-	QJsonParseError err{};
-	const auto doc = QJsonDocument::fromJson(body, &err);
-	if (err.error != QJsonParseError::NoError || doc.isNull()) {
+	auto error = QJsonParseError();
+	const auto document = QJsonDocument::fromJson(body, &error);
+	if (error.error != QJsonParseError::NoError || document.isNull()) {
 		return {};
 	}
 
-	QJsonValue current;
-	if (doc.isObject()) {
-		current = doc.object();
-	} else if (doc.isArray()) {
-		current = doc.array();
-	} else {
+	auto current = document.isObject()
+		? QJsonValue(document.object())
+		: document.isArray()
+		? QJsonValue(document.array())
+		: QJsonValue(QJsonValue::Undefined);
+	if (current.isUndefined()) {
 		return {};
 	}
-
-	auto indexInto = [](const QJsonValue &val, int idx, bool *okPtr) -> QJsonValue
-	{
-		if (!val.isArray()) {
-			if (okPtr) *okPtr = false;
-			return QJsonValue{};
-		}
-		const auto arr = val.toArray();
-		if (idx < 0 || idx >= arr.size()) {
-			if (okPtr) *okPtr = false;
-			return QJsonValue{};
-		}
-		if (okPtr) *okPtr = true;
-		return arr.at(idx);
-	};
 
 	const auto parts = jsonPath.split('.', Qt::SkipEmptyParts);
-	for (const auto &partRaw : parts) {
-		QString part = partRaw;
-
-		int pos = 0;
+	for (const auto &part : parts) {
+		auto pos = qsizetype(0);
 		if (!part.isEmpty() && part[0] != '[') {
-			const int bracket = part.indexOf('[');
-			QString key = (bracket >= 0) ? part.left(bracket) : part;
+			const auto bracket = part.indexOf('[');
+			const auto key = (bracket >= 0) ? part.left(bracket) : part;
 			pos = key.size();
 
 			if (!key.isEmpty()) {
@@ -98,62 +109,59 @@ QString parseJsonPath(const QByteArray &body, const QString &jsonPath, bool *ok)
 		}
 
 		while (pos < part.size() && part[pos] == '[') {
-			const int end = part.indexOf(']', pos + 1);
-			if (end < 0) return {};
-			const auto idxStr = part.mid(pos + 1, end - pos - 1);
-			bool okIndex = false;
-			int idx = idxStr.toInt(&okIndex);
-			if (!okIndex) return {};
-
-			bool okStep = false;
-			current = indexInto(current, idx, &okStep);
-			if (!okStep) return {};
+			const auto end = part.indexOf(']', pos + 1);
+			if (end < 0) {
+				return {};
+			}
+			auto okIndex = false;
+			const auto index = part.mid(pos + 1, end - pos - 1).toInt(
+				&okIndex);
+			if (!okIndex) {
+				return {};
+			}
+			current = IndexInto(current, index);
+			if (current.isUndefined()) {
+				return {};
+			}
 			pos = end + 1;
 		}
 	}
 
-	QString result;
+	auto result = QString();
 	if (current.isString()) {
 		result = current.toString();
 	} else if (current.isArray()) {
-		const auto arr = current.toArray();
 		result.reserve(256);
-		for (const auto &v : arr) {
-			if (v.isObject()) {
-				const auto o = v.toObject();
-				if (o.contains("trans")) {
-					result += o.value("trans").toString();
-				} else if (o.contains("text")) {
-					result += o.value("text").toString();
-				}
-			} else if (v.isString()) {
-				result += v.toString();
+		for (const auto &value : current.toArray()) {
+			if (value.isObject()) {
+				result += TranslatedText(value.toObject());
+			} else if (value.isString()) {
+				result += value.toString();
 			}
 		}
 	} else if (current.isObject()) {
-		const auto o = current.toObject();
-		if (o.contains("trans")) {
-			result = o.value("trans").toString();
-		} else if (o.contains("text")) {
-			result = o.value("text").toString();
-		}
+		result = TranslatedText(current.toObject());
 	}
 
-	if (ok) *ok = !result.isNull();
+	if (ok) {
+		*ok = !result.isNull();
+	}
 	return result;
 }
 
-void MultiThreadTranslator::startTranslation(const StartTranslationArgs &args) {
+void MultiThreadTranslator::startTranslation(
+		const StartTranslationArgs &args) {
 	const auto &texts = args.parsedData.texts;
 	const auto &fromLang = args.parsedData.fromLang;
 	const auto &toLang = args.parsedData.toLang;
 	if (texts.empty() || toLang.trimmed().isEmpty()) {
-		if (args.onFail) args.onFail();
+		if (args.onFail) {
+			args.onFail();
+		}
 		return;
 	}
 
-	struct BatchState
-	{
+	struct BatchState {
 		MultiThreadTranslator *self = nullptr;
 		std::vector<TextWithEntities> inputs;
 		QString from;
@@ -174,12 +182,12 @@ void MultiThreadTranslator::startTranslation(const StartTranslationArgs &args) {
 		std::function<void(int)> tryTranslateIndex;
 
 		void cancelAll() const {
-			for (auto &r : replies) {
-				if (r && r->isRunning()) {
-					r->abort();
+			for (const auto &reply : replies) {
+				if (reply && reply->isRunning()) {
+					reply->abort();
 				}
 			}
-			for (auto &timer : retryTimers) {
+			for (const auto &timer : retryTimers) {
 				if (timer) {
 					timer->stop();
 					timer->deleteLater();
@@ -188,14 +196,14 @@ void MultiThreadTranslator::startTranslation(const StartTranslationArgs &args) {
 		}
 	};
 
-	auto state = std::make_shared<BatchState>();
+	const auto state = std::make_shared<BatchState>();
 	state->self = this;
 	state->inputs = texts;
 	state->from = fromLang;
 	state->to = toLang;
 	state->onSuccess = args.onSuccess;
 	state->onFail = args.onFail;
-	state->total = static_cast<int>(texts.size());
+	state->total = int(texts.size());
 	state->results.resize(state->total);
 	state->replies.resize(state->total);
 	state->retryCount.resize(state->total, 0);
@@ -206,52 +214,50 @@ void MultiThreadTranslator::startTranslation(const StartTranslationArgs &args) {
 	const auto baseWaitTime = getBaseWaitTimeMs();
 	const auto weakState = std::weak_ptr<BatchState>(state);
 
-	auto finishFail = [weakState]()
-	{
+	const auto finishFail = [weakState] {
 		const auto state = weakState.lock();
-		if (!state) {
+		if (!state || state->finished) {
 			return;
 		}
-		if (state->finished) return;
 		state->finished = true;
 		state->cancelAll();
-		if (state->onFail) state->onFail();
+		if (state->onFail) {
+			state->onFail();
+		}
 	};
 
-	auto finishSuccess = [weakState]()
-	{
+	const auto finishSuccess = [weakState] {
 		const auto state = weakState.lock();
-		if (!state) {
+		if (!state || state->finished) {
 			return;
 		}
-		if (state->finished) return;
 		state->finished = true;
-		if (state->onSuccess) state->onSuccess(state->results);
+		if (state->onSuccess) {
+			state->onSuccess(state->results);
+		}
 	};
 
 	state->tryTranslateIndex = [
-		weakState,
-		finishFail,
-		finishSuccess,
-		maxRetries,
-		baseWaitTime
-	](int i) mutable
-	{
+			weakState,
+			finishFail,
+			finishSuccess,
+			maxRetries,
+			baseWaitTime](int i) {
 		const auto state = weakState.lock();
-		if (!state) {
+		if (!state || state->finished) {
 			return;
 		}
-		if (state->finished) return;
 
 		const auto attemptCompleted = std::make_shared<bool>(false);
 
-		MultiThreadArgs singleArgs;
+		auto singleArgs = MultiThreadArgs();
 		singleArgs.parsedData.text = state->inputs[i];
 		singleArgs.parsedData.fromLang = state->from;
 		singleArgs.parsedData.toLang = state->to;
-		singleArgs.onSuccess = [state, attemptCompleted, i, finishSuccess](const TextWithEntities &translated) mutable
-		{
-			if (state->finished || *attemptCompleted) return;
+		singleArgs.onSuccess = [=](const TextWithEntities &translated) {
+			if (state->finished || *attemptCompleted) {
+				return;
+			}
 			*attemptCompleted = true;
 			state->results[i] = translated;
 			state->replies[i] = nullptr;
@@ -264,9 +270,10 @@ void MultiThreadTranslator::startTranslation(const StartTranslationArgs &args) {
 				state->pump();
 			}
 		};
-		singleArgs.onFail = [state, attemptCompleted, i, finishFail, maxRetries, baseWaitTime]() mutable
-		{
-			if (state->finished || *attemptCompleted) return;
+		singleArgs.onFail = [=] {
+			if (state->finished || *attemptCompleted) {
+				return;
+			}
 			*attemptCompleted = true;
 
 			state->replies[i] = nullptr;
@@ -277,21 +284,20 @@ void MultiThreadTranslator::startTranslation(const StartTranslationArgs &args) {
 				return;
 			}
 
-			const int delayMs = static_cast<int>(baseWaitTime * std::pow(2.0, state->retryCount[i] - 1));
+			const auto delayMs = int(
+				baseWaitTime * std::pow(2.0, state->retryCount[i] - 1));
 
-			auto timer = new QTimer(state->self);
+			const auto timer = new QTimer(state->self);
 			state->retryTimers[i] = timer;
 			timer->setSingleShot(true);
 
-			QObject::connect(timer,
-							 &QTimer::timeout,
-							 [state, i, timer]() mutable
-							 {
-								 timer->deleteLater();
-								 state->retryTimers[i] = nullptr;
-								 if (state->finished) return;
-								 state->tryTranslateIndex(i);
-							 });
+			timer->callOnTimeout([timer, state, i] {
+				timer->deleteLater();
+				state->retryTimers[i] = nullptr;
+				if (!state->finished) {
+					state->tryTranslateIndex(i);
+				}
+			});
 
 			timer->start(delayMs);
 		};
@@ -305,15 +311,15 @@ void MultiThreadTranslator::startTranslation(const StartTranslationArgs &args) {
 		}
 	};
 
-	state->pump = [weakState, maxConcurrent]() mutable
-	{
+	state->pump = [weakState, maxConcurrent] {
 		const auto state = weakState.lock();
 		if (!state) {
 			return;
 		}
-		if (state->finished) return;
-		while (!state->finished && state->inProgress < maxConcurrent && state->nextIndex < state->total) {
-			const int i = state->nextIndex++;
+		while (!state->finished
+			&& state->inProgress < maxConcurrent
+			&& state->nextIndex < state->total) {
+			const auto i = state->nextIndex++;
 			state->inProgress++;
 			state->tryTranslateIndex(i);
 		}
@@ -322,4 +328,4 @@ void MultiThreadTranslator::startTranslation(const StartTranslationArgs &args) {
 	state->pump();
 }
 
-}
+} // namespace Ayu::Translator

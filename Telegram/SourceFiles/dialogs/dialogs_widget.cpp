@@ -3442,7 +3442,8 @@ bool Widget::search(bool inCache, SearchRequestDelay delay) {
 
 	const auto isGlobalSearch = !inPeer;
 	const auto idQuery = ParseIdSearchQuery(query);
-	const auto shouldIdSearch = isGlobalSearch && (idQuery.type != IdSearchType::None);
+	const auto shouldIdSearch = isGlobalSearch
+		&& (idQuery.type != IdSearchType::None);
 
 	if (!isGlobalSearch || _idSearchQuery != query) {
 		if (!_idSearchResults.empty() || !_idSearchQuery.isEmpty()) {
@@ -3460,32 +3461,24 @@ bool Widget::search(bool inCache, SearchRequestDelay delay) {
 
 		_idSearchQuery = currentQuery;
 
-		if (searchType == IdSearchType::UserOnly || searchType == IdSearchType::Both) {
-			searchUserById(id, &session(), [=](const QString &, PeerData *peer) {
-				crl::on_main(weak, [=] {
-					if (_idSearchQuery != currentQuery) {
-						return;
-					}
-					if (peer && !ranges::contains(_idSearchResults, not_null{ peer })) {
-						_idSearchResults.push_back(peer);
-						_inner->idSearchReceived(_idSearchResults);
-					}
-				});
+		const auto received = [=](const QString &, PeerData *peer) {
+			crl::on_main(weak, [=] {
+				if (_idSearchQuery != currentQuery
+					|| !peer
+					|| ranges::contains(_idSearchResults, not_null{ peer })) {
+					return;
+				}
+				_idSearchResults.push_back(peer);
+				_inner->idSearchReceived(_idSearchResults);
 			});
+		};
+		if (searchType == IdSearchType::UserOnly
+			|| searchType == IdSearchType::Both) {
+			searchUserById(id, &session(), received);
 		}
-
-		if (searchType == IdSearchType::ChatOnly || searchType == IdSearchType::Both) {
-			searchChatById(id, &session(), [=](const QString &, PeerData *peer) {
-				crl::on_main(weak, [=] {
-					if (_idSearchQuery != currentQuery) {
-						return;
-					}
-					if (peer && !ranges::contains(_idSearchResults, not_null{ peer })) {
-						_idSearchResults.push_back(peer);
-						_inner->idSearchReceived(_idSearchResults);
-					}
-				});
-			});
+		if (searchType == IdSearchType::ChatOnly
+			|| searchType == IdSearchType::Both) {
+			searchChatById(id, &session(), received);
 		}
 	}
 

@@ -472,7 +472,11 @@ void Step::paintCover(QPainter &p, int top) {
 
 	auto planeTop = top + st::introCoverIconTop;
 	const auto ayuGramIcon = Ui::PixmapFromImage(AyuAssets::currentAppLogo());
-	QIcon(ayuGramIcon).paint(&p, QRect(width() / 2 - ayuGramIcon.width() / 2, planeTop - 16, ayuGramIcon.width(), st::introCoverIcon.height()));
+	QIcon(ayuGramIcon).paint(&p, QRect(
+		width() / 2 - ayuGramIcon.width() / 2,
+		planeTop - st::introCoverAyuLogoSkip,
+		ayuGramIcon.width(),
+		st::introCoverIcon.height()));
 }
 
 int Step::contentLeft() const {

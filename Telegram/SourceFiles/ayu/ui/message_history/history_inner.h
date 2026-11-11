@@ -12,10 +12,10 @@
 #include "history/view/history_view_element.h"
 #include "menu/menu_antispam_validator.h"
 #include "mtproto/sender.h"
-#include "ui/dragging_scroll_manager.h"
-#include "ui/rp_widget.h"
 #include "ui/effects/animations.h"
 #include "ui/widgets/tooltip.h"
+#include "ui/dragging_scroll_manager.h"
+#include "ui/rp_widget.h"
 
 struct ChatRestrictionsInfo;
 
@@ -54,8 +54,9 @@ namespace MessageHistory {
 class SectionMemento;
 
 class InnerWidget final
-	: public Ui::RpWidget, public Ui::AbstractTooltipShower, public HistoryView::ElementDelegate
-{
+	: public Ui::RpWidget
+	, public Ui::AbstractTooltipShower
+	, public HistoryView::ElementDelegate {
 public:
 	InnerWidget(
 		QWidget *parent,
@@ -104,7 +105,8 @@ public:
 	HistoryView::Context elementContext() override;
 	bool elementUnderCursor(
 		not_null<const HistoryView::Element*> view) override;
-	HistoryView::SelectionModeResult elementInSelectionMode(const HistoryView::Element *) override;
+	HistoryView::SelectionModeResult elementInSelectionMode(
+		const HistoryView::Element *view) override;
 	bool elementIntersectsRange(
 		not_null<const HistoryView::Element*> view,
 		int from,
@@ -157,12 +159,15 @@ public:
 	void elementStartPremium(
 		not_null<const HistoryView::Element*> view,
 		HistoryView::Element *replacing) override;
-	void elementCancelPremium(not_null<const HistoryView::Element*> view) override;
+	void elementCancelPremium(
+		not_null<const HistoryView::Element*> view) override;
 	void elementStartEffect(
 		not_null<const HistoryView::Element*> view,
 		HistoryView::Element *replacing) override;
-	QString elementAuthorRank(not_null<const HistoryView::Element*> view) override;
-	bool elementHideTopicButton(not_null<const HistoryView::Element*> view) override;
+	QString elementAuthorRank(
+		not_null<const HistoryView::Element*> view) override;
+	bool elementHideTopicButton(
+		not_null<const HistoryView::Element*> view) override;
 	HistoryView::GramReadLine *elementGramReadLine() override;
 
 	~InnerWidget();
@@ -188,14 +193,12 @@ protected:
 private:
 	using Element = HistoryView::Element;
 
-	enum class Direction
-	{
+	enum class Direction {
 		Up,
 		Down,
 	};
 
-	enum class MouseAction
-	{
+	enum class MouseAction {
 		None,
 		PrepareDrag,
 		Dragging,
@@ -203,22 +206,19 @@ private:
 		Selecting,
 	};
 
-	enum class SelectAction
-	{
+	enum class SelectAction {
 		Select,
 		Deselect,
 		Invert,
 	};
 
-	enum class DragSelectAction
-	{
+	enum class DragSelectAction {
 		None,
 		Selecting,
 		Deselecting,
 	};
 
-	enum class EnumItemsDirection
-	{
+	enum class EnumItemsDirection {
 		TopToBottom,
 		BottomToTop,
 	};
@@ -290,7 +290,9 @@ private:
 	void updateMinMaxIds();
 	void updateEmptyText();
 	void paintEmpty(Painter &p, not_null<const Ui::ChatStyle*> st);
-	void addMessages(Direction direction, const std::vector<AyuMessageBase> &messages);
+	void addMessages(
+		Direction direction,
+		const std::vector<AyuMessageBase> &messages);
 	Element *viewForItem(const HistoryItem *item);
 
 	void toggleScrollDateShown();
@@ -328,7 +330,7 @@ private:
 	const not_null<Window::SessionController*> _controller;
 	const not_null<PeerData*> _peer;
 	const FullMsgId _itemId;
-	ID _topicId;
+	const ID _topicId = 0;
 	const not_null<History*> _history;
 	MTP::Sender _api;
 

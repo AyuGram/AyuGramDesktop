@@ -9,12 +9,13 @@
 #include "ayu/features/message_shot/message_shot.h"
 #include "ui/layers/box_content.h"
 
-class MessageShotBox : public Ui::BoxContent
-{
+class MessageShotBox : public Ui::BoxContent {
 public:
-	MessageShotBox(QWidget *parent, AyuFeatures::MessageShot::ShotConfig config);
+	MessageShotBox(
+		QWidget *parent,
+		AyuFeatures::MessageShot::ShotConfig config);
 
-	bool tookShot() const {
+	[[nodiscard]] bool tookShot() const {
 		return _tookShot;
 	}
 
@@ -28,4 +29,5 @@ private:
 	std::shared_ptr<style::palette> _selectedPalette;
 
 	bool _tookShot = false;
+
 };

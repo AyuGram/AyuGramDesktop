@@ -6,26 +6,27 @@
 // Copyright @Radolyn, 2026
 #include "ayu/ayu_infra.h"
 
+#include "ayu/data/ayu_database.h"
+#include "ayu/features/translator/ayu_translator.h"
+#include "ayu/ui/ayu_logo.h"
+#include "ayu/utils/rc_manager.h"
 #include "ayu/ayu_lang.h"
 #include "ayu/ayu_settings.h"
 #include "ayu/ayu_ui_settings.h"
 #include "ayu/ayu_worker.h"
-#include "ayu/data/ayu_database.h"
-#include "ayu/ui/ayu_logo.h"
-#include "features/translator/ayu_translator.h"
 #include "lang/lang_instance.h"
 #include "ui/chat/chat_style_radius.h"
-#include "utils/rc_manager.h"
 
 #ifdef Q_OS_WIN
 #include "ayu/utils/windows_utils.h"
-#endif
+#endif // Q_OS_WIN
 
 namespace AyuInfra {
+namespace {
 
-void initLang() {
-	QString id = Lang::GetInstance().id();
-	QString baseId = Lang::GetInstance().baseId();
+void InitLang() {
+	const auto id = Lang::GetInstance().id();
+	const auto baseId = Lang::GetInstance().baseId();
 	if (id.isEmpty()) {
 		LOG(("Language is not loaded"));
 		return;
@@ -34,7 +35,7 @@ void initLang() {
 	AyuLanguage::currentInstance()->fetchLanguage(id, baseId);
 }
 
-void initUiSettings() {
+void InitUiSettings() {
 	const auto &settings = AyuSettings::getInstance();
 
 	AyuUiSettings::setMonoFont(settings.monoFont());
@@ -44,37 +45,39 @@ void initUiSettings() {
 	Ui::SetAppliedBubbleRadius(settings.messageBubbleRadius());
 }
 
-void initDatabase() {
+void InitDatabase() {
 	AyuDatabase::initialize();
 }
 
-void initWorker() {
+void InitWorker() {
 	AyuWorker::initialize();
 }
 
-void initRCManager() {
+void InitRCManager() {
 	RCManager::getInstance().start();
 }
 
-void initTranslator() {
+void InitTranslator() {
 	Ayu::Translator::TranslateManager::init();
 }
 
-void initIcon() {
+void InitIcon() {
 #ifdef Q_OS_WIN
 	AyuAssets::loadAppIco();
 	reloadAppIconFromTaskBar();
 #endif
 }
 
+} // namespace
+
 void init() {
-	initLang();
-	initDatabase();
-	initUiSettings();
-	initIcon();
-	initWorker();
-	initRCManager();
-	initTranslator();
+	InitLang();
+	InitDatabase();
+	InitUiSettings();
+	InitIcon();
+	InitWorker();
+	InitRCManager();
+	InitTranslator();
 }
 
-}
+} // namespace AyuInfra

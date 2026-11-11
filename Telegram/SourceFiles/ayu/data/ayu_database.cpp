@@ -14,9 +14,11 @@
 
 using namespace sqlite_orm;
 
-std::mutex databaseMutex;
+namespace {
 
 constexpr auto kLatestVersion = 1;
+
+std::mutex databaseMutex;
 
 auto storage = make_storage(
 	"./tdata/ayudata.db",
@@ -25,15 +27,17 @@ auto storage = make_storage(
 		make_column("id", &SchemaVersion::id, primary_key()),
 		make_column("version", &SchemaVersion::version)
 	),
-	make_index("idx_deleted_message_userId_dialogId_topicId_messageId",
-			   column<DeletedMessage>(&DeletedMessage::userId),
-			   column<DeletedMessage>(&DeletedMessage::dialogId),
-			   column<DeletedMessage>(&DeletedMessage::topicId),
-			   column<DeletedMessage>(&DeletedMessage::messageId)),
-	make_index("idx_edited_message_userId_dialogId_messageId",
-			   column<EditedMessage>(&EditedMessage::userId),
-			   column<EditedMessage>(&EditedMessage::dialogId),
-			   column<EditedMessage>(&EditedMessage::messageId)),
+	make_index(
+		"idx_deleted_message_userId_dialogId_topicId_messageId",
+		column<DeletedMessage>(&DeletedMessage::userId),
+		column<DeletedMessage>(&DeletedMessage::dialogId),
+		column<DeletedMessage>(&DeletedMessage::topicId),
+		column<DeletedMessage>(&DeletedMessage::messageId)),
+	make_index(
+		"idx_edited_message_userId_dialogId_messageId",
+		column<EditedMessage>(&EditedMessage::userId),
+		column<EditedMessage>(&EditedMessage::dialogId),
+		column<EditedMessage>(&EditedMessage::messageId)),
 	make_table<DeletedMessage>(
 		"DeletedMessage",
 		make_column("fakeId", &DeletedMessage::fakeId, primary_key().autoincrement()),
@@ -151,28 +155,19 @@ auto storage = make_storage(
 	)
 );
 
-namespace AyuMigrations {
-
-void migrateToV1(decltype(storage) &storage) {
+void MigrateToV1(decltype(storage) &storage) {
 	// drop RegexFilter table as we've added primary_key()
-	try {
-		storage.drop_table_if_exists("RegexFilter");
-		LOG(("Migration to V1 successful."));
-	} catch (const std::exception &ex) {
-		LOG(("Migration to V1 failed: %1").arg(ex.what()));
-	}
+	storage.drop_table_if_exists("RegexFilter");
 }
 
-}
-
-void runMigrations(decltype(storage) &storage) {
-	const std::map<int, Fn<void(decltype(storage) &)>> migrations = {
-		{1, AyuMigrations::migrateToV1},
+void RunMigrations(decltype(storage) &storage) {
+	const auto migrations = std::map<int, Fn<void(decltype(storage) &)>>{
+		{ 1, MigrateToV1 },
 	};
 
-	int currentVersion = 0;
+	auto currentVersion = 0;
 	try {
-		if (auto versionRow = storage.get_pointer<SchemaVersion>(1)) {
+		if (const auto versionRow = storage.get_pointer<SchemaVersion>(1)) {
 			currentVersion = versionRow->version;
 		} else {
 			storage.insert(SchemaVersion{1, 0});
@@ -187,9 +182,11 @@ void runMigrations(decltype(storage) &storage) {
 		return;
 	}
 
-	LOG(("Database version: %1. Latest version: %2.").arg(currentVersion).arg(kLatestVersion));
+	LOG(("Database version: %1. Latest version: %2.")
+		.arg(currentVersion)
+		.arg(kLatestVersion));
 
-	for (int v = currentVersion + 1; v <= kLatestVersion; ++v) {
+	for (auto v = currentVersion + 1; v <= kLatestVersion; ++v) {
 		if (migrations.contains(v)) {
 			try {
 				LOG(("Migration for version: %1").arg(v));
@@ -197,7 +194,9 @@ void runMigrations(decltype(storage) &storage) {
 
 				migrations.at(v)(storage);
 
-				storage.update_all(set(c(&SchemaVersion::version) = v), where(c(&SchemaVersion::id) == 1));
+				storage.update_all(
+					set(c(&SchemaVersion::version) = v),
+					where(c(&SchemaVersion::id) == 1));
 				storage.commit();
 				LOG(("Applied migration for version: %1.").arg(v));
 			} catch (...) {
@@ -209,25 +208,33 @@ void runMigrations(decltype(storage) &storage) {
 	}
 }
 
+} // namespace
+
 namespace AyuDatabase {
+namespace {
 
-void moveCurrentDatabase() {
-	const auto time = base::unixtime::now();
-
-	if (QFile::exists("./tdata/ayudata.db")) {
-		QFile::rename("./tdata/ayudata.db", QString("./tdata/ayudata_%1.db").arg(time));
-	}
-
-	if (QFile::exists("./tdata/ayudata.db-shm")) {
-		QFile::rename("./tdata/ayudata.db-shm", QString("./tdata/ayudata_%1.db-shm").arg(time));
-	}
-
-	if (QFile::exists("./tdata/ayudata.db-wal")) {
-		QFile::rename("./tdata/ayudata.db-wal", QString("./tdata/ayudata_%1.db-wal").arg(time));
+void RelocateDatabaseFiles(const QString &target, bool keepOriginal) {
+	const auto suffixes = {
+		u".db"_q,
+		u".db-shm"_q,
+		u".db-wal"_q,
+	};
+	for (const auto &suffix : suffixes) {
+		const auto path = u"./tdata/ayudata"_q + suffix;
+		if (!QFile::exists(path)) {
+			continue;
+		}
+		const auto destination = target + suffix;
+		const auto done = keepOriginal
+			? QFile::copy(path, destination)
+			: QFile::rename(path, destination);
+		if (!done) {
+			LOG(("Failed to relocate %1 to %2").arg(path, destination));
+		}
 	}
 }
 
-void recreateDatabase() {
+void RecreateDatabase() {
 	moveCurrentDatabase();
 	try {
 		storage.sync_schema(true);
@@ -237,28 +244,51 @@ void recreateDatabase() {
 	}
 }
 
+void SyncSchema() {
+	const auto simulated = storage.sync_schema_simulate(true);
+	for (const auto &[table, result] : simulated) {
+		if (result == sync_schema_result::dropped_and_recreated) {
+			LOG(("Table %1 will be recreated, backing up the database.")
+				.arg(QString::fromStdString(table)));
+			RelocateDatabaseFiles(
+				u"./tdata/ayudata_backup_%1"_q.arg(base::unixtime::now()),
+				true);
+			break;
+		}
+	}
+	storage.sync_schema(true);
+}
+
+} // namespace
+
+void moveCurrentDatabase() {
+	RelocateDatabaseFiles(
+		u"./tdata/ayudata_%1"_q.arg(base::unixtime::now()),
+		false);
+}
+
 void initialize() {
 	std::lock_guard lock(databaseMutex);
 	try {
 		const auto result = storage.pragma.quick_check();
 		if (result.size() != 1 || result.front() != "ok") {
 			LOG(("Database is corrupted"));
-			recreateDatabase();
+			RecreateDatabase();
 		}
 	} catch (const std::exception &ex) {
 		LOG(("Database is probably corrupted: %1").arg(ex.what()));
-		recreateDatabase();
+		RecreateDatabase();
 	}
 
 	try {
-		storage.sync_schema(true);
+		SyncSchema();
 
-		runMigrations(storage);
+		RunMigrations(storage);
 
-		storage.sync_schema(true);
+		SyncSchema();
 	} catch (const std::exception &ex) {
 		LOG(("Database initialization failed: %1").arg(ex.what()));
-		recreateDatabase();
+		RecreateDatabase();
 	}
 
 	try {
@@ -274,7 +304,7 @@ void addEditedMessage(const EditedMessage &message) {
 		storage.begin_transaction();
 		storage.insert(message);
 		storage.commit();
-	} catch (std::exception &ex) {
+	} catch (const std::exception &ex) {
 		try {
 			storage.rollback();
 		} catch (...) {
@@ -283,21 +313,27 @@ void addEditedMessage(const EditedMessage &message) {
 	}
 }
 
-std::vector<EditedMessage> getEditedMessages(ID userId, ID dialogId, ID messageId, ID minId, ID maxId, int totalLimit) {
+std::vector<EditedMessage> getEditedMessages(
+		ID userId,
+		ID dialogId,
+		ID messageId,
+		ID minId,
+		ID maxId,
+		int totalLimit) {
 	std::lock_guard lock(databaseMutex);
 	try {
 		return storage.get_all<EditedMessage>(
 			where(
-				column<EditedMessage>(&EditedMessage::userId) == userId and
-				column<EditedMessage>(&EditedMessage::dialogId) == dialogId and
-				column<EditedMessage>(&EditedMessage::messageId) == messageId and
-				(column<EditedMessage>(&EditedMessage::fakeId) > minId or minId == 0) and
-				(column<EditedMessage>(&EditedMessage::fakeId) < maxId or maxId == 0)
+				column<EditedMessage>(&EditedMessage::userId) == userId
+				and column<EditedMessage>(&EditedMessage::dialogId) == dialogId
+				and column<EditedMessage>(&EditedMessage::messageId) == messageId
+				and (column<EditedMessage>(&EditedMessage::fakeId) > minId or minId == 0)
+				and (column<EditedMessage>(&EditedMessage::fakeId) < maxId or maxId == 0)
 			),
 			order_by(column<EditedMessage>(&EditedMessage::fakeId)).desc(),
 			limit(totalLimit)
 		);
-	} catch (std::exception &ex) {
+	} catch (const std::exception &ex) {
 		LOG(("Failed to get edited messages: %1").arg(ex.what()));
 		return {};
 	}
@@ -309,13 +345,13 @@ bool hasRevisions(ID userId, ID dialogId, ID messageId) {
 		return !storage.select(
 			columns(column<EditedMessage>(&EditedMessage::messageId)),
 			where(
-				column<EditedMessage>(&EditedMessage::userId) == userId and
-				column<EditedMessage>(&EditedMessage::dialogId) == dialogId and
-				column<EditedMessage>(&EditedMessage::messageId) == messageId
+				column<EditedMessage>(&EditedMessage::userId) == userId
+				and column<EditedMessage>(&EditedMessage::dialogId) == dialogId
+				and column<EditedMessage>(&EditedMessage::messageId) == messageId
 			),
 			limit(1)
 		).empty();
-	} catch (std::exception &ex) {
+	} catch (const std::exception &ex) {
 		LOG(("Failed to check if message has revisions: %1").arg(ex.what()));
 		return false;
 	}
@@ -327,7 +363,7 @@ void removeEditedMessage(ID fakeId) {
 		storage.remove_all<EditedMessage>(
 			where(column<EditedMessage>(&EditedMessage::fakeId) == fakeId)
 		);
-	} catch (std::exception &ex) {
+	} catch (const std::exception &ex) {
 		LOG(("Failed to remove edited message: %1").arg(ex.what()));
 	}
 }
@@ -338,33 +374,40 @@ void addDeletedMessage(const DeletedMessage &message) {
 		storage.begin_transaction();
 		storage.insert(message);
 		storage.commit();
-	} catch (std::exception &ex) {
+	} catch (const std::exception &ex) {
 		try {
 			storage.rollback();
 		} catch (...) {
 		}
-		LOG(("Failed to save edited message for some reason: %1").arg(ex.what()));
+		LOG(("Failed to save deleted message for some reason: %1").arg(ex.what()));
 	}
 }
 
-std::vector<DeletedMessage> getDeletedMessages(ID userId, ID dialogId, ID topicId, ID minId, ID maxId, int totalLimit, const std::string &searchQuery) {
+std::vector<DeletedMessage> getDeletedMessages(
+		ID userId,
+		ID dialogId,
+		ID topicId,
+		ID minId,
+		ID maxId,
+		int totalLimit,
+		const std::string &searchQuery) {
 	std::lock_guard lock(databaseMutex);
 	try {
 		if (searchQuery.empty()) {
 			return storage.get_all<DeletedMessage>(
 				where(
-					column<DeletedMessage>(&DeletedMessage::userId) == userId and
-					column<DeletedMessage>(&DeletedMessage::dialogId) == dialogId and
-					(column<DeletedMessage>(&DeletedMessage::topicId) == topicId or topicId == 0) and
-					(column<DeletedMessage>(&DeletedMessage::messageId) > minId or minId == 0) and
-					(column<DeletedMessage>(&DeletedMessage::messageId) < maxId or maxId == 0)
+					column<DeletedMessage>(&DeletedMessage::userId) == userId
+					and column<DeletedMessage>(&DeletedMessage::dialogId) == dialogId
+					and (column<DeletedMessage>(&DeletedMessage::topicId) == topicId or topicId == 0)
+					and (column<DeletedMessage>(&DeletedMessage::messageId) > minId or minId == 0)
+					and (column<DeletedMessage>(&DeletedMessage::messageId) < maxId or maxId == 0)
 				),
 				order_by(column<DeletedMessage>(&DeletedMessage::messageId)).desc(),
 				limit(totalLimit)
 			);
 		}
 
-		std::string escaped;
+		auto escaped = std::string();
 		escaped.reserve(searchQuery.size());
 		for (const auto c : searchQuery) {
 			if (c == '%' || c == '_' || c == '\\') {
@@ -375,17 +418,17 @@ std::vector<DeletedMessage> getDeletedMessages(ID userId, ID dialogId, ID topicI
 		const auto pattern = "%" + escaped + "%";
 		return storage.get_all<DeletedMessage>(
 			where(
-				column<DeletedMessage>(&DeletedMessage::userId) == userId and
-				column<DeletedMessage>(&DeletedMessage::dialogId) == dialogId and
-				(column<DeletedMessage>(&DeletedMessage::topicId) == topicId or topicId == 0) and
-				(column<DeletedMessage>(&DeletedMessage::messageId) > minId or minId == 0) and
-				(column<DeletedMessage>(&DeletedMessage::messageId) < maxId or maxId == 0) and
-				like(column<DeletedMessage>(&DeletedMessage::text), pattern, "\\")
+				column<DeletedMessage>(&DeletedMessage::userId) == userId
+				and column<DeletedMessage>(&DeletedMessage::dialogId) == dialogId
+				and (column<DeletedMessage>(&DeletedMessage::topicId) == topicId or topicId == 0)
+				and (column<DeletedMessage>(&DeletedMessage::messageId) > minId or minId == 0)
+				and (column<DeletedMessage>(&DeletedMessage::messageId) < maxId or maxId == 0)
+				and like(column<DeletedMessage>(&DeletedMessage::text), pattern, "\\")
 			),
 			order_by(column<DeletedMessage>(&DeletedMessage::messageId)).desc(),
 			limit(totalLimit)
 		);
-	} catch (std::exception &ex) {
+	} catch (const std::exception &ex) {
 		LOG(("Failed to get deleted messages: %1").arg(ex.what()));
 		return {};
 	}
@@ -397,13 +440,13 @@ bool hasDeletedMessages(ID userId, ID dialogId, ID topicId) {
 		return !storage.select(
 			columns(column<DeletedMessage>(&DeletedMessage::dialogId)),
 			where(
-				column<DeletedMessage>(&DeletedMessage::userId) == userId and
-				column<DeletedMessage>(&DeletedMessage::dialogId) == dialogId and
-				(column<DeletedMessage>(&DeletedMessage::topicId) == topicId or topicId == 0)
+				column<DeletedMessage>(&DeletedMessage::userId) == userId
+				and column<DeletedMessage>(&DeletedMessage::dialogId) == dialogId
+				and (column<DeletedMessage>(&DeletedMessage::topicId) == topicId or topicId == 0)
 			),
 			limit(1)
 		).empty();
-	} catch (std::exception &ex) {
+	} catch (const std::exception &ex) {
 		LOG(("Failed to check if dialog has deleted message: %1").arg(ex.what()));
 		return false;
 	}
@@ -414,12 +457,12 @@ void removeDeletedMessage(ID userId, ID dialogId, ID messageId) {
 	try {
 		storage.remove_all<DeletedMessage>(
 			where(
-				column<DeletedMessage>(&DeletedMessage::userId) == userId and
-				column<DeletedMessage>(&DeletedMessage::dialogId) == dialogId and
-				column<DeletedMessage>(&DeletedMessage::messageId) == messageId
+				column<DeletedMessage>(&DeletedMessage::userId) == userId
+				and column<DeletedMessage>(&DeletedMessage::dialogId) == dialogId
+				and column<DeletedMessage>(&DeletedMessage::messageId) == messageId
 			)
 		);
-	} catch (std::exception &ex) {
+	} catch (const std::exception &ex) {
 		LOG(("Failed to remove deleted message: %1").arg(ex.what()));
 	}
 }
@@ -429,12 +472,13 @@ void clearDeletedMessages(ID userId, ID dialogId, ID topicId) {
 	try {
 		storage.remove_all<DeletedMessage>(
 			where(
-				column<DeletedMessage>(&DeletedMessage::userId) == userId and
-				column<DeletedMessage>(&DeletedMessage::dialogId) == dialogId and
-				(column<DeletedMessage>(&DeletedMessage::topicId) == topicId or topicId == 0)
+				column<DeletedMessage>(&DeletedMessage::userId) == userId
+				and column<DeletedMessage>(&DeletedMessage::dialogId) == dialogId
+				and (column<DeletedMessage>(&DeletedMessage::topicId) == topicId or topicId == 0)
 			)
 		);
-	} catch (std::exception &) {
+	} catch (const std::exception &ex) {
+		LOG(("Failed to clear deleted messages: %1").arg(ex.what()));
 	}
 }
 
@@ -443,7 +487,7 @@ std::vector<T> getAllT() {
 	std::lock_guard lock(databaseMutex);
 	try {
 		return storage.get_all<T>();
-	} catch (std::exception &ex) {
+	} catch (const std::exception &ex) {
 		LOG(("Failed to get all: %1").arg(ex.what()));
 		return {};
 	}
@@ -461,13 +505,14 @@ std::vector<RegexFilter> getExcludedByDialogId(ID dialogId) {
 	std::lock_guard lock(databaseMutex);
 	try {
 		return storage.get_all<RegexFilter>(
-			where(in(&RegexFilter::id,
-					 storage.select(columns(&RegexFilterGlobalExclusion::filterId),
-									where(is_equal(&RegexFilterGlobalExclusion::dialogId, dialogId))
-					 )
-			))
-		);
-	} catch (std::exception &ex) {
+			where(in(
+				&RegexFilter::id,
+				storage.select(
+					columns(&RegexFilterGlobalExclusion::filterId),
+					where(is_equal(
+						&RegexFilterGlobalExclusion::dialogId,
+						dialogId))))));
+	} catch (const std::exception &ex) {
 		LOG(("Failed to get excluded by dialog id: %1").arg(ex.what()));
 		return {};
 	}
@@ -477,7 +522,7 @@ int getCount() {
 	std::lock_guard lock(databaseMutex);
 	try {
 		return storage.count<RegexFilter>();
-	} catch (std::exception &ex) {
+	} catch (const std::exception &ex) {
 		LOG(("Failed to get count: %1").arg(ex.what()));
 		return 0;
 	}
@@ -486,10 +531,8 @@ int getCount() {
 RegexFilter getById(std::vector<char> id) {
 	std::lock_guard lock(databaseMutex);
 	try {
-		return storage.get<RegexFilter>(
-			where(column<RegexFilter>(&RegexFilter::id) == std::move(id))
-		);
-	} catch (std::exception &ex) {
+		return storage.get<RegexFilter>(std::move(id));
+	} catch (const std::exception &ex) {
 		LOG(("Failed to get filters by id: %1").arg(ex.what()));
 		return {};
 	}
@@ -501,7 +544,7 @@ std::vector<RegexFilter> getShared() {
 		return storage.get_all<RegexFilter>(
 			where(is_null(column<RegexFilter>(&RegexFilter::dialogId)))
 		);
-	} catch (std::exception &ex) {
+	} catch (const std::exception &ex) {
 		LOG(("Failed to get shared filters: %1").arg(ex.what()));
 		return {};
 	}
@@ -513,7 +556,7 @@ std::vector<RegexFilter> getByDialogId(ID dialogId) {
 		return storage.get_all<RegexFilter>(
 			where(column<RegexFilter>(&RegexFilter::dialogId) == dialogId)
 		);
-	} catch (std::exception &ex) {
+	} catch (const std::exception &ex) {
 		LOG(("Failed to get filters by dialog id: %1").arg(ex.what()));
 		return {};
 	}
@@ -525,7 +568,7 @@ void addRegexFilter(const RegexFilter &filter) {
 		storage.begin_transaction();
 		storage.replace(filter); // we're using replace as we set std::vector<char> as primary key
 		storage.commit();
-	} catch (std::exception &ex) {
+	} catch (const std::exception &ex) {
 		try {
 			storage.rollback();
 		} catch (...) {
@@ -540,7 +583,7 @@ void addRegexExclusion(const RegexFilterGlobalExclusion &exclusion) {
 		storage.begin_transaction();
 		storage.insert(exclusion);
 		storage.commit();
-	} catch (std::exception &ex) {
+	} catch (const std::exception &ex) {
 		try {
 			storage.rollback();
 		} catch (...) {
@@ -562,7 +605,7 @@ void updateRegexFilter(const RegexFilter &filter) {
 			),
 			where(c(&RegexFilter::id) == filter.id)
 		);
-	} catch (std::exception &ex) {
+	} catch (const std::exception &ex) {
 		LOG(("Failed to update regex filter for some reason: %1").arg(ex.what()));
 	}
 }
@@ -573,7 +616,7 @@ void deleteFilter(const std::vector<char> &id) {
 		storage.remove_all<RegexFilter>(
 			where(column<RegexFilter>(&RegexFilter::id) == id)
 		);
-	} catch (std::exception &ex) {
+	} catch (const std::exception &ex) {
 		LOG(("Failed to delete regex filter for some reason: %1").arg(ex.what()));
 	}
 }
@@ -584,7 +627,7 @@ void deleteExclusionsByFilterId(const std::vector<char> &id) {
 		storage.remove_all<RegexFilterGlobalExclusion>(
 			where(column<RegexFilterGlobalExclusion>(&RegexFilterGlobalExclusion::filterId) == id)
 		);
-	} catch (std::exception &ex) {
+	} catch (const std::exception &ex) {
 		LOG(("Failed to delete regex filter exclusion by filter id for some reason: %1").arg(ex.what()));
 	}
 }
@@ -593,11 +636,12 @@ void deleteExclusion(ID dialogId, std::vector<char> filterId) {
 	std::lock_guard lock(databaseMutex);
 	try {
 		storage.remove_all<RegexFilterGlobalExclusion>(
-			where(column<RegexFilterGlobalExclusion>(&RegexFilterGlobalExclusion::filterId) == filterId and
-				column<RegexFilterGlobalExclusion>(&RegexFilterGlobalExclusion::dialogId) == dialogId
+			where(
+				column<RegexFilterGlobalExclusion>(&RegexFilterGlobalExclusion::filterId) == filterId
+				and column<RegexFilterGlobalExclusion>(&RegexFilterGlobalExclusion::dialogId) == dialogId
 			)
 		);
-	} catch (std::exception &ex) {
+	} catch (const std::exception &ex) {
 		LOG(("Failed to delete regex filter exclusion for some reason: %1").arg(ex.what()));
 	}
 }
@@ -606,7 +650,7 @@ void deleteAllFilters() {
 	std::lock_guard lock(databaseMutex);
 	try {
 		storage.remove_all<RegexFilter>();
-	} catch (std::exception &ex) {
+	} catch (const std::exception &ex) {
 		LOG(("Failed to delete all regex filter for some reason: %1").arg(ex.what()));
 	}
 }
@@ -615,7 +659,7 @@ void deleteAllExclusions() {
 	std::lock_guard lock(databaseMutex);
 	try {
 		storage.remove_all<RegexFilterGlobalExclusion>();
-	} catch (std::exception &ex) {
+	} catch (const std::exception &ex) {
 		LOG(("Failed to delete all regex filter exclusions for some reason: %1").arg(ex.what()));
 	}
 }
@@ -627,7 +671,7 @@ bool hasFilters() {
 			columns(column<RegexFilter>(&RegexFilter::id)),
 			limit(1)
 		).empty();
-	} catch (std::exception &ex) {
+	} catch (const std::exception &ex) {
 		LOG(("Failed to check if there's any filters: %1").arg(ex.what()));
 		return false;
 	}
@@ -636,20 +680,19 @@ bool hasFilters() {
 bool hasPerDialogFilters() {
 	std::lock_guard lock(databaseMutex);
 	try {
-		return
-			!storage.select(
+		return !storage.select(
 				columns(column<RegexFilter>(&RegexFilter::id)),
 				where(is_not_null(column<RegexFilter>(&RegexFilter::dialogId))),
 				limit(1)
-			).empty() ||
-			!storage.select(
+			).empty()
+			|| !storage.select(
 				columns(column<RegexFilterGlobalExclusion>(&RegexFilterGlobalExclusion::fakeId)),
 				limit(1)
 			).empty();
-	} catch (std::exception &ex) {
+	} catch (const std::exception &ex) {
 		LOG(("Failed to check if there's any filters: %1").arg(ex.what()));
 		return false;
 	}
 }
 
-}
+} // namespace AyuDatabase

@@ -10,4 +10,4 @@ namespace AyuInfra {
 
 void init();
 
-}
+} // namespace AyuInfra

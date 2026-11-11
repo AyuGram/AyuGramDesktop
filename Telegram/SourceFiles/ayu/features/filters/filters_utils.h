@@ -50,7 +50,9 @@ public:
 	void publishFilters();
 	static QString exportFilters();
 
-	static QString extractAllText(not_null<HistoryItem*> item, const Data::Group *group);
+	static QString ExtractAllText(
+		not_null<HistoryItem*> item,
+		const Data::Group *group);
 
 private:
 	FilterUtils()
@@ -64,4 +66,5 @@ private:
 	void applyChanges(const ApplyChanges &changes);
 
 	std::unique_ptr<QNetworkAccessManager> _manager = nullptr;
+
 };

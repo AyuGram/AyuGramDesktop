@@ -12,33 +12,32 @@
 #include "data/data_peer.h"
 #include "history/history.h"
 
-class RegexFilterGlobalExclusion;
-
 namespace Main {
 class Session;
 } // namespace Main
 
 namespace Settings {
 
-class PerDialogFiltersListRow final : public PeerListRow
-{
+class PerDialogFiltersListRow final : public PeerListRow {
 public:
 	explicit PerDialogFiltersListRow(ID dialogId);
 	[[nodiscard]] ID dialogId() const;
 	QString generateName() override;
-	PaintRoundImageCallback generatePaintUserpicCallback(bool forceRound) override;
+	PaintRoundImageCallback generatePaintUserpicCallback(
+		bool forceRound) override;
 
 private:
 	ID _dialogId = 0;
 	PeerId peerId;
+
 };
 
-class PerDialogFiltersListController final : public PeerListController
-{
+class PerDialogFiltersListController final : public PeerListController {
 public:
-	explicit PerDialogFiltersListController(not_null<Main::Session*> session,
-											not_null<Window::SessionController*> controller,
-											bool shadowBan = false);
+	PerDialogFiltersListController(
+		not_null<Main::Session*> session,
+		not_null<Window::SessionController*> controller,
+		bool shadowBan = false);
 
 	[[nodiscard]] Main::Session &session() const override;
 
@@ -49,8 +48,7 @@ public:
 private:
 	void prepareShadowBan();
 
-	struct FilterCounts
-	{
+	struct FilterCounts {
 		int filters = 0;
 		int exclusions = 0;
 	};
@@ -59,7 +57,8 @@ private:
 
 	const not_null<Main::Session*> _session;
 	not_null<Window::SessionController*> _controller;
-	bool shadowBan;
+	bool shadowBan = false;
+
 };
 
 } // namespace Settings

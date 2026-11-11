@@ -10,21 +10,33 @@
 // - https://github.com/androidx/androidx/blob/androidx-main/palette/palette/src/main/java/androidx/palette/graphics/Target.java
 #include "ayu/ui/utils/palette.h"
 
-#include "color_cut_quantizer.h"
-#include "color_utils.h"
+#include "ayu/ui/utils/color_cut_quantizer.h"
+#include "ayu/ui/utils/color_utils.h"
 
 #include <algorithm>
 #include <cmath>
 #include <QImage>
 
 namespace Ayu::Ui {
+namespace {
+
+[[nodiscard]] bool DefaultFilter(QRgb rgb, const std::array<float, 3> &hsl) {
+	const auto isBlack = (hsl[2] <= 0.05f);
+	const auto isWhite = (hsl[2] >= 0.95f);
+	const auto isNearRedILine = (hsl[0] >= 10.0f)
+		&& (hsl[0] <= 37.0f)
+		&& (hsl[1] <= 0.82f);
+	return !isWhite && !isBlack && !isNearRedILine;
+}
+
+} // namespace
 
 Swatch::Swatch(QRgb color, int population)
-	: _red(qRed(color))
-	  , _green(qGreen(color))
-	  , _blue(qBlue(color))
-	  , _rgb(color)
-	  , _population(population) {
+: _red(qRed(color))
+, _green(qGreen(color))
+, _blue(qBlue(color))
+, _rgb(color)
+, _population(population) {
 }
 
 QRgb Swatch::rgb() const {
@@ -67,14 +79,14 @@ QColor Swatch::bodyTextColor() const {
 
 void Swatch::ensureTextColorsGenerated() const {
 	if (!_generatedTextColors) {
-		const auto lightBodyAlpha = ColorUtils::calculateMinimumAlpha(
+		const auto lightBodyAlpha = ColorUtils::CalculateMinimumAlpha(
 			qRgb(255, 255, 255),
 			_rgb,
-			Palette::MIN_CONTRAST_BODY_TEXT);
-		const auto lightTitleAlpha = ColorUtils::calculateMinimumAlpha(
+			Palette::kMinContrastBodyText);
+		const auto lightTitleAlpha = ColorUtils::CalculateMinimumAlpha(
 			qRgb(255, 255, 255),
 			_rgb,
-			Palette::MIN_CONTRAST_TITLE_TEXT);
+			Palette::kMinContrastTitleText);
 
 		if (lightBodyAlpha != -1 && lightTitleAlpha != -1) {
 			_bodyTextColor = QColor(255, 255, 255, lightBodyAlpha);
@@ -83,14 +95,14 @@ void Swatch::ensureTextColorsGenerated() const {
 			return;
 		}
 
-		const auto darkBodyAlpha = ColorUtils::calculateMinimumAlpha(
+		const auto darkBodyAlpha = ColorUtils::CalculateMinimumAlpha(
 			qRgb(0, 0, 0),
 			_rgb,
-			Palette::MIN_CONTRAST_BODY_TEXT);
-		const auto darkTitleAlpha = ColorUtils::calculateMinimumAlpha(
+			Palette::kMinContrastBodyText);
+		const auto darkTitleAlpha = ColorUtils::CalculateMinimumAlpha(
 			qRgb(0, 0, 0),
 			_rgb,
-			Palette::MIN_CONTRAST_TITLE_TEXT);
+			Palette::kMinContrastTitleText);
 
 		if (darkBodyAlpha != -1 && darkTitleAlpha != -1) {
 			_bodyTextColor = QColor(0, 0, 0, darkBodyAlpha);
@@ -99,84 +111,76 @@ void Swatch::ensureTextColorsGenerated() const {
 			return;
 		}
 
-		_bodyTextColor = lightBodyAlpha != -1
-							 ? QColor(255, 255, 255, lightBodyAlpha)
-							 : QColor(0, 0, 0, darkBodyAlpha);
-		_titleTextColor = lightTitleAlpha != -1
-							  ? QColor(255, 255, 255, lightTitleAlpha)
-							  : QColor(0, 0, 0, darkTitleAlpha);
+		_bodyTextColor = (lightBodyAlpha != -1)
+			? QColor(255, 255, 255, lightBodyAlpha)
+			: QColor(0, 0, 0, darkBodyAlpha);
+		_titleTextColor = (lightTitleAlpha != -1)
+			? QColor(255, 255, 255, lightTitleAlpha)
+			: QColor(0, 0, 0, darkTitleAlpha);
 		_generatedTextColors = true;
 	}
 }
 
-const Target Target::LIGHT_VIBRANT = []()
-{
-	Target t;
-	setDefaultLightLightnessValues(t);
-	setDefaultVibrantSaturationValues(t);
+const Target Target::LIGHT_VIBRANT = [] {
+	auto t = Target();
+	SetDefaultLightLightnessValues(t);
+	SetDefaultVibrantSaturationValues(t);
 	return t;
 }();
 
-const Target Target::VIBRANT = []()
-{
-	Target t;
-	setDefaultNormalLightnessValues(t);
-	setDefaultVibrantSaturationValues(t);
+const Target Target::VIBRANT = [] {
+	auto t = Target();
+	SetDefaultNormalLightnessValues(t);
+	SetDefaultVibrantSaturationValues(t);
 	return t;
 }();
 
-const Target Target::DARK_VIBRANT = []()
-{
-	Target t;
-	setDefaultDarkLightnessValues(t);
-	setDefaultVibrantSaturationValues(t);
+const Target Target::DARK_VIBRANT = [] {
+	auto t = Target();
+	SetDefaultDarkLightnessValues(t);
+	SetDefaultVibrantSaturationValues(t);
 	return t;
 }();
 
-const Target Target::LIGHT_MUTED = []()
-{
-	Target t;
-	setDefaultLightLightnessValues(t);
-	setDefaultMutedSaturationValues(t);
+const Target Target::LIGHT_MUTED = [] {
+	auto t = Target();
+	SetDefaultLightLightnessValues(t);
+	SetDefaultMutedSaturationValues(t);
 	return t;
 }();
 
-const Target Target::MUTED = []()
-{
-	Target t;
-	setDefaultNormalLightnessValues(t);
-	setDefaultMutedSaturationValues(t);
+const Target Target::MUTED = [] {
+	auto t = Target();
+	SetDefaultNormalLightnessValues(t);
+	SetDefaultMutedSaturationValues(t);
 	return t;
 }();
 
-const Target Target::DARK_MUTED = []()
-{
-	Target t;
-	setDefaultDarkLightnessValues(t);
-	setDefaultMutedSaturationValues(t);
+const Target Target::DARK_MUTED = [] {
+	auto t = Target();
+	SetDefaultDarkLightnessValues(t);
+	SetDefaultMutedSaturationValues(t);
 	return t;
 }();
 
 Target::Target() {
-	setTargetDefaultValues(_saturationTargets);
-	setTargetDefaultValues(_lightnessTargets);
-	setDefaultWeights(*this);
+	SetTargetDefaultValues(_saturationTargets);
+	SetTargetDefaultValues(_lightnessTargets);
+	SetDefaultWeights(*this);
 }
 
 Target::Target(const Target &from)
-	: _saturationTargets(from._saturationTargets)
-	  , _lightnessTargets(from._lightnessTargets)
-	  , _weights(from._weights)
-	  , _isExclusive(from._isExclusive) {
+: _saturationTargets(from._saturationTargets)
+, _lightnessTargets(from._lightnessTargets)
+, _weights(from._weights)
+, _isExclusive(from._isExclusive) {
 }
 
 bool Target::operator==(const Target &other) const {
-	for (int i = 0; i < 3; ++i) {
-		if (_saturationTargets[i] != other._saturationTargets[i]) return false;
-		if (_lightnessTargets[i] != other._lightnessTargets[i]) return false;
-		if (_weights[i] != other._weights[i]) return false;
-	}
-	return _isExclusive == other._isExclusive;
+	return (_saturationTargets == other._saturationTargets)
+		&& (_lightnessTargets == other._lightnessTargets)
+		&& (_weights == other._weights)
+		&& (_isExclusive == other._isExclusive);
 }
 
 float Target::minimumSaturation() const {
@@ -220,55 +224,54 @@ bool Target::isExclusive() const {
 }
 
 void Target::normalizeWeights() {
-	float sum = 0.0f;
-	for (int i = 0; i < _weights.size(); i++) {
-		float weight = _weights[i];
+	auto sum = 0.0f;
+	for (const auto weight : _weights) {
 		if (weight > 0) {
 			sum += weight;
 		}
 	}
 	if (sum != 0.0f) {
-		for (int i = 0; i < _weights.size(); i++) {
-			if (_weights[i] > 0) {
-				_weights[i] /= sum;
+		for (auto &weight : _weights) {
+			if (weight > 0) {
+				weight /= sum;
 			}
 		}
 	}
 }
 
-void Target::setDefaultLightLightnessValues(Target &target) {
+void Target::SetDefaultLightLightnessValues(Target &target) {
 	target._lightnessTargets[0] = 0.55f;
 	target._lightnessTargets[1] = 0.74f;
 }
 
-void Target::setDefaultNormalLightnessValues(Target &target) {
+void Target::SetDefaultNormalLightnessValues(Target &target) {
 	target._lightnessTargets[0] = 0.3f;
 	target._lightnessTargets[1] = 0.5f;
 	target._lightnessTargets[2] = 0.7f;
 }
 
-void Target::setDefaultDarkLightnessValues(Target &target) {
+void Target::SetDefaultDarkLightnessValues(Target &target) {
 	target._lightnessTargets[1] = 0.26f;
 	target._lightnessTargets[2] = 0.45f;
 }
 
-void Target::setDefaultVibrantSaturationValues(Target &target) {
+void Target::SetDefaultVibrantSaturationValues(Target &target) {
 	target._saturationTargets[0] = 0.35f;
 	target._saturationTargets[1] = 1.0f;
 }
 
-void Target::setDefaultMutedSaturationValues(Target &target) {
+void Target::SetDefaultMutedSaturationValues(Target &target) {
 	target._saturationTargets[1] = 0.3f;
 	target._saturationTargets[2] = 0.4f;
 }
 
-void Target::setTargetDefaultValues(std::array<float, 3> &values) {
+void Target::SetTargetDefaultValues(std::array<float, 3> &values) {
 	values[0] = 0.0f;
 	values[1] = 0.5f;
 	values[2] = 1.0f;
 }
 
-void Target::setDefaultWeights(Target &target) {
+void Target::SetDefaultWeights(Target &target) {
 	target._weights[0] = 0.24f;
 	target._weights[1] = 0.52f;
 	target._weights[2] = 0.24f;
@@ -277,8 +280,8 @@ void Target::setDefaultWeights(Target &target) {
 Palette::Palette(
 	std::vector<Swatch> swatches,
 	std::vector<Target> targets)
-	: _swatches(std::move(swatches))
-	  , _targets(std::move(targets)) {
+: _swatches(std::move(swatches))
+, _targets(std::move(targets)) {
 }
 
 const std::vector<Swatch> &Palette::swatches() const {
@@ -354,7 +357,9 @@ const Swatch *Palette::swatchForTarget(const Target &target) const {
 	return nullptr;
 }
 
-QRgb Palette::colorForTarget(const Target &target, QRgb defaultColor) const {
+QRgb Palette::colorForTarget(
+		const Target &target,
+		QRgb defaultColor) const {
 	const auto swatch = swatchForTarget(target);
 	return swatch ? swatch->rgb() : defaultColor;
 }
@@ -381,8 +386,8 @@ const Swatch *Palette::generateScoredTarget(const Target &target) {
 }
 
 const Swatch *Palette::getMaxScoredSwatchForTarget(const Target &target) {
-	float maxScore = 0.0f;
-	const Swatch *maxScoreSwatch = nullptr;
+	auto maxScore = 0.0f;
+	auto maxScoreSwatch = (const Swatch*)nullptr;
 
 	for (const auto &swatch : _swatches) {
 		if (shouldBeScoredForTarget(swatch, target)) {
@@ -397,7 +402,9 @@ const Swatch *Palette::getMaxScoredSwatchForTarget(const Target &target) {
 	return maxScoreSwatch;
 }
 
-bool Palette::shouldBeScoredForTarget(const Swatch &swatch, const Target &target) {
+bool Palette::shouldBeScoredForTarget(
+		const Swatch &swatch,
+		const Target &target) {
 	const auto hsl = swatch.hsl();
 	return hsl[1] >= target.minimumSaturation()
 		&& hsl[1] <= target.maximumSaturation()
@@ -409,11 +416,13 @@ bool Palette::shouldBeScoredForTarget(const Swatch &swatch, const Target &target
 float Palette::generateScore(const Swatch &swatch, const Target &target) {
 	const auto hsl = swatch.hsl();
 
-	float saturationScore = 0.0f;
-	float luminanceScore = 0.0f;
-	float populationScore = 0.0f;
+	auto saturationScore = 0.0f;
+	auto luminanceScore = 0.0f;
+	auto populationScore = 0.0f;
 
-	const auto maxPopulation = _dominantSwatch ? _dominantSwatch->population() : 1;
+	const auto maxPopulation = _dominantSwatch
+		? _dominantSwatch->population()
+		: 1;
 
 	if (target.saturationWeight() > 0) {
 		saturationScore = target.saturationWeight()
@@ -425,15 +434,15 @@ float Palette::generateScore(const Swatch &swatch, const Target &target) {
 	}
 	if (target.populationWeight() > 0) {
 		populationScore = target.populationWeight()
-			* (static_cast<float>(swatch.population()) / static_cast<float>(maxPopulation));
+			* (float(swatch.population()) / float(maxPopulation));
 	}
 
 	return saturationScore + luminanceScore + populationScore;
 }
 
 const Swatch *Palette::findDominantSwatch() {
-	int maxPop = 0;
-	const Swatch *maxSwatch = nullptr;
+	auto maxPop = 0;
+	auto maxSwatch = (const Swatch*)nullptr;
 
 	for (const auto &swatch : _swatches) {
 		if (swatch.population() > maxPop) {
@@ -445,34 +454,26 @@ const Swatch *Palette::findDominantSwatch() {
 	return maxSwatch;
 }
 
-Palette::Builder Palette::from(const QPixmap &pixmap) {
+Palette::Builder Palette::From(const QPixmap &pixmap) {
 	return Builder(pixmap);
 }
 
-Palette::Builder Palette::from(const QImage &image) {
+Palette::Builder Palette::From(const QImage &image) {
 	return Builder(image);
 }
 
-Palette Palette::fromSwatches(const std::vector<Swatch> &swatches) {
+Palette Palette::FromSwatches(const std::vector<Swatch> &swatches) {
 	return Builder(swatches).generate();
 }
 
-Palette::Filter Palette::Builder::DEFAULT_FILTER = [](QRgb rgb, const std::array<float, 3> &hsl)
-{
-	const bool isBlack = (hsl[2] <= 0.05f);
-	const bool isWhite = (hsl[2] >= 0.95f);
-	const bool isNearRedILine = (hsl[0] >= 10.0f && hsl[0] <= 37.0f && hsl[1] <= 0.82f);
-	return !isWhite && !isBlack && !isNearRedILine;
-};
-
 Palette::Builder::Builder(const QPixmap &pixmap)
-	: Builder(pixmap.toImage()) {
+: Builder(pixmap.toImage()) {
 }
 
 Palette::Builder::Builder(const QImage &image)
-	: _image(image)
-	  , _hasImage(true) {
-	_filters.push_back(DEFAULT_FILTER);
+: _image(image)
+, _hasImage(true) {
+	_filters.push_back(DefaultFilter);
 
 	_targets.push_back(Target::LIGHT_VIBRANT);
 	_targets.push_back(Target::VIBRANT);
@@ -483,9 +484,9 @@ Palette::Builder::Builder(const QImage &image)
 }
 
 Palette::Builder::Builder(const std::vector<Swatch> &swatches)
-	: _swatches(swatches)
-	  , _hasImage(false) {
-	_filters.push_back(DEFAULT_FILTER);
+: _swatches(swatches)
+, _hasImage(false) {
+	_filters.push_back(DefaultFilter);
 }
 
 Palette::Builder &Palette::Builder::maximumColorCount(int colors) {
@@ -508,10 +509,14 @@ Palette::Builder &Palette::Builder::addFilter(Filter filter) {
 	return *this;
 }
 
-Palette::Builder &Palette::Builder::setRegion(int left, int top, int right, int bottom) {
+Palette::Builder &Palette::Builder::setRegion(
+		int left,
+		int top,
+		int right,
+		int bottom) {
 	if (_hasImage) {
-		_region = QRect(0, 0, _image.width(), _image.height());
-		_region = _region.intersected(QRect(left, top, right - left, bottom - top));
+		_region = QRect(0, 0, _image.width(), _image.height()).intersected(
+			QRect(left, top, right - left, bottom - top));
 		_hasRegion = true;
 	}
 	return *this;
@@ -524,14 +529,7 @@ Palette::Builder &Palette::Builder::clearRegion() {
 }
 
 Palette::Builder &Palette::Builder::addTarget(const Target &target) {
-	bool found = false;
-	for (const auto &t : _targets) {
-		if (t == target) {
-			found = true;
-			break;
-		}
-	}
-	if (!found) {
+	if (!ranges::contains(_targets, target)) {
 		_targets.push_back(target);
 	}
 	return *this;
@@ -543,32 +541,38 @@ Palette::Builder &Palette::Builder::clearTargets() {
 }
 
 Palette Palette::Builder::generate() {
-	std::vector<Swatch> swatches;
+	auto swatches = std::vector<Swatch>();
 
 	if (_hasImage) {
 		auto bitmap = scaleBitmapDown(_image);
 
 		if (_hasRegion) {
-			const auto scale = static_cast<double>(bitmap.width()) / _image.width();
-			const auto left = static_cast<int>(std::floor(_region.left() * scale));
-			const auto top = static_cast<int>(std::floor(_region.top() * scale));
+			const auto scale = double(bitmap.width()) / _image.width();
+			const auto left = int(std::floor(_region.left() * scale));
+			const auto top = int(std::floor(_region.top() * scale));
+			const auto right = _region.left() + _region.width();
+			const auto bottom = _region.top() + _region.height();
 			const auto rightExclusive = std::min(
-				static_cast<int>(std::ceil((_region.left() + _region.width()) * scale)),
+				int(std::ceil(right * scale)),
 				bitmap.width());
 			const auto bottomExclusive = std::min(
-				static_cast<int>(std::ceil((_region.top() + _region.height()) * scale)),
+				int(std::ceil(bottom * scale)),
 				bitmap.height());
-			_region = QRect(left, top, rightExclusive - left, bottomExclusive - top);
+			_region = QRect(
+				left,
+				top,
+				rightExclusive - left,
+				bottomExclusive - top);
 		}
 
 		const auto pixels = getPixelsFromImage(bitmap);
 
-		std::vector<Filter*> filterPtrs;
+		auto filterPtrs = std::vector<Filter*>();
 		for (auto &filter : _filters) {
 			filterPtrs.push_back(&filter);
 		}
 
-		ColorCutQuantizer quantizer(
+		const auto quantizer = ColorCutQuantizer(
 			pixels,
 			_maxColors,
 			filterPtrs);
@@ -585,29 +589,18 @@ Palette Palette::Builder::generate() {
 }
 
 std::vector<int> Palette::Builder::getPixelsFromImage(const QImage &image) {
-	std::vector<int> pixels;
+	auto pixels = std::vector<int>();
 
 	const auto img = image.convertToFormat(QImage::Format_ARGB32);
+	const auto area = _hasRegion
+		? _region
+		: QRect(0, 0, img.width(), img.height());
 
-	if (_hasRegion) {
-		pixels.reserve(_region.width() * _region.height());
-		const int yStart = _region.top();
-		const int yEndExclusive = _region.top() + _region.height();
-		const int xStart = _region.left();
-		const int xEndExclusive = _region.left() + _region.width();
-		for (int y = yStart; y < yEndExclusive; ++y) {
-			const auto line = reinterpret_cast<const QRgb*>(img.scanLine(y));
-			for (int x = xStart; x < xEndExclusive; ++x) {
-				pixels.push_back(line[x]);
-			}
-		}
-	} else {
-		pixels.reserve(img.width() * img.height());
-		for (int y = 0; y < img.height(); ++y) {
-			const auto line = reinterpret_cast<const QRgb*>(img.scanLine(y));
-			for (int x = 0; x < img.width(); ++x) {
-				pixels.push_back(line[x]);
-			}
+	pixels.reserve(area.width() * area.height());
+	for (auto y = area.top(); y < area.top() + area.height(); ++y) {
+		const auto line = reinterpret_cast<const QRgb*>(img.constScanLine(y));
+		for (auto x = area.left(); x < area.left() + area.width(); ++x) {
+			pixels.push_back(line[x]);
 		}
 	}
 
@@ -618,10 +611,14 @@ QImage Palette::Builder::scaleBitmapDown(const QImage &image) {
 	const auto area = image.width() * image.height();
 
 	if (_resizeArea > 0 && area > _resizeArea) {
-		const auto scale = std::sqrt(static_cast<double>(_resizeArea) / area);
-		const auto newWidth = static_cast<int>(std::ceil(image.width() * scale));
-		const auto newHeight = static_cast<int>(std::ceil(image.height() * scale));
-		return image.scaled(newWidth, newHeight, Qt::IgnoreAspectRatio, Qt::FastTransformation);
+		const auto scale = std::sqrt(double(_resizeArea) / area);
+		const auto newWidth = int(std::ceil(image.width() * scale));
+		const auto newHeight = int(std::ceil(image.height() * scale));
+		return image.scaled(
+			newWidth,
+			newHeight,
+			Qt::IgnoreAspectRatio,
+			Qt::FastTransformation);
 	}
 
 	return image;

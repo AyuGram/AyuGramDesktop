@@ -1550,7 +1550,11 @@ void InnerWidget::paintEvent(QPaintEvent *e) {
 			p.fillRect(0, 0, fullWidth, st::searchedBarHeight, st::searchedBarBg);
 			p.setFont(st::searchedBarFont);
 			p.setPen(st::searchedBarFg);
-			p.drawTextLeft(st::searchedBarPosition.x(), st::searchedBarPosition.y(), width(), tr::ayu_SearchByIDResults(tr::now));
+			p.drawTextLeft(
+				st::searchedBarPosition.x(),
+				st::searchedBarPosition.y(),
+				width(),
+				tr::ayu_SearchByIDResults(tr::now));
 			p.translate(0, st::searchedBarHeight);
 
 			auto skip = idSearchOffset();
@@ -2074,9 +2078,15 @@ void InnerWidget::paintPeerSearchResult(
 	p.setFont(st::dialogsTextFont);
 	QString username = peer->username();
 	if (username.isEmpty()) {
-		const auto idText = QString("ID: ") + QString::number(abs(getDialogIdFromPeer(peer)));
-		p.setPen(context.active ? st::dialogsTextFgActive : st::dialogsTextFgService);
-		p.drawText(tr.left(), tr.top() + st::dialogsTextFont->ascent, st::dialogsTextFont->elided(idText, tr.width()));
+		const auto idText = u"ID: "_q
+			+ QString::number(std::abs(getDialogIdFromPeer(peer)));
+		p.setPen(context.active
+			? st::dialogsTextFgActive
+			: st::dialogsTextFgService);
+		p.drawText(
+			tr.left(),
+			tr.top() + st::dialogsTextFont->ascent,
+			st::dialogsTextFont->elided(idText, tr.width()));
 	} else if (!context.active && username.startsWith(_peerSearchQuery, Qt::CaseInsensitive)) {
 		auto first = '@' + username.mid(0, _peerSearchQuery.size());
 		auto second = username.mid(_peerSearchQuery.size());

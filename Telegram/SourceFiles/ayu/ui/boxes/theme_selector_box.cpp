@@ -6,28 +6,29 @@
 // Copyright @Radolyn, 2026
 #include "ayu/ui/boxes/theme_selector_box.h"
 
-#include "lang_auto.h"
 #include "ayu/features/message_shot/message_shot_theme_state.h"
 #include "data/data_document.h"
 #include "data/data_document_media.h"
 #include "data/data_file_origin.h"
 #include "data/data_session.h"
+#include "lang_auto.h"
 #include "main/main_session.h"
 #include "settings/sections/settings_chat.h"
-#include "styles/style_layers.h"
-#include "styles/style_settings.h"
-#include "ui/vertical_list.h"
 #include "ui/widgets/buttons.h"
 #include "ui/wrap/slide_wrap.h"
 #include "ui/wrap/vertical_layout.h"
+#include "ui/vertical_list.h"
 #include "window/themes/window_theme.h"
-#include "window/themes/window_themes_cloud_list.h"
 #include "window/themes/window_theme_preview.h"
+#include "window/themes/window_themes_cloud_list.h"
+
+#include "styles/style_layers.h"
+#include "styles/style_settings.h"
 
 ThemeSelectorBox::ThemeSelectorBox(
 	QWidget *parent,
 	not_null<Window::SessionController*> controller)
-	: _controller(controller) {
+: _controller(controller) {
 }
 
 rpl::producer<style::palette> ThemeSelectorBox::paletteSelected() {
@@ -85,14 +86,12 @@ void ThemeSelectorBox::setupContent() {
 		title->topValue(),
 		inner->widthValue(),
 		showAll->widthValue()
-	) | rpl::on_next([=](int top, int outerWidth, int width)
-							 {
-								 showAll->moveToRight(
-									 st::defaultSubsectionTitlePadding.left(),
-									 top,
-									 outerWidth);
-							 },
-							 showAll->lifetime());
+	) | rpl::on_next([=](int top, int outerWidth, int width) {
+		showAll->moveToRight(
+			st::defaultSubsectionTitlePadding.left(),
+			top,
+			outerWidth);
+	}, showAll->lifetime());
 
 	Ui::AddSkip(inner, st::settingsThemesTopSkip);
 
@@ -108,14 +107,11 @@ void ThemeSelectorBox::setupContent() {
 			0));
 
 	list->allShown(
-	) | rpl::on_next([=](bool shown)
-							 {
-								 showAll->setVisible(!shown);
-							 },
-							 showAll->lifetime());
+	) | rpl::on_next([=](bool shown) {
+		showAll->setVisible(!shown);
+	}, showAll->lifetime());
 
-	showAll->addClickHandler([=]
-	{
+	showAll->addClickHandler([=] {
 		list->showAll();
 	});
 
@@ -124,70 +120,57 @@ void ThemeSelectorBox::setupContent() {
 	_controller->session().data().cloudThemes().refresh();
 
 	AyuFeatures::MessageShot::themeChosen(
-	) | rpl::on_next(
-		[=](Data::CloudTheme theme)
-		{
-			const auto document = _controller->session().data().document(theme.documentId);
-			const auto documentView = document->createMediaView();
+	) | rpl::on_next([=](const Data::CloudTheme &theme) {
+		const auto document = _controller->session().data().document(
+			theme.documentId);
+		const auto documentView = document->createMediaView();
 
-			document->save(
-				Data::FileOriginTheme(theme.id, theme.accessHash),
-				QString());
+		document->save(
+			Data::FileOriginTheme(theme.id, theme.accessHash),
+			QString());
 
-			const auto innerCallback = [=]
-			{
-				auto preview = Window::Theme::PreviewFromFile(
-					documentView->bytes(),
-					document->location().name(),
-					theme);
-				if (!preview) {
-					return;
-				}
-
-				_selectedPalette = preview->instance.palette;
-				AyuFeatures::MessageShot::setChosenBackground(
-					AyuFeatures::MessageShot::themeBackground(preview->instance));
-
-				auto name = theme.title;
-				_themeNames.fire(std::move(name));
-			};
-
-			if (documentView->loaded()) {
-				innerCallback();
-			} else {
-				_controller->session().downloaderTaskFinished(
-				) | rpl::filter(
-					[=]
-					{
-						return documentView->loaded();
-					}) | rpl::on_next(
-					[=]
-					{
-						innerCallback();
-					},
-					lifetime());
+		const auto innerCallback = [=] {
+			auto preview = Window::Theme::PreviewFromFile(
+				documentView->bytes(),
+				document->location().name(),
+				theme);
+			if (!preview) {
+				return;
 			}
-		},
-		lifetime());
+
+			_selectedPalette = preview->instance.palette;
+			AyuFeatures::MessageShot::setChosenBackground(
+				AyuFeatures::MessageShot::themeBackground(preview->instance));
+
+			_themeNames.fire_copy(theme.title);
+		};
+
+		if (documentView->loaded()) {
+			innerCallback();
+		} else {
+			_controller->session().downloaderTaskFinished(
+			) | rpl::filter([=] {
+				return documentView->loaded();
+			}) | rpl::take(1) | rpl::on_next([=] {
+				innerCallback();
+			}, lifetime());
+		}
+	}, lifetime());
 
 	AyuFeatures::MessageShot::paletteChosen(
-	) | rpl::on_next([=](const auto &palette)
-							 {
-								 const auto type = AyuFeatures::MessageShot::getSelectedFromDefault();
-								 const auto name = (type != Window::Theme::EmbeddedType(-1))
-									 ? AyuFeatures::MessageShot::embeddedThemeDisplayName(type)
-									 : tr::ayu_MessageShotThemeDefault(tr::now);
-								 _themeNames.fire(QString(name));
-								 _selectedPalette = palette;
-							 },
-							 lifetime());
+	) | rpl::on_next([=](const style::palette &palette) {
+		const auto type = AyuFeatures::MessageShot::getSelectedFromDefault();
+		const auto name = (type != Window::Theme::EmbeddedType(-1))
+			? AyuFeatures::MessageShot::embeddedThemeDisplayName(type)
+			: tr::ayu_MessageShotThemeDefault(tr::now);
+		_themeNames.fire_copy(name);
+		_selectedPalette = palette;
+	}, lifetime());
 
-	addButton(tr::ayu_MessageShotThemeApply(),
-			  [=]
-			  {
-				  _palettes.fire(std::move(_selectedPalette));
-				  closeBox();
-			  });
+	addButton(tr::ayu_MessageShotThemeApply(), [=] {
+		_palettes.fire(std::move(_selectedPalette));
+		closeBox();
+	});
 
 	setDimensionsToContent(st::boxWidth, container);
 }

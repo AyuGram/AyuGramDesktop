@@ -6,11 +6,8 @@
 // Copyright @Radolyn, 2026
 #pragma once
 
-#include "boxes/abstract_box.h"
 #include "base/binary_guard.h"
-
-struct LanguageId;
-struct Font;
+#include "boxes/abstract_box.h"
 
 namespace Ui {
 
@@ -28,16 +25,17 @@ class SessionController;
 
 namespace AyuUi {
 
-class FontSelectorBox : public Ui::BoxContent
-{
+class FontSelectorBox : public Ui::BoxContent {
 public:
-	FontSelectorBox(QWidget *, Window::SessionController *controller, Fn<void(QString font)> hook);
+	FontSelectorBox(
+		QWidget*,
+		Window::SessionController *controller,
+		Fn<void(QString font)> hook);
 
 	void setInnerFocus() override;
-	static base::binary_guard Show(Window::SessionController *controller, const Fn<void(QString font)> hook);
-
-private:
-	QString _selectedFont;
+	static base::binary_guard Show(
+		Window::SessionController *controller,
+		const Fn<void(QString font)> hook);
 
 protected:
 	void prepare() override;
@@ -47,6 +45,7 @@ private:
 	void setupTop(not_null<Ui::VerticalLayout*> container);
 	[[nodiscard]] int rowsInPage() const;
 
+	QString _selectedFont;
 	Window::SessionController *_controller = nullptr;
 	rpl::event_stream<bool> _translateChatTurnOff;
 	Fn<void()> _setInnerFocus;
@@ -55,4 +54,4 @@ private:
 
 };
 
-}
+} // namespace AyuUi

@@ -6,13 +6,12 @@
 // Copyright @Radolyn, 2026
 #pragma once
 
+#include "rpl/lifetime.h"
+
 #include <QtNetwork/QNetworkReply>
 #include <QtXml/QDomDocument>
 
-#include "rpl/lifetime.h"
-
-class AyuLanguage : public QObject
-{
+class AyuLanguage : public QObject {
 	Q_OBJECT
 	Q_DISABLE_COPY(AyuLanguage)
 
@@ -22,7 +21,7 @@ public:
 	static AyuLanguage *instance;
 
 	void fetchLanguage(const QString &id, const QString &baseId);
-	void applyLanguageJson(QJsonDocument doc);
+	void applyLanguageJson(const QJsonDocument &doc);
 
 private:
 	AyuLanguage();
@@ -35,9 +34,10 @@ private:
 	[[nodiscard]] QString getCacheDir() const;
 	[[nodiscard]] QString getCachePath(const QString &langId) const;
 
-	QNetworkAccessManager networkManager;
+	QNetworkAccessManager _networkManager;
 	QNetworkReply *_chkReply = nullptr;
-	bool needFallback = false;
+	bool _needFallback = false;
 	QString _currentLangId;
 	rpl::lifetime _lifetime;
+
 };

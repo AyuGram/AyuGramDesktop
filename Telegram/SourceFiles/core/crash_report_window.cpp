@@ -611,30 +611,25 @@ void LastCrashedWindow::checkingFinished() {
 
 	auto multipart = new QHttpMultiPart(QHttpMultiPart::FormDataType);
 
-	{
-		QString version = getReportField(qstr("version"), qstr("Version:"));
-		if (!version.isEmpty()) {
-			const auto sentryVersion = QString("ayugram-desktop@%1").arg(version);
-
-			QHttpPart reportPart;
-			reportPart.setHeader(QNetworkRequest::ContentDispositionHeader,
-			                     QVariant(u"form-data; name=\"%1\""_q.arg("sentry[release]")));
-			reportPart.setBody(sentryVersion.toUtf8());
-			multipart->append(reportPart);
-		}
+	const auto addFormPart = [&](const QString &name, const QString &value) {
+		auto part = QHttpPart();
+		part.setHeader(
+			QNetworkRequest::ContentDispositionHeader,
+			QVariant(u"form-data; name=\"%1\""_q.arg(name)));
+		part.setBody(value.toUtf8());
+		multipart->append(part);
+	};
+	const auto version = getReportField(qstr("version"), qstr("Version:"));
+	if (!version.isEmpty()) {
+		addFormPart(
+			u"sentry[release]"_q,
+			u"ayugram-desktop@%1"_q.arg(version));
 	}
-
-	{
-		QString dumpFile = minidumpFileName();
-		if (!dumpFile.isEmpty()) {
-			const auto dumpId = dumpFile.replace(".dmp", "");
-
-			QHttpPart reportPart;
-			reportPart.setHeader(QNetworkRequest::ContentDispositionHeader,
-			                     QVariant(u"form-data; name=\"%1\""_q.arg("sentry[tags][dump-id]")));
-			reportPart.setBody(dumpId.toUtf8());
-			multipart->append(reportPart);
-		}
+	auto dumpFile = minidumpFileName();
+	if (!dumpFile.isEmpty()) {
+		addFormPart(
+			u"sentry[tags][dump-id]"_q,
+			dumpFile.replace(u".dmp"_q, QString()));
 	}
 
 	QHttpPart reportPart;

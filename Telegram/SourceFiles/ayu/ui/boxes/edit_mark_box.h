@@ -11,12 +11,16 @@
 
 namespace Ui {
 class InputField;
-}
+} // namespace Ui
 
-class EditMarkBox : public Ui::BoxContent
-{
+class EditMarkBox : public Ui::BoxContent {
 public:
-	EditMarkBox(QWidget *, rpl::producer<QString> title, const QString& currentValue, QString  defaultValue, const Fn<void(const QString&)> &saveCallback);
+	EditMarkBox(
+		QWidget*,
+		rpl::producer<QString> title,
+		const QString &currentValue,
+		QString defaultValue,
+		const Fn<void(const QString&)> &saveCallback);
 
 protected:
 	void setInnerFocus() override;
@@ -32,4 +36,5 @@ private:
 	Fn<void(const QString&)> _saveCallback;
 
 	object_ptr<Ui::InputField> _text;
+
 };

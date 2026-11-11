@@ -19,117 +19,118 @@ class QNetworkReply;
 
 namespace Main {
 class Session;
-}
+} // namespace Main
 
 namespace Ayu::Translator {
 
-class TranslateManager
-{
+class TranslateManager {
 public:
-    using Request = MTPmessages_TranslateText;
-    using Result = Request::ResponseType;
+	using Request = MTPmessages_TranslateText;
+	using Result = Request::ResponseType;
 
-    class Builder
-    {
-    public:
-        Builder(
-            TranslateManager &manager,
-            Main::Session *session,
-            const MTPflags<MTPmessages_translateText::Flags> &flags,
-            const MTPInputPeer &peer,
-            const MTPVector<MTPint> &id,
-            const MTPVector<MTPTextWithEntities> &text,
-            const MTPstring &to_lang,
-            TranslationProvider provider
-        );
+	class Builder {
+	public:
+		Builder(
+			TranslateManager &manager,
+			Main::Session *session,
+			const MTPflags<MTPmessages_translateText::Flags> &flags,
+			const MTPInputPeer &peer,
+			const MTPVector<MTPint> &id,
+			const MTPVector<MTPTextWithEntities> &text,
+			const MTPstring &to_lang,
+			TranslationProvider provider);
 
-        Builder(Builder &&) noexcept = default;
-        Builder &operator=(Builder &&) noexcept = default;
+		Builder(Builder &&) noexcept = default;
+		Builder &operator=(Builder &&) noexcept = default;
 
-        Builder &done(std::function<void(const Result &)> cb);
-        Builder &fail(std::function<void(const MTP::Error &)> cb);
-        Builder &fail(std::function<void()> cb);
+		Builder &done(std::function<void(const Result &)> cb);
+		Builder &fail(std::function<void(const MTP::Error &)> cb);
+		Builder &fail(std::function<void()> cb);
 
-        mtpRequestId send();
+		mtpRequestId send();
 
-        [[nodiscard]] auto *session() const { return _session; }
-        [[nodiscard]] const auto &flags() const { return _flags; }
-        [[nodiscard]] const auto &peer() const { return _peer; }
-        [[nodiscard]] const auto &ids() const { return _idList; }
-        [[nodiscard]] const auto &texts() const { return _text; }
-        [[nodiscard]] const auto &toLang() const { return _toLang; }
+		[[nodiscard]] auto *session() const { return _session; }
+		[[nodiscard]] const auto &flags() const { return _flags; }
+		[[nodiscard]] const auto &peer() const { return _peer; }
+		[[nodiscard]] const auto &ids() const { return _idList; }
+		[[nodiscard]] const auto &texts() const { return _text; }
+		[[nodiscard]] const auto &toLang() const { return _toLang; }
 
-    private:
-        TranslateManager *_manager = nullptr;
-        Main::Session* _session;
+	private:
+		TranslateManager *_manager = nullptr;
+		Main::Session *_session = nullptr;
 
-        MTPflags<MTPmessages_translateText::Flags> _flags;
-        MTPInputPeer _peer;
-        MTPVector<MTPint> _idList;
-        MTPVector<MTPTextWithEntities> _text;
-        MTPstring _toLang;
-        TranslationProvider _provider;
+		MTPflags<MTPmessages_translateText::Flags> _flags;
+		MTPInputPeer _peer;
+		MTPVector<MTPint> _idList;
+		MTPVector<MTPTextWithEntities> _text;
+		MTPstring _toLang;
+		TranslationProvider _provider = TranslationProvider::Telegram;
 
-        std::function<void(const Result &)> _done;
-        std::function<void(const MTP::Error &)> _fail;
+		std::function<void(const Result &)> _done;
+		std::function<void(const MTP::Error &)> _fail;
 
-        friend class TranslateManager;
-    };
+		friend class TranslateManager;
 
-    TranslateManager() = default;
-    ~TranslateManager() = default;
+	};
 
-    Builder request(
-        Main::Session *session,
-        const MTPflags<MTPmessages_translateText::Flags> &flags,
-        const MTPInputPeer &peer,
-        const MTPVector<MTPint> &id,
-        const MTPVector<MTPTextWithEntities> &text,
-        const MTPstring &to_lang,
-        TranslationProvider provider
-    );
+	TranslateManager() = default;
+	~TranslateManager() = default;
 
-    [[nodiscard]] mtpRequestId performTranslation(Builder &req);
+	Builder request(
+		Main::Session *session,
+		const MTPflags<MTPmessages_translateText::Flags> &flags,
+		const MTPInputPeer &peer,
+		const MTPVector<MTPint> &id,
+		const MTPVector<MTPTextWithEntities> &text,
+		const MTPstring &to_lang,
+		TranslationProvider provider);
 
-    bool triggerDone(mtpRequestId id, const Result &result);
-    bool triggerFail(mtpRequestId id);
+	[[nodiscard]] mtpRequestId performTranslation(Builder &req);
 
-    void resetCache();
+	bool triggerDone(mtpRequestId id, const Result &result);
+	bool triggerFail(mtpRequestId id);
 
-    static TranslateManager *currentInstance();
-    static void init();
-    static TranslateManager *instance;
+	void resetCache();
+
+	static TranslateManager *currentInstance();
+	static void init();
 
 private:
-    struct CacheEntry
-    {
-        TextWithEntities originalText;
-        TextWithEntities translatedText;
-        QString fromLang;
-        QString toLang;
-    };
+	struct CacheEntry {
+		TextWithEntities originalText;
+		TextWithEntities translatedText;
+		QString fromLang;
+		QString toLang;
+	};
 
-    using CacheKey = QString;
-    using CacheIterator = std::list<std::pair<CacheKey, CacheEntry>>::iterator;
+	struct Pending {
+		std::function<void(const Result &)> done;
+		std::function<void(const MTP::Error &)> fail;
+	};
 
-    std::list<std::pair<CacheKey, CacheEntry>> _cacheList;
-    std::unordered_map<CacheKey, CacheIterator> _cacheMap;
-    static constexpr size_t MAX_CACHE_SIZE = 500;
+	using CacheKey = QString;
+	using CacheIterator = std::list<std::pair<CacheKey, CacheEntry>>::iterator;
 
-    QString generateCacheKey(const QString &text, const QString &fromLang, const QString &toLang) const;
-    QString generateMessageCacheKey(PeerId peerId, MsgId msgId, const QString &fromLang, const QString &toLang) const;
-    void insertToCache(const QString &key, const CacheEntry &entry);
-    std::optional<CacheEntry> getFromCache(const QString &key);
-    void removeLeastRecentlyUsed();
+	[[nodiscard]] static QString GenerateCacheKey(
+		const QString &text,
+		const QString &fromLang,
+		const QString &toLang);
+	[[nodiscard]] static QString GenerateMessageCacheKey(
+		PeerId peerId,
+		MsgId msgId,
+		const QString &fromLang,
+		const QString &toLang);
+	void insertToCache(const QString &key, const CacheEntry &entry);
+	[[nodiscard]] std::optional<CacheEntry> getFromCache(const QString &key);
+	void removeLeastRecentlyUsed();
 
-    struct Pending
-    {
-        std::function<void(const Result &)> done;
-        std::function<void(const MTP::Error &)> fail;
-    };
+	std::list<std::pair<CacheKey, CacheEntry>> _cacheList;
+	std::unordered_map<CacheKey, CacheIterator> _cacheMap;
 
-    mtpRequestId _nextId = 1;
-    std::unordered_map<mtpRequestId, Pending> _pending;
+	mtpRequestId _nextId = 1;
+	std::unordered_map<mtpRequestId, Pending> _pending;
+
 };
 
 } // namespace Ayu::Translator

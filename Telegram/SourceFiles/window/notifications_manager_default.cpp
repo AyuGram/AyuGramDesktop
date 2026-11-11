@@ -58,9 +58,11 @@ namespace Notifications {
 namespace Default {
 namespace {
 
-[[nodiscard]] int notifyWidth() {
+[[nodiscard]] int NotifyWidth() {
 	const auto corner = Core::App().settings().notificationsCorner();
-	return Core::Settings::IsTopCenterCorner(corner) ? st::notifyWidth * 1.5 : st::notifyWidth;
+	return Core::Settings::IsTopCenterCorner(corner)
+		? int(st::notifyWidth * 1.5)
+		: st::notifyWidth;
 }
 
 [[nodiscard]] QPoint notificationStartPosition() {
@@ -69,12 +71,12 @@ namespace {
 	const auto isLeft = Core::Settings::IsLeftCorner(corner);
 	const auto isTop = Core::Settings::IsTopCorner(corner);
 	auto x = (isLeft == rtl())
-		? (r.x() + r.width() - notifyWidth() - st::notifyDeltaX)
+		? (r.x() + r.width() - NotifyWidth() - st::notifyDeltaX)
 		: (r.x() + st::notifyDeltaX);
 	const auto y = isTop ? r.y() : (r.y() + r.height());
 
 	if (Core::Settings::IsTopCenterCorner(corner)) {
-		x = (r.x() + r.width() / 2 - notifyWidth() / 2);
+		x = (r.x() + r.width() / 2 - NotifyWidth() / 2);
 	}
 
 	return QPoint(x, y);
@@ -724,7 +726,7 @@ Notification::Notification(
 	}
 
 	auto position = computePosition(st::notifyMinHeight);
-	updateGeometry(position.x(), position.y(), notifyWidth(), st::notifyMinHeight);
+	updateGeometry(position.x(), position.y(), NotifyWidth(), st::notifyMinHeight);
 
 	_userpicLoaded = !Ui::PeerUserpicLoading(_userpicView);
 	updateNotifyDisplay();
@@ -1336,7 +1338,7 @@ HideAllButton::HideAllButton(
 	setCursor(style::cur_pointer);
 
 	auto position = computePosition(st::notifyHideAllHeight);
-	updateGeometry(position.x(), position.y(), notifyWidth(), st::notifyHideAllHeight);
+	updateGeometry(position.x(), position.y(), NotifyWidth(), st::notifyHideAllHeight);
 
 	style::PaletteChanged(
 	) | rpl::on_next([=] {

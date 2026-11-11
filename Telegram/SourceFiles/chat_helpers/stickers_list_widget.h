@@ -472,7 +472,7 @@ private:
 		not_null<DocumentData*> document);
 
 	const Mode _mode;
-	bool _requireConfirmation;
+	const bool _requireConfirmation = false;
 	const std::shared_ptr<Show> _show;
 	const ComposeFeatures _features;
 	Ui::RoundRect _overBg;

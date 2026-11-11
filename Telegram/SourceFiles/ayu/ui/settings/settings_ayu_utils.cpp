@@ -11,16 +11,6 @@
 #include "core/application.h"
 #include "lang/lang_text_entity.h"
 #include "settings/settings_common.h"
-#include "styles/style_ayu_styles.h"
-#include "styles/style_chat_helpers.h"
-#include "styles/style_edit_peer_members.h"
-#include "styles/style_info.h"
-#include "styles/style_layers.h"
-#include "styles/style_menu_icons.h"
-#include "styles/style_settings.h"
-#include "styles/style_widgets.h"
-#include "ui/painter.h"
-#include "ui/vertical_list.h"
 #include "ui/boxes/confirm_box.h"
 #include "ui/boxes/single_choice_box.h"
 #include "ui/text/text_entity.h"
@@ -32,16 +22,63 @@
 #include "ui/wrap/padding_wrap.h"
 #include "ui/wrap/slide_wrap.h"
 #include "ui/wrap/vertical_layout.h"
+#include "ui/painter.h"
+#include "ui/vertical_list.h"
 #include "window/window_session_controller.h"
+
+#include "styles/style_ayu_styles.h"
+#include "styles/style_chat_helpers.h"
+#include "styles/style_edit_peer_members.h"
+#include "styles/style_info.h"
+#include "styles/style_layers.h"
+#include "styles/style_menu_icons.h"
+#include "styles/style_settings.h"
+#include "styles/style_widgets.h"
 
 #include <QGraphicsOpacityEffect>
 
-class PainterHighQualityEnabler;
-
 namespace Settings {
+namespace {
+
+constexpr auto kLockedOpacity = 0.4;
+
+void ApplyLockedOpacity(not_null<Ui::Checkbox*> checkbox, bool locked) {
+	if (locked) {
+		const auto effect = new QGraphicsOpacityEffect(checkbox);
+		effect->setOpacity(kLockedOpacity);
+		checkbox->setGraphicsEffect(effect);
+	} else {
+		checkbox->setGraphicsEffect(nullptr);
+	}
+}
+
+not_null<Button*> AddToggleInner(
+		not_null<Ui::VerticalLayout*> container,
+		rpl::producer<QString> text,
+		Fn<bool()> getter,
+		Fn<void(bool)> setter,
+		const style::SettingsButton &st,
+		Settings::IconDescriptor &&descriptor) {
+	const auto button = AddButtonWithIcon(
+		container,
+		std::move(text),
+		st,
+		std::move(descriptor));
+	button->toggleOn(
+		rpl::single(getter())
+	)->toggledValue(
+	) | rpl::filter([=](bool enabled) {
+		return (enabled != getter());
+	}) | rpl::on_next([=](bool enabled) {
+		setter(enabled);
+	}, container->lifetime());
+	return button;
+}
+
+} // namespace
 
 void ShowRestartPrompt(not_null<Window::SessionController*> controller) {
-	crl::on_main([=] {
+	crl::on_main(controller, [=] {
 		controller->show(Ui::MakeConfirmBox({
 			.text = tr::lng_settings_need_restart(),
 			.confirmed = [] { Core::Restart(); },
@@ -56,7 +93,7 @@ void AddBetaBadge(not_null<Button*> parent) {
 		parent.get(),
 		object_ptr<Ui::FlatLabel>(
 			parent,
-			rpl::single(QString("BETA")),
+			rpl::single(u"BETA"_q),
 			st::settingsPremiumNewBadge),
 		st::ayuBetaBadgePadding);
 	badge->show();
@@ -119,14 +156,15 @@ void SetupCopyLinkMenus(
 	}
 }
 
-not_null<Ui::RpWidget*> AddInnerToggle(not_null<Ui::VerticalLayout*> container,
-									   const style::SettingsButton &st,
-									   std::vector<not_null<Ui::AbstractCheckView*>> innerCheckViews,
-									   not_null<Ui::SlideWrap<>*> wrap,
-									   rpl::producer<QString> buttonLabel,
-									   bool toggledWhenAll,
-									   std::vector<Fn<bool()>> lockChecks,
-									   rpl::event_stream<> *lockChanges) {
+not_null<Ui::RpWidget*> AddInnerToggle(
+		not_null<Ui::VerticalLayout*> container,
+		const style::SettingsButton &st,
+		std::vector<not_null<Ui::AbstractCheckView*>> innerCheckViews,
+		not_null<Ui::SlideWrap<>*> wrap,
+		rpl::producer<QString> buttonLabel,
+		bool toggledWhenAll,
+		std::vector<Fn<bool()>> lockChecks,
+		rpl::event_stream<> *lockChanges) {
 	const auto button = container->add(object_ptr<Ui::SettingsButton>(
 		container,
 		nullptr,
@@ -137,12 +175,10 @@ not_null<Ui::RpWidget*> AddInnerToggle(not_null<Ui::VerticalLayout*> container,
 		nullptr,
 		st);
 
-	struct State final
-	{
+	struct State final {
 		State(const style::Toggle &st, Fn<void()> c)
-			: checkView(st, false, c) {
+		: checkView(st, false, c) {
 		}
-
 		Ui::ToggleView checkView;
 		Ui::Animations::Simple animation;
 		rpl::event_stream<> anyChanges;
@@ -151,39 +187,32 @@ not_null<Ui::RpWidget*> AddInnerToggle(not_null<Ui::VerticalLayout*> container,
 	};
 	const auto state = button->lifetime().make_state<State>(
 		st.toggle,
-		[=]
-		{
-			toggleButton->update();
-		});
+		[=] { toggleButton->update(); });
 	state->innerChecks = std::move(innerCheckViews);
 	state->lockChecks = std::move(lockChecks);
-	const auto countChecked = [=]
-	{
+	const auto isLocked = [=](size_t index) {
+		return (index < state->lockChecks.size())
+			&& state->lockChecks[index]
+			&& state->lockChecks[index]();
+	};
+	const auto countChecked = [=] {
 		return ranges::count_if(
 			state->innerChecks,
-			[](const auto &v)
-			{
-				return v->checked();
-			});
+			[](const auto &v) { return v->checked(); });
 	};
-	const auto countUnlockedChecked = [=]
-	{
+	const auto countUnlockedChecked = [=] {
 		auto count = 0;
-		for (auto i = 0u; i < state->innerChecks.size(); ++i) {
-			if (i < state->lockChecks.size() && state->lockChecks[i] && state->lockChecks[i]()) {
-				continue;
-			}
-			if (state->innerChecks[i]->checked()) {
+		for (auto i = size_t(); i < state->innerChecks.size(); ++i) {
+			if (!isLocked(i) && state->innerChecks[i]->checked()) {
 				++count;
 			}
 		}
 		return count;
 	};
-	const auto countTotal = [=]
-	{
-		auto total = static_cast<int>(state->innerChecks.size());
-		for (auto i = 0u; i < state->lockChecks.size(); ++i) {
-			if (state->lockChecks[i] && state->lockChecks[i]()) {
+	const auto countTotal = [=] {
+		auto total = int(state->innerChecks.size());
+		for (auto i = size_t(); i < state->lockChecks.size(); ++i) {
+			if (isLocked(i)) {
 				--total;
 			}
 		}
@@ -191,13 +220,13 @@ not_null<Ui::RpWidget*> AddInnerToggle(not_null<Ui::VerticalLayout*> container,
 	};
 	for (const auto &innerCheck : state->innerChecks) {
 		innerCheck->checkedChanges(
-		) | rpl::to_empty | start_to_stream(
+		) | rpl::to_empty | rpl::start_to_stream(
 			state->anyChanges,
 			button->lifetime());
 	}
 	if (lockChanges) {
 		lockChanges->events(
-		) | start_to_stream(
+		) | rpl::start_to_stream(
 			state->anyChanges,
 			button->lifetime());
 	}
@@ -205,84 +234,68 @@ not_null<Ui::RpWidget*> AddInnerToggle(not_null<Ui::VerticalLayout*> container,
 	{
 		const auto separator = Ui::CreateChild<Ui::RpWidget>(container.get());
 		separator->paintRequest(
-		) | on_next([=, bg = st.textBgOver]
-							{
-								auto p = QPainter(separator);
-								p.fillRect(separator->rect(), bg);
-							},
-							separator->lifetime());
+		) | rpl::on_next([=, bg = st.textBgOver] {
+			auto p = QPainter(separator);
+			p.fillRect(separator->rect(), bg);
+		}, separator->lifetime());
 		const auto separatorHeight = 2 * st.toggle.border
 			+ st.toggle.diameter;
 		button->geometryValue(
-		) | on_next([=](const QRect &r)
-							{
-								const auto w = st::rightsButtonToggleWidth;
-								constexpr auto kLineWidth = 1;
-								toggleButton->setGeometry(
-									r.x() + r.width() - w,
-									r.y(),
-									w,
-									r.height());
-								separator->setGeometry(
-									toggleButton->x() - kLineWidth,
-									r.y() + (r.height() - separatorHeight) / 2,
-									kLineWidth,
-									separatorHeight);
-							},
-							toggleButton->lifetime());
+		) | rpl::on_next([=](const QRect &r) {
+			const auto w = st::rightsButtonToggleWidth;
+			toggleButton->setGeometry(
+				r.x() + r.width() - w,
+				r.y(),
+				w,
+				r.height());
+			separator->setGeometry(
+				toggleButton->x() - st::lineWidth,
+				r.y() + (r.height() - separatorHeight) / 2,
+				st::lineWidth,
+				separatorHeight);
+		}, toggleButton->lifetime());
 
 		const auto checkWidget = Ui::CreateChild<Ui::RpWidget>(toggleButton);
 		checkWidget->resize(checkView->getSize());
 		checkWidget->paintRequest(
-		) | on_next([=]
-							{
-								auto p = QPainter(checkWidget);
-								checkView->paint(p, 0, 0, checkWidget->width());
-							},
-							checkWidget->lifetime());
+		) | rpl::on_next([=] {
+			auto p = QPainter(checkWidget);
+			checkView->paint(p, 0, 0, checkWidget->width());
+		}, checkWidget->lifetime());
 		toggleButton->sizeValue(
-		) | on_next([=](const QSize &s)
-							{
-								checkWidget->moveToRight(
-									st.toggleSkip,
-									(s.height() - checkWidget->height()) / 2);
-							},
-							toggleButton->lifetime());
+		) | rpl::on_next([=](const QSize &s) {
+			checkWidget->moveToRight(
+				st.toggleSkip,
+				(s.height() - checkWidget->height()) / 2);
+		}, toggleButton->lifetime());
 	}
 
 	const auto totalInnerChecks = state->innerChecks.size();
 
 	state->anyChanges.events_starting_with(
 		rpl::empty_value()
-	) | rpl::map(countUnlockedChecked) | on_next([=](int count)
-												 {
-													 const auto total = countTotal();
-													 if (toggledWhenAll) {
-														 checkView->setChecked(total > 0 && count == total,
-																			   anim::type::normal);
-													 } else {
-														 checkView->setChecked(count != 0,
-																			   anim::type::normal);
-													 }
-												 },
-												 toggleButton->lifetime());
+	) | rpl::map(countUnlockedChecked) | rpl::on_next([=](int count) {
+		const auto checked = toggledWhenAll
+			? (count > 0 && count == countTotal())
+			: (count != 0);
+		checkView->setChecked(checked, anim::type::normal);
+	}, toggleButton->lifetime());
 	checkView->setLocked(false);
 	checkView->finishAnimating();
 
 	const auto label = Ui::CreateChild<Ui::FlatLabel>(
 		button,
-		combine(
+		rpl::combine(
 			std::move(buttonLabel),
 			state->anyChanges.events_starting_with(
 				rpl::empty_value()
 			) | rpl::map(countChecked)
-		) | rpl::map([=](const QString &t, int checked)
-		{
+		) | rpl::map([=](const QString &t, int checked) {
 			auto count = tr::bold("  "
 				+ QString::number(checked)
 				+ '/'
 				+ QString::number(totalInnerChecks));
-			return TextWithEntities::Simple(t).append(std::move(count));
+			return tr::marked(t).append(std::move(count));
 		}),
 		st::boxLabel);
 	label->setAttribute(Qt::WA_TransparentForMouseEvents);
@@ -291,86 +304,75 @@ not_null<Ui::RpWidget*> AddInnerToggle(not_null<Ui::VerticalLayout*> container,
 		const auto &icon = st::permissionsExpandIcon;
 		arrow->resize(icon.size());
 		arrow->paintRequest(
-		) | on_next([=, &icon]
-							{
-								auto p = QPainter(arrow);
-								const auto center = QPointF(
-									icon.width() / 2.,
-									icon.height() / 2.);
-								const auto progress = state->animation.value(
-									wrap->toggled() ? 1. : 0.);
-								auto hq = std::optional<PainterHighQualityEnabler>();
-								if (progress > 0.) {
-									hq.emplace(p);
-									p.translate(center);
-									p.rotate(progress * 180.);
-									p.translate(-center);
-								}
-								icon.paint(p, 0, 0, arrow->width());
-							},
-							arrow->lifetime());
+		) | rpl::on_next([=, &icon] {
+			auto p = QPainter(arrow);
+			const auto center = QPointF(
+				icon.width() / 2.,
+				icon.height() / 2.);
+			const auto progress = state->animation.value(
+				wrap->toggled() ? 1. : 0.);
+			auto hq = std::optional<PainterHighQualityEnabler>();
+			if (progress > 0.) {
+				hq.emplace(p);
+				p.translate(center);
+				p.rotate(progress * 180.);
+				p.translate(-center);
+			}
+			icon.paint(p, 0, 0, arrow->width());
+		}, arrow->lifetime());
 	}
 	button->sizeValue(
-	) | on_next([=, &st](const QSize &s)
-						{
-							const auto labelLeft = st.padding.left();
-							const auto labelRight = s.width() - toggleButton->width();
+	) | rpl::on_next([=, &st](const QSize &s) {
+		const auto labelLeft = st.padding.left();
+		const auto labelRight = s.width() - toggleButton->width();
 
-							label->resizeToWidth(labelRight - labelLeft - arrow->width());
-							label->moveToLeft(
-								labelLeft,
-								(s.height() - label->height()) / 2);
-							arrow->moveToLeft(
-								std::min(
-									labelLeft + label->naturalWidth(),
-									labelRight - arrow->width()),
-								(s.height() - arrow->height()) / 2);
-						},
-						button->lifetime());
+		label->resizeToWidth(labelRight - labelLeft - arrow->width());
+		label->moveToLeft(
+			labelLeft,
+			(s.height() - label->height()) / 2);
+		arrow->moveToLeft(
+			std::min(
+				labelLeft + label->naturalWidth(),
+				labelRight - arrow->width()),
+			(s.height() - arrow->height()) / 2);
+	}, button->lifetime());
 	wrap->toggledValue(
-	) | rpl::skip(1) | on_next([=](bool toggled)
-									   {
-										   state->animation.start(
-											   [=]
-											   {
-												   arrow->update();
-											   },
-											   toggled ? 0. : 1.,
-											   toggled ? 1. : 0.,
-											   st::slideWrapDuration,
-											   anim::easeOutCubic);
-									   },
-									   button->lifetime());
+	) | rpl::skip(1) | rpl::on_next([=](bool toggled) {
+		state->animation.start(
+			[=] { arrow->update(); },
+			toggled ? 0. : 1.,
+			toggled ? 1. : 0.,
+			st::slideWrapDuration,
+			anim::easeOutCubic);
+	}, button->lifetime());
 	wrap->ease = anim::easeOutCubic;
 
 	button->clicks(
-	) | on_next([=]
-						{
-							wrap->toggle(!wrap->toggled(), anim::type::normal);
-						},
-						button->lifetime());
+	) | rpl::on_next([=] {
+		wrap->toggle(!wrap->toggled(), anim::type::normal);
+	}, button->lifetime());
 
 	toggleButton->clicks(
-	) | on_next([=]
-						{
-							const auto checked = !checkView->checked();
-							for (auto i = 0u; i < state->innerChecks.size(); ++i) {
-								if (i < state->lockChecks.size() && state->lockChecks[i] && state->lockChecks[i]()) {
-									continue;
-								}
-								state->innerChecks[i]->setChecked(checked, anim::type::normal);
-							}
-						},
-						toggleButton->lifetime());
+	) | rpl::on_next([=] {
+		const auto checked = !checkView->checked();
+		for (auto i = size_t(); i < state->innerChecks.size(); ++i) {
+			if (!isLocked(i)) {
+				state->innerChecks[i]->setChecked(
+					checked,
+					anim::type::normal);
+			}
+		}
+	}, toggleButton->lifetime());
 
 	return button;
 }
 
-CollapsibleToggleResult AddCollapsibleToggle(not_null<Ui::VerticalLayout*> container,
-						  rpl::producer<QString> title,
-						  std::vector<NestedEntry> checkboxes,
-						  bool toggledWhenAll,
-						  QString description) {
+CollapsibleToggleResult AddCollapsibleToggle(
+		not_null<Ui::VerticalLayout*> container,
+		rpl::producer<QString> title,
+		std::vector<NestedEntry> checkboxes,
+		bool toggledWhenAll,
+		QString description) {
 	struct CheckboxEntry {
 		not_null<Ui::AbstractCheckView*> checkView;
 		Ui::Checkbox *checkbox = nullptr;
@@ -392,11 +394,11 @@ CollapsibleToggleResult AddCollapsibleToggle(not_null<Ui::VerticalLayout*> conta
 	auto innerChecks = std::vector<not_null<Ui::AbstractCheckView*>>();
 	auto lockChecks = std::vector<Fn<bool()>>();
 
-	const auto hasAnyLock = ranges::any_of(cState->checkboxes, [](const NestedEntry &e) {
-		return e.lockGetter != nullptr;
-	});
+	const auto hasAnyLock = ranges::any_of(
+		cState->checkboxes,
+		[](const NestedEntry &e) { return e.lockGetter != nullptr; });
 
-	for (auto i = 0u; i < cState->checkboxes.size(); ++i) {
+	for (auto i = size_t(); i < cState->checkboxes.size(); ++i) {
 		const auto &entry = cState->checkboxes[i];
 		const auto checkbox = verticalLayout->add(
 			object_ptr<Ui::Checkbox>(
@@ -409,20 +411,17 @@ CollapsibleToggleResult AddCollapsibleToggle(not_null<Ui::VerticalLayout*> conta
 			verticalLayout,
 			st::defaultRippleAnimation);
 		button->stackUnder(checkbox);
-		combine(
+		rpl::combine(
 			verticalLayout->widthValue(),
 			checkbox->geometryValue()
-		) | on_next([=](int w, const QRect &r)
-							{
-								button->setGeometry(0, r.y(), w, r.height());
-							},
-							button->lifetime());
+		) | rpl::on_next([=](int w, const QRect &r) {
+			button->setGeometry(0, r.y(), w, r.height());
+		}, button->lifetime());
 		checkbox->setAttribute(Qt::WA_TransparentForMouseEvents);
 		const auto checkView = checkbox->checkView();
 
 		const auto idx = i;
-		button->setClickedCallback([=]
-		{
+		button->setClickedCallback([=] {
 			const auto &e = cState->checkboxes[idx];
 			if (e.lockGetter && e.lockSetter) {
 				if (button->clickModifiers() & Qt::ShiftModifier) {
@@ -435,20 +434,16 @@ CollapsibleToggleResult AddCollapsibleToggle(not_null<Ui::VerticalLayout*> conta
 								++lockedCount;
 							}
 						}
-						if (lockedCount + 1 >= static_cast<int>(cState->checkboxes.size())) {
+						const auto total = int(cState->checkboxes.size());
+						if (lockedCount + 1 >= total) {
 							return;
 						}
 					}
 					e.lockSetter(!currentlyLocked);
 					// Update opacity.
-					const auto &ce = cState->entries[idx];
-					if (!currentlyLocked) {
-						auto *effect = new QGraphicsOpacityEffect(ce.checkbox);
-						effect->setOpacity(0.4);
-						ce.checkbox->setGraphicsEffect(effect);
-					} else {
-						ce.checkbox->setGraphicsEffect(nullptr);
-					}
+					ApplyLockedOpacity(
+						cState->entries[idx].checkbox,
+						!currentlyLocked);
 					cState->lockChanges.fire({});
 					return;
 				}
@@ -463,19 +458,15 @@ CollapsibleToggleResult AddCollapsibleToggle(not_null<Ui::VerticalLayout*> conta
 		});
 
 		checkView->checkedValue(
-		) | on_next([=](bool enabled)
-							{
-								cState->checkboxes[idx].setter(enabled);
-							},
-							container->lifetime());
+		) | rpl::on_next([=](bool enabled) {
+			cState->checkboxes[idx].setter(enabled);
+		}, container->lifetime());
 
 		cState->entries.push_back(CheckboxEntry{ checkView, checkbox, button });
 		innerChecks.push_back(checkView);
 
 		if (hasAnyLock) {
-			lockChecks.push_back(entry.lockGetter
-				? entry.lockGetter
-				: Fn<bool()>(nullptr));
+			lockChecks.push_back(entry.lockGetter);
 		}
 	}
 
@@ -485,12 +476,10 @@ CollapsibleToggleResult AddCollapsibleToggle(not_null<Ui::VerticalLayout*> conta
 	}
 
 	// Apply initial lock visuals.
-	for (auto i = 0u; i < cState->entries.size(); ++i) {
+	for (auto i = size_t(); i < cState->entries.size(); ++i) {
 		const auto &entry = cState->checkboxes[i];
 		if (entry.lockGetter && entry.lockGetter()) {
-			auto *effect = new QGraphicsOpacityEffect(cState->entries[i].checkbox);
-			effect->setOpacity(0.4);
-			cState->entries[i].checkbox->setGraphicsEffect(effect);
+			ApplyLockedOpacity(cState->entries[i].checkbox, true);
 		}
 	}
 
@@ -507,27 +496,22 @@ CollapsibleToggleResult AddCollapsibleToggle(not_null<Ui::VerticalLayout*> conta
 		&cState->lockChanges);
 	container->add(std::move(wrap));
 	container->widthValue(
-	) | on_next([=](int w)
-						{
-							raw->resizeToWidth(w);
-						},
-						raw->lifetime());
+	) | rpl::on_next([=](int w) {
+		raw->resizeToWidth(w);
+	}, raw->lifetime());
 
 	return {
 		.refresh = [cState] {
-			for (auto i = 0u; i < cState->entries.size(); ++i) {
-				cState->entries[i].checkView->setChecked(
-					cState->checkboxes[i].getter(), anim::type::normal);
-				// Refresh lock visuals.
+			for (auto i = size_t(); i < cState->entries.size(); ++i) {
 				const auto &entry = cState->checkboxes[i];
+				cState->entries[i].checkView->setChecked(
+					entry.getter(),
+					anim::type::normal);
+				// Refresh lock visuals.
 				if (entry.lockGetter) {
-					if (entry.lockGetter()) {
-						auto *effect = new QGraphicsOpacityEffect(cState->entries[i].checkbox);
-						effect->setOpacity(0.4);
-						cState->entries[i].checkbox->setGraphicsEffect(effect);
-					} else {
-						cState->entries[i].checkbox->setGraphicsEffect(nullptr);
-					}
+					ApplyLockedOpacity(
+						cState->entries[i].checkbox,
+						entry.lockGetter());
 				}
 			}
 		},
@@ -535,61 +519,62 @@ CollapsibleToggleResult AddCollapsibleToggle(not_null<Ui::VerticalLayout*> conta
 	};
 }
 
-not_null<Button*> AddChooseButtonWithIconAndRightTextInner(not_null<Ui::VerticalLayout*> container,
-											  not_null<Window::SessionController*> controller,
-											  int initialState,
-											  std::vector<QString> options,
-											  rpl::producer<QString> text,
-											  rpl::producer<QString> boxTitle,
-											  const style::SettingsButton &st,
-											  Settings::IconDescriptor &&descriptor,
-											  const Fn<void(int)> &setter) {
-	auto reactiveVal = container->lifetime().make_state<rpl::variable<int>>(initialState);
+QString OptionAt(const std::vector<QString> &options, int index) {
+	return (index >= 0 && index < int(options.size()))
+		? options[index]
+		: QString();
+}
 
-	rpl::producer<QString> rightTextReactive = reactiveVal->value() | rpl::map(
-		[=](int val)
-		{
-			return options[val];
-		});
+not_null<Button*> AddChooseButtonWithIconAndRightTextInner(
+		not_null<Ui::VerticalLayout*> container,
+		not_null<Window::SessionController*> controller,
+		int initialState,
+		std::vector<QString> options,
+		rpl::producer<QString> text,
+		rpl::producer<QString> boxTitle,
+		const style::SettingsButton &st,
+		Settings::IconDescriptor &&descriptor,
+		const Fn<void(int)> &setter) {
+	const auto reactiveVal = container->lifetime(
+	).make_state<rpl::variable<int>>(initialState);
+
+	auto rightTextReactive = reactiveVal->value(
+	) | rpl::map([=](int val) {
+		return OptionAt(options, val);
+	});
 
 	const auto button = Settings::AddButtonWithLabel(
 		container,
 		std::move(text),
-		rightTextReactive,
+		std::move(rightTextReactive),
 		st,
 		std::move(descriptor));
-	button->addClickHandler(
-		[=]
-		{
-			controller->show(Box(
-				[=](not_null<Ui::GenericBox*> box)
-				{
-					const auto save = [=](int index) mutable
-					{
-						setter(index);
-
-						reactiveVal->force_assign(index);
-					};
-					SingleChoiceBox(box,
-									{
-										.title = boxTitle,
-										.options = options,
-										.initialSelection = reactiveVal->current(),
-										.callback = save,
-									});
-				}));
-		});
+	button->addClickHandler([=] {
+		controller->show(Box([=](not_null<Ui::GenericBox*> box) {
+			const auto save = [=](int index) {
+				setter(index);
+				reactiveVal->force_assign(index);
+			};
+			SingleChoiceBox(box, {
+				.title = boxTitle,
+				.options = options,
+				.initialSelection = reactiveVal->current(),
+				.callback = save,
+			});
+		}));
+	});
 	return button;
 }
 
-void AddChooseButtonWithIconAndRightText(not_null<Ui::VerticalLayout*> container,
-										 not_null<Window::SessionController*> controller,
-										 int initialState,
-										 std::vector<QString> options,
-										 rpl::producer<QString> text,
-										 rpl::producer<QString> boxTitle,
-										 const style::icon &icon,
-										 const Fn<void(int)> &setter) {
+void AddChooseButtonWithIconAndRightText(
+		not_null<Ui::VerticalLayout*> container,
+		not_null<Window::SessionController*> controller,
+		int initialState,
+		std::vector<QString> options,
+		rpl::producer<QString> text,
+		rpl::producer<QString> boxTitle,
+		const style::icon &icon,
+		const Fn<void(int)> &setter) {
 	AddChooseButtonWithIconAndRightTextInner(
 		container,
 		controller,
@@ -598,17 +583,18 @@ void AddChooseButtonWithIconAndRightText(not_null<Ui::VerticalLayout*> container
 		std::move(text),
 		std::move(boxTitle),
 		st::settingsButton,
-		{&icon},
+		{ &icon },
 		setter);
 }
 
-void AddChooseButtonWithIconAndRightText(not_null<Ui::VerticalLayout*> container,
-										 not_null<Window::SessionController*> controller,
-										 int initialState,
-										 std::vector<QString> options,
-										 rpl::producer<QString> text,
-										 rpl::producer<QString> boxTitle,
-										 const Fn<void(int)> &setter) {
+void AddChooseButtonWithIconAndRightText(
+		not_null<Ui::VerticalLayout*> container,
+		not_null<Window::SessionController*> controller,
+		int initialState,
+		std::vector<QString> options,
+		rpl::producer<QString> text,
+		rpl::producer<QString> boxTitle,
+		const Fn<void(int)> &setter) {
 	AddChooseButtonWithIconAndRightTextInner(
 		container,
 		controller,
@@ -619,34 +605,6 @@ void AddChooseButtonWithIconAndRightText(not_null<Ui::VerticalLayout*> container
 		st::settingsButtonNoIcon,
 		{},
 		setter);
-}
-
-not_null<Button*> AddToggleInner(
-		not_null<Ui::VerticalLayout*> container,
-		rpl::producer<QString> text,
-		Fn<bool()> getter,
-		Fn<void(bool)> setter,
-		const style::SettingsButton &st,
-		Settings::IconDescriptor &&descriptor) {
-	const auto button = AddButtonWithIcon(
-		container,
-		std::move(text),
-		st,
-		std::move(descriptor));
-	button->toggleOn(
-		rpl::single(getter())
-	)->toggledValue(
-	) | rpl::filter(
-		[=](bool enabled)
-		{
-			return (enabled != getter());
-		}) | rpl::on_next(
-		[=](bool enabled)
-		{
-			setter(enabled);
-		},
-		container->lifetime());
-	return button;
 }
 
 not_null<Button*> AddToggle(

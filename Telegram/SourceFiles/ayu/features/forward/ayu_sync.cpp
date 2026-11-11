@@ -122,7 +122,7 @@ void ReleaseDocumentDownloadConsumer(
 	}
 }
 
-[[nodiscard]] DownloadWaitResult WaitForDownload(
+DownloadWaitResult WaitForDownload(
 		TimedCountDownLatch &done,
 		std::chrono::milliseconds timeout,
 		const Fn<bool()> &cancelled) {
@@ -288,8 +288,8 @@ qint64 fileSize(const QString &path) {
 	if (path.isEmpty()) {
 		return 0;
 	}
-	QFile file(path);
-	return file.exists() ? file.size() : 0;
+	const auto info = QFileInfo(path);
+	return info.exists() ? info.size() : 0;
 }
 
 DocumentPaths loadDocuments(
@@ -426,14 +426,14 @@ QString loadDocumentSync(
 	return FileHasExactSize(path, expectedSize) ? path : QString();
 }
 
-void forwardMessagesSync(not_null<Main::Session*> session,
-						 const std::vector<FullMsgId> &ids,
-						 const ApiWrap::SendAction &action,
-						 Data::ForwardOptions options) {
+void forwardMessagesSync(
+		not_null<Main::Session*> session,
+		const std::vector<FullMsgId> &ids,
+		const ApiWrap::SendAction &action,
+		Data::ForwardOptions options) {
 	auto latch = std::make_shared<TimedCountDownLatch>(1);
 
-	crl::on_main([=]
-	{
+	crl::on_main([=] {
 		auto items = HistoryItemsList();
 		items.reserve(ids.size());
 		for (const auto &id : ids) {
@@ -445,14 +445,11 @@ void forwardMessagesSync(not_null<Main::Session*> session,
 			latch->countDown();
 			return;
 		}
-		session->api().forwardMessages(Data::ResolvedForwardDraft(std::move(items), options),
-									   action,
-									   [=]
-									   {
-										   latch->countDown();
-									   });
+		session->api().forwardMessages(
+			Data::ResolvedForwardDraft(std::move(items), options),
+			action,
+			[=] { latch->countDown(); });
 	});
-
 
 	latch->await(std::chrono::minutes(1));
 }
@@ -470,8 +467,7 @@ void loadPhotoSync(
 	auto latch = std::make_shared<TimedCountDownLatch>(1);
 	auto lifetime = std::make_shared<rpl::lifetime>();
 
-	crl::on_main([=]
-	{
+	crl::on_main([=] {
 		const auto view = photo->createMediaView();
 		if (!view) {
 			latch->countDown();
@@ -479,8 +475,7 @@ void loadPhotoSync(
 		}
 		view->wanted(Data::PhotoSize::Large, origin);
 
-		const auto saveToFiles = [=]
-		{
+		const auto saveToFiles = [=] {
 			view->saveToFile(filePath(session, photo));
 		};
 
@@ -490,28 +485,26 @@ void loadPhotoSync(
 			return;
 		}
 
-		session->downloaderTaskFinished() | rpl::filter([=]
-		{
+		session->downloaderTaskFinished(
+		) | rpl::filter([=] {
 			return view->loaded();
-		}) | rpl::on_next([=]
-								  {
-									  saveToFiles();
-									  latch->countDown();
-								  },
-								  *lifetime);
+		}) | rpl::on_next([=] {
+			saveToFiles();
+			latch->countDown();
+		}, *lifetime);
 	});
 
-	(void)WaitForDownload(*latch, std::chrono::minutes(5), cancelled);
-	crl::on_main([lifetime = base::take(lifetime)]
-	{
+	WaitForDownload(*latch, std::chrono::minutes(5), cancelled);
+	crl::on_main([lifetime = base::take(lifetime)] {
 		lifetime->destroy();
 	});
 }
 
-void sendMessageSync(not_null<Main::Session*> session, Api::MessageToSend &&message) {
+void sendMessageSync(
+		not_null<Main::Session*> session,
+		Api::MessageToSend &&message) {
 	const auto action = message.action;
-	crl::on_main([=, message = std::move(message)]() mutable
-	{
+	crl::on_main([=, message = std::move(message)]() mutable {
 		// we cannot send events to objects
 		// owned by a different thread
 		// because sendMessage updates UI too
@@ -519,45 +512,45 @@ void sendMessageSync(not_null<Main::Session*> session, Api::MessageToSend &&mess
 		session->api().sendMessage(std::move(message));
 	});
 
-
 	waitForMsgSync(session, action);
 }
 
-void waitForMsgSync(not_null<Main::Session*> session, const Api::SendAction &action) {
+void waitForMsgSync(
+		not_null<Main::Session*> session,
+		const Api::SendAction &action) {
 	auto latch = std::make_shared<TimedCountDownLatch>(1);
 	auto lifetime = std::make_shared<rpl::lifetime>();
 
-	crl::on_main([=]
-	{
-		session->data().itemIdChanged()
-			| rpl::filter([=](const Data::Session::IdChange &update)
-			{
-				return action.history->peer->id == update.newId.peer;
-			}) | rpl::on_next([=]
-									  {
-										  latch->countDown();
-									  },
-									  *lifetime);
+	crl::on_main([=] {
+		session->data().itemIdChanged(
+		) | rpl::filter([=](const Data::Session::IdChange &update) {
+			return action.history->peer->id == update.newId.peer;
+		}) | rpl::on_next([=] {
+			latch->countDown();
+		}, *lifetime);
 	});
 
 	latch->await(std::chrono::minutes(5));
-	crl::on_main([lifetime = base::take(lifetime)]
-	{
+	crl::on_main([lifetime = base::take(lifetime)] {
 		lifetime->destroy();
 	});
 }
 
-void sendDocumentSync(not_null<Main::Session*> session,
-					  Ui::PreparedGroup &group,
-					  SendMediaType type,
-					  TextWithTags &&caption,
-					  const Api::SendAction &action) {
+void sendDocumentSync(
+		not_null<Main::Session*> session,
+		Ui::PreparedGroup &group,
+		SendMediaType type,
+		TextWithTags &&caption,
+		const Api::SendAction &action) {
 	auto groupId = std::make_shared<SendingAlbum>();
 	groupId->groupId = base::RandomValue<uint64>();
 
-	crl::on_main([=, lst = std::move(group.list), caption = std::move(caption)]() mutable
-	{
-		auto size = lst.files.size();
+	crl::on_main([
+		=,
+		lst = std::move(group.list),
+		caption = std::move(caption)
+	]() mutable {
+		const auto size = lst.files.size();
 		if (!lst.files.empty()) {
 			lst.files.front().caption = std::move(caption);
 		}
@@ -571,41 +564,42 @@ void sendDocumentSync(not_null<Main::Session*> session,
 	waitForMsgSync(session, action);
 }
 
-void sendStickerSync(not_null<Main::Session*> session,
-					 Api::MessageToSend &&message,
-					 not_null<DocumentData*> document) {
+void sendStickerSync(
+		not_null<Main::Session*> session,
+		Api::MessageToSend &&message,
+		not_null<DocumentData*> document) {
 	const auto action = message.action;
-	crl::on_main([=, message = std::move(message)]() mutable
-	{
+	crl::on_main([=, message = std::move(message)]() mutable {
 		Api::SendExistingDocument(std::move(message), document, std::nullopt);
 	});
 
 	waitForMsgSync(session, action);
 }
 
-void sendVoiceSync(not_null<Main::Session*> session,
-				   const QByteArray &data,
-				   int64_t duration,
-				   bool video,
-				   Api::MessageToSend &&message) {
+void sendVoiceSync(
+		not_null<Main::Session*> session,
+		const QByteArray &data,
+		int64_t duration,
+		bool video,
+		Api::MessageToSend &&message) {
 	const auto action = message.action;
 
-	crl::on_main([=]
-	{
+	crl::on_main([=] {
 		const auto to = FileLoadTo(
 			action.history->peer->id,
 			action.options,
 			action.replyTo,
 			action.replaceMediaOf);
-		session->api().fileLoader()->addTask(std::make_unique<FileLoadTask>(FileLoadTask::VoiceArgs{
-			.session = session,
-			.voice = data,
-			.duration = duration,
-			.waveform = QVector<signed char>(),
-			.video = video,
-			.to = to,
-			.caption = message.textWithTags
-		}));
+		session->api().fileLoader()->addTask(
+			std::make_unique<FileLoadTask>(FileLoadTask::VoiceArgs{
+				.session = session,
+				.voice = data,
+				.duration = duration,
+				.waveform = QVector<signed char>(),
+				.video = video,
+				.to = to,
+				.caption = message.textWithTags,
+			}));
 	});
 	waitForMsgSync(session, action);
 }
@@ -613,8 +607,8 @@ void sendVoiceSync(not_null<Main::Session*> session,
 namespace {
 
 [[nodiscard]] MTPInputMedia UploadedInputMedia(
-	const std::shared_ptr<FilePrepareResult> &prepared,
-	const Api::RemoteFileInfo &info) {
+		const std::shared_ptr<FilePrepareResult> &prepared,
+		const Api::RemoteFileInfo &info) {
 	if (prepared->type == SendMediaType::Photo) {
 		return MTP_inputMediaUploadedPhoto(
 			MTP_flags(0),
@@ -625,15 +619,13 @@ namespace {
 	}
 
 	auto attributes = QVector<MTPDocumentAttribute>();
-	prepared->document.match([&](const MTPDdocument &data)
-							 {
-								 attributes = data.vattributes().v;
-							 },
-							 [](const auto &)
-							 {
-							 });
+	prepared->document.match([&](const MTPDdocument &data) {
+		attributes = data.vattributes().v;
+	}, [](const auto &) {
+	});
 	if (attributes.isEmpty()) {
-		attributes.push_back(MTP_documentAttributeFilename(MTP_string(prepared->filename)));
+		attributes.push_back(
+			MTP_documentAttributeFilename(MTP_string(prepared->filename)));
 	}
 
 	using Flag = MTPDinputMediaUploadedDocument::Flag;
@@ -658,12 +650,13 @@ namespace {
 
 } // namespace
 
-UploadedFile uploadFileSync(not_null<Main::Session*> session,
-							not_null<PeerData*> peer,
-							const QString &path,
-							SendMediaType type,
-							bool forceFile,
-							const QString &displayName) {
+UploadedFile uploadFileSync(
+		not_null<Main::Session*> session,
+		not_null<PeerData*> peer,
+		const QString &path,
+		SendMediaType type,
+		bool forceFile,
+		const QString &displayName) {
 	if (path.isEmpty() || !QFile::exists(path)) {
 		return {};
 	}
@@ -688,19 +681,18 @@ UploadedFile uploadFileSync(not_null<Main::Session*> session,
 	auto uploadLatch = std::make_shared<TimedCountDownLatch>(1);
 	auto lifetime = std::make_shared<rpl::lifetime>();
 
-	crl::on_main([=]
-	{
-		const auto uploadId = FullMsgId(peer->id, session->data().nextLocalMessageId());
-		const auto ready = [=](const Storage::UploadedMedia &data)
-		{
+	crl::on_main([=] {
+		const auto uploadId = FullMsgId(
+			peer->id,
+			session->data().nextLocalMessageId());
+		const auto ready = [=](const Storage::UploadedMedia &data) {
 			if (data.fullId != uploadId) {
 				return;
 			}
 			*info = data.info;
 			uploadLatch->countDown();
 		};
-		const auto failed = [=](const FullMsgId &id)
-		{
+		const auto failed = [=](const FullMsgId &id) {
 			if (id == uploadId) {
 				uploadLatch->countDown();
 			}
@@ -715,8 +707,7 @@ UploadedFile uploadFileSync(not_null<Main::Session*> session,
 	});
 
 	const auto uploadFinished = uploadLatch->await(std::chrono::minutes(30));
-	crl::on_main([lifetime = base::take(lifetime)]
-	{
+	crl::on_main([lifetime = base::take(lifetime)] {
 		lifetime->destroy();
 	});
 
@@ -727,35 +718,28 @@ UploadedFile uploadFileSync(not_null<Main::Session*> session,
 	const auto result = std::make_shared<UploadedFile>();
 	auto mediaLatch = std::make_shared<TimedCountDownLatch>(1);
 
-	crl::on_main([=]
-	{
+	crl::on_main([=] {
 		session->api().request(MTPmessages_UploadMedia(
 			MTP_flags(0),
 			MTPstring(),
 			peer->input(),
 			UploadedInputMedia(prepared, **info)
-		)).done([=](const MTPMessageMedia &media)
-		{
-			media.match([&](const MTPDmessageMediaPhoto &data)
-						{
-							const auto photo = data.vphoto();
-							if (photo && photo->type() == mtpc_photo) {
-								result->photo = session->data().processPhoto(*photo);
-							}
-						},
-						[&](const MTPDmessageMediaDocument &data)
-						{
-							const auto document = data.vdocument();
-							if (document && document->type() == mtpc_document) {
-								result->document = session->data().processDocument(*document);
-							}
-						},
-						[](const auto &)
-						{
-						});
+		)).done([=](const MTPMessageMedia &media) {
+			media.match([&](const MTPDmessageMediaPhoto &data) {
+				const auto photo = data.vphoto();
+				if (photo && photo->type() == mtpc_photo) {
+					result->photo = session->data().processPhoto(*photo);
+				}
+			}, [&](const MTPDmessageMediaDocument &data) {
+				const auto document = data.vdocument();
+				if (document && document->type() == mtpc_document) {
+					result->document = session->data().processDocument(
+						*document);
+				}
+			}, [](const auto &) {
+			});
 			mediaLatch->countDown();
-		}).fail([=](const MTP::Error &)
-		{
+		}).fail([=](const MTP::Error &) {
 			mediaLatch->countDown();
 		}).send();
 	});
@@ -766,13 +750,13 @@ UploadedFile uploadFileSync(not_null<Main::Session*> session,
 }
 
 std::shared_ptr<const Iv::RichPage> loadFullRichPageSync(
-	not_null<Main::Session*> session,
-	FullMsgId itemId) {
-	const auto resolved = std::make_shared<std::shared_ptr<const Iv::RichPage>>();
+		not_null<Main::Session*> session,
+		FullMsgId itemId) {
+	const auto resolved = std::make_shared<
+		std::shared_ptr<const Iv::RichPage>>();
 	auto latch = std::make_shared<TimedCountDownLatch>(1);
 
-	crl::on_main([=]
-	{
+	crl::on_main([=] {
 		const auto item = session->data().message(itemId);
 		if (!item) {
 			latch->countDown();
@@ -800,11 +784,9 @@ std::shared_ptr<const Iv::RichPage> loadFullRichPageSync(
 		session->api().request(MTPmessages_GetRichMessage(
 			peer->input(),
 			MTP_int(itemId.msg)
-		)).done([=](const MTPmessages_Messages &result)
-		{
+		)).done([=](const MTPmessages_Messages &result) {
 			auto full = std::shared_ptr<const Iv::RichPage>();
-			const auto process = [&](const auto &data)
-			{
+			const auto process = [&](const auto &data) {
 				session->data().processUsers(data.vusers());
 				session->data().processChats(data.vchats());
 				peer->processTopics(data.vtopics());
@@ -822,20 +804,15 @@ std::shared_ptr<const Iv::RichPage> loadFullRichPageSync(
 					break;
 				}
 			};
-			result.match([](const MTPDmessages_messagesNotModified &)
-						 {
-						 },
-						 [&](const MTPDmessages_channelMessages &data)
-						 {
-							 process(data);
-							 if (const auto channel = peer->asChannel()) {
-								 channel->ptsReceived(data.vpts().v);
-							 }
-						 },
-						 [&](const auto &data)
-						 {
-							 process(data);
-						 });
+			result.match([](const MTPDmessages_messagesNotModified &) {
+			}, [&](const MTPDmessages_channelMessages &data) {
+				process(data);
+				if (const auto channel = peer->asChannel()) {
+					channel->ptsReceived(data.vpts().v);
+				}
+			}, [&](const auto &data) {
+				process(data);
+			});
 			if (full) {
 				if (const auto current = session->data().message(itemId)) {
 					current->setFullRichPage(full);
@@ -843,8 +820,7 @@ std::shared_ptr<const Iv::RichPage> loadFullRichPageSync(
 				*resolved = full;
 			}
 			latch->countDown();
-		}).fail([=](const MTP::Error &)
-		{
+		}).fail([=](const MTP::Error &) {
 			latch->countDown();
 		}).send();
 	});
@@ -854,14 +830,14 @@ std::shared_ptr<const Iv::RichPage> loadFullRichPageSync(
 	return finished ? *resolved : nullptr;
 }
 
-bool sendRichMessageSync(not_null<Main::Session*> session,
-						 const MTPInputRichMessage &richMessage,
-						 const Api::SendAction &action) {
+bool sendRichMessageSync(
+		not_null<Main::Session*> session,
+		const MTPInputRichMessage &richMessage,
+		const Api::SendAction &action) {
 	const auto sent = std::make_shared<bool>(false);
 	auto latch = std::make_shared<TimedCountDownLatch>(1);
 
-	crl::on_main([=]
-	{
+	crl::on_main([=] {
 		auto sending = action;
 		sending.options.scheduled = 0;
 		sending.options.scheduleRepeatPeriod = 0;
@@ -912,14 +888,13 @@ bool sendRichMessageSync(not_null<Main::Session*> session,
 			MTP_long(starsPaid),
 			Api::SuggestToMTP(sending.options.suggest),
 			richMessage
-		)).done([=](const MTPUpdates &result)
-		{
+		)).done([=](const MTPUpdates &result) {
 			session->api().applyUpdates(result);
 			*sent = true;
 			latch->countDown();
-		}).fail([=](const MTP::Error &error)
-		{
-			LOG(("AyuForward: rich message send failed: %1").arg(error.type()));
+		}).fail([=](const MTP::Error &error) {
+			LOG(("AyuForward: rich message send failed: %1"
+				).arg(error.type()));
 			latch->countDown();
 		}).send();
 	});

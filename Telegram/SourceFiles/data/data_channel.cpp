@@ -145,7 +145,10 @@ void ChannelData::setName(
 	if (settings.filterZalgo()) {
 		filteredName = filterZalgo(filteredName);
 	}
-	updateNameDelayed(filteredName.isEmpty() ? name() : filteredName, {}, newUsername);
+	updateNameDelayed(
+		filteredName.isEmpty() ? name() : filteredName,
+		{},
+		newUsername);
 }
 
 void ChannelData::setUsername(const QString &username) {

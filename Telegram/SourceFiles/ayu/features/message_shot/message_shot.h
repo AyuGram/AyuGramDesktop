@@ -49,10 +49,19 @@ QColor makeDefaultBackgroundColor();
 	not_null<Window::SessionController*> controller,
 	QSize size);
 
-void Make(not_null<QWidget*> box, const ShotConfig &config, const Fn<void(QImage&,bool)>& callback);
+void Make(
+	not_null<QWidget*> box,
+	const ShotConfig &config,
+	const Fn<void(QImage&, bool)> &callback);
 
-void Wrapper(not_null<HistoryView::ListWidget*> widget, Fn<void()> clearSelected);
-void Wrapper(not_null<HistoryInner*> widget, Fn<void()> clearSelected);
-void Wrapper(not_null<MessageHistory::InnerWidget*> widget, Fn<void()> clearSelected);
+void Wrapper(
+	not_null<HistoryView::ListWidget*> widget,
+	Fn<void()> clearSelected);
+void Wrapper(
+	not_null<HistoryInner*> widget,
+	Fn<void()> clearSelected);
+void Wrapper(
+	not_null<MessageHistory::InnerWidget*> widget,
+	Fn<void()> clearSelected);
 
-}
+} // namespace AyuFeatures::MessageShot

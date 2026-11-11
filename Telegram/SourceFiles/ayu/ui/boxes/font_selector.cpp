@@ -15,17 +15,11 @@
 #include "main/main_session.h"
 #include "settings/settings_common.h"
 #include "storage/localstorage.h"
-#include "styles/style_boxes.h"
-#include "styles/style_chat_helpers.h"
-#include "styles/style_layers.h"
-#include "styles/style_passport.h"
 #include "ui/boxes/confirm_box.h"
 #include "ui/effects/ripple_animation.h"
-#include "ui/painter.h"
 #include "ui/text/text_entity.h"
 #include "ui/text/text_options.h"
 #include "ui/toast/toast.h"
-#include "ui/ui_utility.h"
 #include "ui/widgets/box_content_divider.h"
 #include "ui/widgets/checkbox.h"
 #include "ui/widgets/dropdown_menu.h"
@@ -34,21 +28,27 @@
 #include "ui/widgets/scroll_area.h"
 #include "ui/wrap/slide_wrap.h"
 #include "ui/wrap/vertical_layout.h"
+#include "ui/painter.h"
+#include "ui/ui_utility.h"
 #include "window/window_session_controller.h"
+
+#include "styles/style_boxes.h"
+#include "styles/style_chat_helpers.h"
+#include "styles/style_layers.h"
+#include "styles/style_passport.h"
 
 #include <QApplication>
 #include <QFontDatabase>
 
-struct Font
-{
+namespace AyuUi {
+namespace {
+
+struct Font {
 	QString FontName;
 	QString id;
 };
 
-namespace AyuUi {
-
-class Rows : public Ui::RpWidget
-{
+class Rows : public Ui::RpWidget {
 public:
 	Rows(
 		QWidget *parent,
@@ -76,8 +76,7 @@ protected:
 	void leaveEventHook(QEvent *e) override;
 
 private:
-	struct Row
-	{
+	struct Row {
 		Font data;
 		Ui::Text::String title = {st::boxWideWidth / 2};
 		Ui::Text::String description = {st::boxWideWidth / 2};
@@ -93,8 +92,7 @@ private:
 		bool removed = false;
 	};
 
-	struct RowSelection
-	{
+	struct RowSelection {
 		int index = 0;
 
 		inline bool operator==(const RowSelection &other) const {
@@ -172,8 +170,7 @@ private:
 
 };
 
-class Content : public Ui::RpWidget
-{
+class Content : public Ui::RpWidget {
 public:
 	Content(
 		QWidget *parent,
@@ -203,18 +200,12 @@ private:
 
 std::vector<Font> PrepareFonts() {
 	auto fonts = std::vector<Font>();
-	QFontDatabase base;
-
-	for (const auto &font : base.families()) {
-		Font fontItem = {
+	for (const auto &font : QFontDatabase::families()) {
+		fonts.push_back(Font{
 			.FontName = font,
-			.id = font
-		};
-
-		fonts.push_back(fontItem);
+			.id = font,
+		});
 	}
-
-
 	return fonts;
 }
 
@@ -222,7 +213,8 @@ Rows::Rows(
 	QWidget *parent,
 	const std::vector<Font> &data,
 	const QString &chosen)
-	: RpWidget(parent), _chosen(chosen) {
+: RpWidget(parent)
+, _chosen(chosen) {
 	const auto descriptionOptions = TextParseOptions{
 		TextParseMultiline,
 		0,
@@ -236,10 +228,7 @@ Rows::Rows(
 		row.check = std::make_unique<Ui::RadioView>(
 			st::langsRadio,
 			(row.data.id == _chosen),
-			[=, row = &row]
-			{
-				repaint(*row);
-			});
+			[=, row = &row] { repaint(*row); });
 		row.title.setText(
 			st::defaultTextStyle,
 			item.FontName,
@@ -259,8 +248,7 @@ void Rows::mouseMoveEvent(QMouseEvent *e) {
 	}
 	_mouseSelection = true;
 	_globalMousePosition = position;
-	const auto index = [&]
-	{
+	const auto index = [&] {
 		const auto y = e->pos().y();
 		if (y < 0) {
 			return -1;
@@ -315,24 +303,17 @@ void Rows::ensureRippleBySelection(not_null<Row*> row, Selection selected) {
 	ripple = std::make_unique<Ui::RippleAnimation>(
 		st::defaultRippleAnimation,
 		std::move(mask),
-		[=]
-		{
-			repaintChecked(row);
-		});
+		[=] { repaintChecked(row); });
 }
 
 void Rows::mouseReleaseEvent(QMouseEvent *e) {
 	const auto pressed = _pressed;
 	updatePressed({});
 	if (pressed == _selected) {
-		v::match(pressed,
-				 [&](RowSelection data)
-				 {
-					 activateByIndex(data.index);
-				 },
-				 [](v::null_t)
-				 {
-				 });
+		v::match(pressed, [&](RowSelection data) {
+			activateByIndex(data.index);
+		}, [](v::null_t) {
+		});
 	}
 }
 
@@ -359,13 +340,11 @@ void Rows::filter(const QString &query) {
 	_query = TextUtilities::PrepareSearchWords(query);
 
 	const auto skip = [](
-		const QStringList &haystack,
-		const QStringList &needles)
-	{
-		const auto find = [](
 			const QStringList &haystack,
-			const QString &needle)
-		{
+			const QStringList &needles) {
+		const auto find = [](
+				const QStringList &haystack,
+				const QString &needle) {
 			for (const auto &item : haystack) {
 				if (item.startsWith(needle)) {
 					return true;
@@ -404,15 +383,11 @@ int Rows::count() const {
 }
 
 int Rows::indexFromSelection(Selection selected) const {
-	return v::match(selected,
-					[&](RowSelection data)
-					{
-						return data.index;
-					},
-					[](v::null_t)
-					{
-						return -1;
-					});
+	return v::match(selected, [&](RowSelection data) {
+		return data.index;
+	}, [](v::null_t) {
+		return -1;
+	});
 }
 
 int Rows::selected() const {
@@ -457,14 +432,10 @@ rpl::producer<bool> Rows::isEmpty() const {
 }
 
 void Rows::repaint(Selection selected) {
-	v::match(selected,
-			 [](v::null_t)
-			 {
-			 },
-			 [&](const auto &data)
-			 {
-				 repaint(data.index);
-			 });
+	v::match(selected, [](v::null_t) {
+	}, [&](const auto &data) {
+		repaint(data.index);
+	});
 }
 
 void Rows::repaint(int index) {
@@ -604,7 +575,8 @@ void Rows::paintEvent(QPaintEvent *e) {
 		+ st::langsRadio.diameter
 		+ st::passportRowPadding.left();
 	const auto availableWidth = countAvailableWidth();
-	const auto selectedIndex = indexFromSelection(!v::is_null(_pressed) ? _pressed : _selected);
+	const auto selectedIndex = indexFromSelection(
+		!v::is_null(_pressed) ? _pressed : _selected);
 	for (auto i = 0, till = count(); i != till; ++i) {
 		const auto &row = rowByIndex(i);
 		if (row.top + row.height <= clip.y()) {
@@ -614,8 +586,7 @@ void Rows::paintEvent(QPaintEvent *e) {
 		}
 		p.setOpacity(row.removed ? st::stickersRowDisabledOpacity : 1.);
 		p.translate(0, row.top);
-		const auto guard = gsl::finally([&]
-		{
+		const auto guard = gsl::finally([&] {
 			p.translate(0, -row.top);
 		});
 
@@ -649,7 +620,7 @@ void Rows::paintEvent(QPaintEvent *e) {
 Content::Content(
 	QWidget *parent,
 	const std::vector<Font> &fonts)
-	: RpWidget(parent) {
+: RpWidget(parent) {
 	setupContent(fonts);
 }
 
@@ -659,10 +630,9 @@ void Content::setupContent(
 
 	const auto current = AyuUiSettings::getMonoFont();
 	const auto content = Ui::CreateChild<Ui::VerticalLayout>(this);
-	const auto add = [&](const std::vector<Font> &list)
-	{
+	const auto add = [&](const std::vector<Font> &list) {
 		if (list.empty()) {
-			return (Rows*) nullptr;
+			return static_cast<Rows*>(nullptr);
 		}
 		const auto wrap = content->add(
 			object_ptr<Ui::SlideWrap<Ui::VerticalLayout>>(
@@ -680,11 +650,9 @@ void Content::setupContent(
 			inner,
 			st::defaultBox.margin.top()));
 
-		rows->isEmpty() | rpl::on_next([=](bool empty)
-											   {
-												   wrap->toggle(!empty, anim::type::instant);
-											   },
-											   rows->lifetime());
+		rows->isEmpty() | rpl::on_next([=](bool empty) {
+			wrap->toggle(!empty, anim::type::instant);
+		}, rows->lifetime());
 
 		return rows;
 	};
@@ -701,16 +669,14 @@ void Content::setupContent(
 				st::membersAbout.style.font->height * 9)));
 	const auto label = Ui::CreateChild<Ui::FlatLabel>(
 		empty->entity(),
-		rpl::single(qs("No fonts found.")),
+		rpl::single(u"No fonts found."_q),
 		st::membersAbout);
 	empty->entity()->sizeValue(
-	) | rpl::on_next([=](QSize size)
-							 {
-								 label->move(
-									 (size.width() - label->width()) / 2,
-									 (size.height() - label->height()) / 2);
-							 },
-							 label->lifetime());
+	) | rpl::on_next([=](QSize size) {
+		label->move(
+			(size.width() - label->width()) / 2,
+			(size.height() - label->height()) / 2);
+	}, label->lifetime());
 
 	empty->toggleOn(
 		main ? main->isEmpty() : rpl::single(true),
@@ -718,60 +684,32 @@ void Content::setupContent(
 
 	Ui::ResizeFitChild(this, content);
 
-
 	divider->hide(anim::type::instant);
 
-	const auto count = [](Rows *widget)
-	{
-		return widget ? widget->count() : 0;
+	const auto rowsCount = [=] {
+		return main ? main->count() : 0;
 	};
-	const auto selected = [](Rows *widget)
-	{
-		return widget ? widget->selected() : -1;
+	const auto selectedIndex = [=] {
+		return main ? main->selected() : -1;
 	};
-	const auto rowsCount = [=]
-	{
-		return count(main);
-	};
-	const auto selectedIndex = [=]
-	{
-		if (const auto index = selected(main); index >= 0) {
-			return index;
-		}
-
-		return -1;
-	};
-	const auto setSelectedIndex = [=](int index)
-	{
-		const auto first = count(main);
-		if (index >= first) {
-			if (main) {
-				main->setSelected(-1);
-			}
-		} else {
-			if (main) {
-				main->setSelected(index);
-			}
+	const auto setSelectedIndex = [=](int index) {
+		if (main) {
+			main->setSelected((index >= main->count()) ? -1 : index);
 		}
 	};
-	const auto selectedCoords = [=]
-	{
-		const auto coords = [=](Rows *rows, int index)
-		{
-			const auto result = rows->rowScrollRequest(index);
-			const auto shift = rows->mapToGlobal({0, 0}).y()
-				- mapToGlobal({0, 0}).y();
-			return Ui::ScrollToRequest(
-				result.ymin + shift,
-				result.ymax + shift);
-		};
-		if (const auto index = selected(main); index >= 0) {
-			return coords(main, index);
+	const auto selectedCoords = [=] {
+		const auto index = selectedIndex();
+		if (index < 0) {
+			return Ui::ScrollToRequest(-1, -1);
 		}
-		return Ui::ScrollToRequest(-1, -1);
+		const auto result = main->rowScrollRequest(index);
+		const auto shift = main->mapToGlobal({ 0, 0 }).y()
+			- mapToGlobal({ 0, 0 }).y();
+		return Ui::ScrollToRequest(
+			result.ymin + shift,
+			result.ymax + shift);
 	};
-	_jump = [=](int rows)
-	{
+	_jump = [=](int rows) {
 		const auto count = rowsCount();
 		const auto now = selectedIndex();
 		if (now >= 0) {
@@ -788,33 +726,23 @@ void Content::setupContent(
 		}
 		return selectedCoords();
 	};
-	const auto filter = [](Rows *widget, const QString &query)
-	{
-		if (widget) {
-			widget->filter(query);
+	_filter = [=](const QString &query) {
+		if (main) {
+			main->filter(query);
 		}
 	};
-	_filter = [=](const QString &query)
-	{
-		filter(main, query);
-	};
-	_activations = [=]
-	{
+	_activations = [=] {
 		if (!main) {
 			return rpl::never<Font>() | rpl::type_erased;
 		}
-		return rpl::merge(
-			main->activations()
-		) | rpl::type_erased;
+		return main->activations() | rpl::type_erased;
 	};
-	_changeChosen = [=](const QString &chosen)
-	{
+	_changeChosen = [=](const QString &chosen) {
 		if (main) {
 			main->changeChosen(chosen);
 		}
 	};
-	_activateBySubmit = [=]
-	{
+	_activateBySubmit = [=] {
 		if (selectedIndex() < 0) {
 			_jump(1);
 		}
@@ -822,7 +750,7 @@ void Content::setupContent(
 			main->activateSelected();
 		}
 	};
-};
+}
 
 void Content::filter(const QString &query) {
 	_filter(query);
@@ -845,47 +773,30 @@ Ui::ScrollToRequest Content::jump(int rows) {
 }
 
 } // namespace
+} // namespace AyuUi
 
-AyuUi::FontSelectorBox::FontSelectorBox(QWidget *, Window::SessionController *controller, Fn<void(QString font)> hook)
-	: _controller(controller), _hook(hook) {
+AyuUi::FontSelectorBox::FontSelectorBox(
+	QWidget*,
+	Window::SessionController *controller,
+	Fn<void(QString font)> hook)
+: _selectedFont(AyuUiSettings::getMonoFont())
+, _controller(controller)
+, _hook(std::move(hook)) {
 }
 
 void AyuUi::FontSelectorBox::prepare() {
-	addButton(tr::lng_box_ok(),
-			  [=]
-			  {
-				  _hook(_selectedFont);
-
-				  _controller->show(Ui::MakeConfirmBox({
-					  .text = tr::lng_settings_need_restart(),
-					  .confirmed = []
-					  {
-						  Core::Restart();
-					  },
-					  .confirmText = tr::lng_settings_restart_now(),
-					  .cancelText = tr::lng_settings_restart_later(),
-				  }));
-				  closeBox();
-			  });
-
-	addLeftButton(tr::ayu_BoxActionReset(),
-				  [=]
-				  {
-					  _hook(qs(""));
-
-					  _controller->show(Ui::MakeConfirmBox({
-						  .text = tr::lng_settings_need_restart(),
-						  .confirmed = []
-						  {
-							  Core::Restart();
-						  },
-						  .confirmText = tr::lng_settings_restart_now(),
-						  .cancelText = tr::lng_settings_restart_later(),
-					  }));
-
-
-					  closeBox();
-				  });
+	const auto apply = [=](const QString &font) {
+		_hook(font);
+		_controller->show(Ui::MakeConfirmBox({
+			.text = tr::lng_settings_need_restart(),
+			.confirmed = [] { Core::Restart(); },
+			.confirmText = tr::lng_settings_restart_now(),
+			.cancelText = tr::lng_settings_restart_later(),
+		}));
+		closeBox();
+	};
+	addButton(tr::lng_box_ok(), [=] { apply(_selectedFont); });
+	addLeftButton(tr::ayu_BoxActionReset(), [=] { apply(QString()); });
 
 	setTitle(tr::ayu_CustomizeFontTitle());
 
@@ -912,53 +823,41 @@ void AyuUi::FontSelectorBox::prepare() {
 		inner->heightValue(),
 		topContainer->heightValue(),
 		_1 + _2
-	) | rpl::on_next([=](int height)
-							 {
-								 accumulate_max(*max, height);
-								 setDimensions(st::boxWidth, qMin(*max, st::boxMaxListHeight));
-							 },
-							 inner->lifetime());
+	) | rpl::on_next([=](int height) {
+		accumulate_max(*max, height);
+		setDimensions(st::boxWidth, std::min(*max, st::boxMaxListHeight));
+	}, inner->lifetime());
 	topContainer->heightValue(
-	) | rpl::on_next([=](int height)
-							 {
-								 setInnerTopSkip(height);
-							 },
-							 inner->lifetime());
+	) | rpl::on_next([=](int height) {
+		setInnerTopSkip(height);
+	}, inner->lifetime());
 
-	select->setSubmittedCallback([=](Qt::KeyboardModifiers)
-	{
+	select->setSubmittedCallback([=](Qt::KeyboardModifiers) {
 		inner->activateBySubmit();
 	});
-	select->setQueryChangedCallback([=](const QString &query)
-	{
+	select->setQueryChangedCallback([=](const QString &query) {
 		inner->filter(query);
 	});
-	select->setCancelledCallback([=]
-	{
+	select->setCancelledCallback([=] {
 		select->clearQuery();
 	});
 
 	inner->activations(
-	) | rpl::on_next([=](const Font &font)
-							 {
-								 if (inner) {
-									 inner->changeChosen(font.id);
-									 _selectedFont = font.id;
-								 }
-							 },
-							 inner->lifetime());
+	) | rpl::on_next([=](const Font &font) {
+		inner->changeChosen(font.id);
+		_selectedFont = font.id;
+	}, inner->lifetime());
 
-	_setInnerFocus = [=]
-	{
+	_setInnerFocus = [=] {
 		select->setInnerFocus();
 	};
-	_jump = [=](int rows)
-	{
+	_jump = [=](int rows) {
 		return inner->jump(rows);
 	};
 }
 
-void AyuUi::FontSelectorBox::setupTop(not_null<Ui::VerticalLayout*> container) {
+void AyuUi::FontSelectorBox::setupTop(
+		not_null<Ui::VerticalLayout*> container) {
 	if (!_controller) {
 		return;
 	}
@@ -970,8 +869,7 @@ void AyuUi::FontSelectorBox::keyPressEvent(QKeyEvent *e) {
 		closeBox();
 		return;
 	}
-	const auto selected = [&]
-	{
+	const auto selected = [&] {
 		if (key == Qt::Key_Up) {
 			return _jump(-1);
 		} else if (key == Qt::Key_Down) {
@@ -996,8 +894,9 @@ void AyuUi::FontSelectorBox::setInnerFocus() {
 	_setInnerFocus();
 }
 
-base::binary_guard
-AyuUi::FontSelectorBox::Show(Window::SessionController *controller, const Fn<void(QString font)> hook) {
+base::binary_guard AyuUi::FontSelectorBox::Show(
+		Window::SessionController *controller,
+		const Fn<void(QString font)> hook) {
 	auto result = base::binary_guard();
 
 	Ui::show(Box<FontSelectorBox>(controller, hook));

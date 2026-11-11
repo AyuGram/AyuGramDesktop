@@ -7,25 +7,21 @@
 #include "ayu/ayu_lang.h"
 
 #include "ayu/ayu_settings.h"
-#include "qjsondocument.h"
 #include "core/application.h"
 #include "core/core_settings.h"
 #include "lang/lang_instance.h"
 #include "storage/localstorage.h"
 
-#include <QDir>
-#include <QFile>
+#include <QtCore/QDir>
+#include <QtCore/QFile>
+#include <QtCore/QJsonDocument>
+#include <QtCore/QJsonObject>
 
-// hard-coded languages
-std::map<QString, QString> langMapping = {
-	{"pt-br", "pt"},
-	{"zh-hans-beta", "zh-hans"},
-	{"zh-hant-beta", "zh-hant"},
-	{"zh-hans-raw", "zh-hans"},
-	{"zh-hant-raw", "zh-hant"},
-};
+namespace {
 
-constexpr auto postfixes = {
+constexpr auto kNotFoundStatusCode = 404;
+
+constexpr auto kPostfixes = {
 	"zero",
 	"one",
 	"two",
@@ -33,6 +29,21 @@ constexpr auto postfixes = {
 	"many",
 	"other"
 };
+
+// hard-coded languages
+[[nodiscard]] QString MapLangId(const QString &id) {
+	static const auto mapping = std::map<QString, QString>{
+		{ u"pt-br"_q, u"pt"_q },
+		{ u"zh-hans-beta"_q, u"zh-hans"_q },
+		{ u"zh-hant-beta"_q, u"zh-hant"_q },
+		{ u"zh-hans-raw"_q, u"zh-hans"_q },
+		{ u"zh-hant-raw"_q, u"zh-hant"_q },
+	};
+	const auto i = mapping.find(id);
+	return (i != mapping.end()) ? i->second : id;
+}
+
+} // namespace
 
 AyuLanguage *AyuLanguage::instance = nullptr;
 
@@ -44,7 +55,9 @@ AyuLanguage::AyuLanguage() {
 }
 
 void AyuLanguage::init() {
-	if (!instance) instance = new AyuLanguage;
+	if (!instance) {
+		instance = new AyuLanguage;
+	}
 	instance->loadCachedLanguage();
 }
 
@@ -56,7 +69,7 @@ void AyuLanguage::reloadLanguage() {
 	if (const auto reply = base::take(_chkReply)) {
 		reply->abort();
 	}
-	needFallback = false;
+	_needFallback = false;
 	loadCachedLanguage();
 	fetchLanguage(Lang::GetInstance().id(), Lang::GetInstance().baseId());
 }
@@ -72,7 +85,7 @@ QString AyuLanguage::getCachePath(const QString &langId) const {
 void AyuLanguage::loadCachedLanguage() {
 	const auto langPackId = Lang::GetInstance().id();
 	const auto langPackBaseId = Lang::GetInstance().baseId();
-	auto finalLangPackId = langMapping.contains(langPackId) ? langMapping[langPackId] : langPackId;
+	auto finalLangPackId = MapLangId(langPackId);
 
 	if (finalLangPackId.isEmpty()) {
 		finalLangPackId = langPackBaseId;
@@ -82,7 +95,7 @@ void AyuLanguage::loadCachedLanguage() {
 	}
 
 	const auto cachePath = getCachePath(finalLangPackId);
-	QFile file(cachePath);
+	auto file = QFile(cachePath);
 	if (!file.exists()) {
 		const auto basePath = getCachePath(langPackBaseId);
 		if (!QFile::exists(basePath)) {
@@ -95,7 +108,7 @@ void AyuLanguage::loadCachedLanguage() {
 		const auto data = file.readAll();
 		file.close();
 
-		QJsonParseError error{};
+		auto error = QJsonParseError();
 		const auto doc = QJsonDocument::fromJson(data, &error);
 		if (error.error == QJsonParseError::NoError) {
 			LOG(("Loading cached AyuGram language: %1").arg(finalLangPackId));
@@ -104,12 +117,14 @@ void AyuLanguage::loadCachedLanguage() {
 	}
 }
 
-void AyuLanguage::saveCachedLanguage(const QByteArray &json, const QString &langId) {
+void AyuLanguage::saveCachedLanguage(
+		const QByteArray &json,
+		const QString &langId) {
 	const auto cacheDir = getCacheDir();
 	QDir().mkpath(cacheDir);
 
 	const auto cachePath = getCachePath(langId);
-	QFile file(cachePath);
+	auto file = QFile(cachePath);
 	if (file.open(QIODevice::WriteOnly)) {
 		file.write(json);
 		file.close();
@@ -121,28 +136,27 @@ void AyuLanguage::fetchLanguage(const QString &id, const QString &baseId) {
 	if (AyuSettings::getInstance().reduceNetworkActivity()) {
 		return;
 	}
-	auto finalLangPackId = langMapping.contains(id) ? langMapping[id] : id;
+	const auto finalLangPackId = MapLangId(id);
 	_currentLangId = finalLangPackId.isEmpty() ? baseId : finalLangPackId;
 
-	if (Core::App().settings().proxy().isEnabled()) {
-		const auto proxy = Core::App().settings().proxy().selected();
-		if (proxy.type == MTP::ProxyData::Type::Socks5 || proxy.type == MTP::ProxyData::Type::Http) {
-			const auto networkProxy = ToNetworkProxy(ToDirectIpProxy(Core::App().settings().proxy().selected()));
-			networkManager.setProxy(networkProxy);
+	const auto &proxySettings = Core::App().settings().proxy();
+	auto networkProxy = QNetworkProxy(QNetworkProxy::DefaultProxy);
+	if (proxySettings.isEnabled()) {
+		const auto proxy = proxySettings.selected();
+		if (proxy.type == MTP::ProxyData::Type::Socks5
+			|| proxy.type == MTP::ProxyData::Type::Http) {
+			networkProxy = ToNetworkProxy(ToDirectIpProxy(proxy));
 		}
 	}
+	_networkManager.setProxy(networkProxy);
 
 	// using `jsdelivr` since China (...and maybe other?) users have some problems with GitHub
 	// https://crowdin.com/project/ayugram/discussions/6
-	QUrl url;
-	if (!finalLangPackId.isEmpty() && !baseId.isEmpty() && !needFallback) {
-		url.setUrl(qsl("https://cdn.jsdelivr.net/gh/AyuGram/Languages@l10n_main/values/langs/%1/Shared.json").arg(
-			finalLangPackId));
-	} else {
-		url.setUrl(qsl("https://cdn.jsdelivr.net/gh/AyuGram/Languages@l10n_main/values/langs/%1/Shared.json").arg(
-			needFallback ? baseId : finalLangPackId));
-	}
-	const auto reply = networkManager.get(QNetworkRequest(url));
+	const auto requestId = _needFallback ? baseId : finalLangPackId;
+	const auto url = QUrl(
+		u"https://cdn.jsdelivr.net/gh/AyuGram/Languages@l10n_main/values/langs/%1/Shared.json"_q.arg(
+			requestId));
+	const auto reply = _networkManager.get(QNetworkRequest(url));
 	_chkReply = reply;
 	connect(reply, &QNetworkReply::finished, this, [=] {
 		reply->deleteLater();
@@ -160,10 +174,14 @@ void AyuLanguage::fetchFinished(not_null<QNetworkReply*> reply) {
 	const auto statusCode = reply->attribute(
 		QNetworkRequest::HttpStatusCodeAttribute).toInt();
 
-	if (statusCode == 404 && !langPackId.isEmpty() && !langPackBaseId.isEmpty() && !needFallback) {
-		LOG(("AyuGram Language not found! Fallback to main language: %1...").arg(langPackBaseId));
-		needFallback = true;
-		fetchLanguage("", langPackBaseId);
+	if (statusCode == kNotFoundStatusCode
+		&& !langPackId.isEmpty()
+		&& !langPackBaseId.isEmpty()
+		&& !_needFallback) {
+		LOG(("AyuGram Language not found! Fallback to main language: %1...")
+			.arg(langPackBaseId));
+		_needFallback = true;
+		fetchLanguage(QString(), langPackBaseId);
 		return;
 	} else if (reply->error() != QNetworkReply::NoError) {
 		LOG(("AyuGram Language network error: %1").arg(reply->error()));
@@ -171,7 +189,7 @@ void AyuLanguage::fetchFinished(not_null<QNetworkReply*> reply) {
 	}
 
 	const auto result = reply->readAll().trimmed();
-	QJsonParseError error{};
+	auto error = QJsonParseError();
 	const auto doc = QJsonDocument::fromJson(result, &error);
 	if (error.error == QJsonParseError::NoError) {
 		saveCachedLanguage(result, _currentLangId);
@@ -182,35 +200,46 @@ void AyuLanguage::fetchFinished(not_null<QNetworkReply*> reply) {
 	}
 }
 
-void AyuLanguage::applyLanguageJson(QJsonDocument doc) {
+void AyuLanguage::applyLanguageJson(const QJsonDocument &doc) {
 	const auto json = doc.object();
-	for (const QString &brokenKey : json.keys()) {
-		auto key = qsl("ayu_") + brokenKey;
-		auto val = json.value(brokenKey).toString().replace(qsl("&amp;"), qsl("&"));
+	const auto pcSuffix = u"_PC"_q;
+	for (const auto &brokenKey : json.keys()) {
+		auto key = u"ayu_"_q + brokenKey;
+		auto val = json.value(brokenKey).toString().replace(
+			u"&amp;"_q,
+			u"&"_q);
 
-		if (key.endsWith("_Android")) {
+		if (key.endsWith(u"_Android"_q)) {
 			continue;
 		}
 
-		for (const auto &postfix : postfixes) {
-			if (key.endsWith(qsl("_") + postfix)) {
-				key = key.replace(qsl("_") + postfix, qsl("#") + postfix);
+		for (const auto postfix : kPostfixes) {
+			const auto suffix = u"_"_q + postfix;
+			if (key.endsWith(suffix)) {
+				key.chop(suffix.size());
+				key += u"#"_q + postfix;
 				break;
 			}
 		}
 
-		if (key.endsWith("_PC")) {
-			key = key.replace("_PC", "");
+		if (key.endsWith(pcSuffix)) {
+			key.chop(pcSuffix.size());
 		}
 
-		if (val.contains(qsl("%1$d")) && !val.contains(qsl("%2$d"))) {
-			val = val.replace(qsl("%1$d"), qsl("{count}"));
-		} else if (val.contains(qsl("%1$d")) && val.contains(qsl("%2$d"))) {
-			val = val.replace(qsl("%1$d"), qsl("{count1}")).replace(qsl("%2$d"), qsl("{count2}"));
-		} else if (val.contains(qsl("%1$s")) && !val.contains(qsl("%2$s"))) {
-			val = val.replace(qsl("%1$s"), qsl("{item}"));
-		} else if (val.contains(qsl("%1$s")) && val.contains(qsl("%2$s"))) {
-			val = val.replace(qsl("%1$s"), qsl("{item1}")).replace(qsl("%2$s"), qsl("{item2}"));
+		const auto hasD1 = val.contains(u"%1$d"_q);
+		const auto hasD2 = val.contains(u"%2$d"_q);
+		const auto hasS1 = val.contains(u"%1$s"_q);
+		const auto hasS2 = val.contains(u"%2$s"_q);
+		if (hasD1 && !hasD2) {
+			val.replace(u"%1$d"_q, u"{count}"_q);
+		} else if (hasD1 && hasD2) {
+			val.replace(u"%1$d"_q, u"{count1}"_q);
+			val.replace(u"%2$d"_q, u"{count2}"_q);
+		} else if (hasS1 && !hasS2) {
+			val.replace(u"%1$s"_q, u"{item}"_q);
+		} else if (hasS1 && hasS2) {
+			val.replace(u"%1$s"_q, u"{item1}"_q);
+			val.replace(u"%2$s"_q, u"{item2}"_q);
 		}
 
 		Lang::GetInstance().resetValue(key.toUtf8());

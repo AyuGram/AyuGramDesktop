@@ -123,7 +123,10 @@ void ChatData::setName(const QString &newName) {
 	if (settings.filterZalgo()) {
 		filteredName = filterZalgo(filteredName);
 	}
-	updateNameDelayed(filteredName.isEmpty() ? name() : filteredName, {}, {});
+	updateNameDelayed(
+		filteredName.isEmpty() ? name() : filteredName,
+		{},
+		{});
 }
 
 void ChatData::applyEditAdmin(not_null<UserData*> user, bool isAdmin) {

@@ -7,15 +7,15 @@
 #pragma once
 
 #include "ayu/data/entities.h"
+#include "base/unique_qptr.h"
 #include "main/main_session.h"
 
-#include "base/unique_qptr.h"
-
-namespace Ui {
-namespace Menu {
+namespace Ui::Menu {
 class Menu;
 class ItemBase;
-} // namespace Menu
+} // namespace Ui::Menu
+
+namespace Ui {
 
 class PopupMenu;
 

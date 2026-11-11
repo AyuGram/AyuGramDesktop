@@ -15,24 +15,23 @@
 
 namespace Ayu::Translator {
 
-class GoogleTranslator final : public MultiThreadTranslator
-{
+class GoogleTranslator final : public MultiThreadTranslator {
 	Q_OBJECT
 
 public:
-	static GoogleTranslator &instance();
+	static GoogleTranslator &Instance();
 
 	// all languages
 	[[nodiscard]] QSet<QString> supportedLanguages() const override { return {}; }
 
 	[[nodiscard]] QPointer<QNetworkReply> startSingleTranslation(
-		const MultiThreadArgs &args
-	) override;
+		const MultiThreadArgs &args) override;
 
 private:
 	explicit GoogleTranslator(QObject *parent = nullptr);
 
 	QNetworkAccessManager _nam;
+
 };
 
-}
+} // namespace Ayu::Translator

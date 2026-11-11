@@ -1511,8 +1511,10 @@ void Reactions::send(not_null<HistoryItem*> item, bool addToRecent) {
 		_owner->session().api().applyUpdates(result);
 
 		const auto &ghost = AyuSettings::ghost(&_owner->session());
-		if (!ghost.sendReadMessages() && ghost.markReadAfterAction() && item) {
-			readHistory(item);
+		if (!ghost.sendReadMessages() && ghost.markReadAfterAction()) {
+			if (const auto reacted = _owner->message(id)) {
+				readHistory(reacted);
+			}
 		}
 	}).fail([=](const MTP::Error &error) {
 		_sentRequests.remove(id);

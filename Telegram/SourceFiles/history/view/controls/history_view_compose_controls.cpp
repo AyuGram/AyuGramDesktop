@@ -142,9 +142,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_layers.h"
 
 // AyuGram includes
-#include "data/data_ai_compose_tones.h"
 #include "ayu/ayu_settings.h"
-#include "history/history_item_components.h"
+#include "data/data_ai_compose_tones.h"
 
 
 namespace HistoryView {
@@ -191,13 +190,6 @@ using SendActionUpdate = ComposeControls::SendActionUpdate;
 using SetHistoryArgs = ComposeControls::SetHistoryArgs;
 using VoiceRecordBar = Controls::VoiceRecordBar;
 using ForwardPanel = Controls::ForwardPanel;
-
-#define SWITCH_BUTTON(button, show_v) \
-	if (show_v) { \
-		(button)->show(); \
-	} else { \
-		(button)->hide(); \
-	}
 
 } // namespace
 
@@ -3077,18 +3069,19 @@ void ComposeControls::init() {
 		updateAttachBotsMenu();
 	}, _wrap->lifetime());
 
+	const auto &settings = AyuSettings::getInstance();
 	rpl::merge(
-		AyuSettings::getInstance().showAttachButtonInMessageFieldChanges() | rpl::to_empty,
-		AyuSettings::getInstance().showCommandsButtonInMessageFieldChanges() | rpl::to_empty,
-		AyuSettings::getInstance().showEmojiButtonInMessageFieldChanges() | rpl::to_empty,
-		AyuSettings::getInstance().showMicrophoneButtonInMessageFieldChanges() | rpl::to_empty,
-		AyuSettings::getInstance().showAutoDeleteButtonInMessageFieldChanges() | rpl::to_empty,
+		settings.showAttachButtonInMessageFieldChanges() | rpl::to_empty,
+		settings.showCommandsButtonInMessageFieldChanges() | rpl::to_empty,
+		settings.showEmojiButtonInMessageFieldChanges() | rpl::to_empty,
+		settings.showMicrophoneButtonInMessageFieldChanges() | rpl::to_empty,
+		settings.showAutoDeleteButtonInMessageFieldChanges() | rpl::to_empty,
 		session().data().aiComposeTones().updated() | rpl::to_empty,
-		AyuSettings::getInstance().showAiEditorButtonInMessageFieldChanges() | rpl::to_empty,
-		AyuSettings::getInstance().showAttachPopupChanges() | rpl::to_empty,
-		AyuSettings::getInstance().showEmojiPopupChanges() | rpl::to_empty,
-		AyuSettings::getInstance().channelBottomButtonChanges() | rpl::to_empty,
-		AyuSettings::getInstance().removeMessageTailChanges() | rpl::to_empty
+		settings.showAiEditorButtonInMessageFieldChanges() | rpl::to_empty,
+		settings.showAttachPopupChanges() | rpl::to_empty,
+		settings.showEmojiPopupChanges() | rpl::to_empty,
+		settings.channelBottomButtonChanges() | rpl::to_empty,
+		settings.removeMessageTailChanges() | rpl::to_empty
 	) | rpl::on_next([=] {
 		updateAttachBotsMenu();
 		updateSendButtonType();
@@ -3097,7 +3090,7 @@ void ComposeControls::init() {
 		orderControls();
 	}, _wrap->lifetime());
 
-	AyuSettings::getInstance().translationProviderChanges(
+	settings.translationProviderChanges(
 	) | rpl::on_next([=](TranslationProvider) {
 		if (_history) {
 			for (const auto &block : _history->blocks) {
@@ -5106,6 +5099,8 @@ void ComposeControls::updateControlsGeometry(QSize size) {
 
 	const auto &settings = AyuSettings::getInstance();
 
+	const auto attachShown = _attachToggle
+		&& settings.showAttachButtonInMessageField();
 	const auto oldComposeHeight = composeFieldHeight();
 	const auto commentsShown = _commentsShown
 		&& !_commentsShown->isHidden();
@@ -5115,8 +5110,8 @@ void ComposeControls::updateControlsGeometry(QSize size) {
 		- (commentsShown
 			? (_commentsShown->width() + _st.commentsSkip)
 			: 0)
-		- (((_attachToggle && settings.showAttachButtonInMessageField()) || _sendAs) ? _st.padding.left() : _st.fieldLeft)
-		- (_attachToggle && settings.showAttachButtonInMessageField() ? _attachToggle->width() : 0)
+		- ((attachShown || _sendAs) ? _st.padding.left() : _st.fieldLeft)
+		- (attachShown ? _attachToggle->width() : 0)
 		- (_botMenu
 			? (st::historyBotMenuSkip + _botMenu->width())
 			: 0)
@@ -5129,7 +5124,9 @@ void ComposeControls::updateControlsGeometry(QSize size) {
 			? 0
 			: _tabbedSelectorToggle->width())
 		- (_likeShown ? _like->width() : 0)
-		- (_botCommandShown && settings.showCommandsButtonInMessageField() ? _botCommandStart->width() : 0)
+		- ((_botCommandShown && settings.showCommandsButtonInMessageField())
+			? _botCommandStart->width()
+			: 0)
 		- ((_silent && !_silent->isHidden()) ? _silent->width() : 0)
 		- ((_toggleSuggestPost && !_toggleSuggestPost->isHidden())
 			? _toggleSuggestPost->width()
@@ -5180,7 +5177,7 @@ void ComposeControls::updateControlsGeometry(QSize size) {
 	if (_replaceMedia) {
 		_replaceMedia->moveToLeft(left, buttonsTop);
 	}
-	if (_attachToggle && settings.showAttachButtonInMessageField()) {
+	if (attachShown) {
 		_attachToggle->moveToLeft(left, buttonsTop);
 		left += _attachToggle->width();
 	}
@@ -5290,7 +5287,8 @@ void ComposeControls::updateControlsVisibility() {
 		|| textExceedsMaxSize();
 	const auto showGiftToUser = (_mode == Mode::Normal) && !hide;
 	if (_botCommandStart) {
-		SWITCH_BUTTON(_botCommandStart, _botCommandShown && settings.showCommandsButtonInMessageField());
+		_botCommandStart->setVisible(_botCommandShown
+			&& settings.showCommandsButtonInMessageField());
 	}
 	if (_silent) {
 		_silent->setVisible(!hide);
@@ -5311,7 +5309,8 @@ void ComposeControls::updateControlsVisibility() {
 		_botMenu->show();
 	}
 	if (_attachToggle) {
-		SWITCH_BUTTON(_attachToggle, settings.showAttachButtonInMessageField() && !_replaceMedia);
+		_attachToggle->setVisible(!_replaceMedia
+			&& settings.showAttachButtonInMessageField());
 	}
 	if (_scheduled) {
 		_scheduled->setVisible(!hide);
@@ -5328,7 +5327,8 @@ void ComposeControls::updateControlsVisibility() {
 	if (_starsReaction) {
 		_starsReaction->show();
 	}
-	SWITCH_BUTTON(_tabbedSelectorToggle, settings.showEmojiButtonInMessageField() && !_botKeyboardHide);
+	_tabbedSelectorToggle->setVisible(!_botKeyboardHide
+		&& settings.showEmojiButtonInMessageField());
 	if (_ttlInfo) {
 		_ttlInfo->setVisible(
 			!hide && settings.showAutoDeleteButtonInMessageField());

@@ -6,15 +6,17 @@
 // Copyright @Radolyn, 2026
 #pragma once
 
-#include <map>
 #include <QColor>
+#include <QImage>
 #include <QPixmap>
+#include <array>
+#include <functional>
+#include <set>
 #include <vector>
 
 namespace Ayu::Ui {
 
-class Swatch
-{
+class Swatch {
 public:
 	Swatch(QRgb color, int population);
 
@@ -31,21 +33,21 @@ public:
 private:
 	void ensureTextColorsGenerated() const;
 
-	int _red;
-	int _green;
-	int _blue;
-	QRgb _rgb;
-	int _population;
+	int _red = 0;
+	int _green = 0;
+	int _blue = 0;
+	QRgb _rgb = 0;
+	int _population = 0;
 
 	mutable bool _generatedTextColors = false;
 	mutable QColor _titleTextColor;
 	mutable QColor _bodyTextColor;
-	mutable std::array<float, 3> _hsl;
+	mutable std::array<float, 3> _hsl = {};
 	mutable bool _hslCalculated = false;
+
 };
 
-class Target
-{
+class Target {
 public:
 	static const Target LIGHT_VIBRANT;
 	static const Target VIBRANT;
@@ -73,26 +75,31 @@ public:
 	bool operator==(const Target &other) const;
 
 private:
-	static void setDefaultLightLightnessValues(Target &target);
-	static void setDefaultNormalLightnessValues(Target &target);
-	static void setDefaultDarkLightnessValues(Target &target);
-	static void setDefaultVibrantSaturationValues(Target &target);
-	static void setDefaultMutedSaturationValues(Target &target);
-	static void setTargetDefaultValues(std::array<float, 3> &values);
-	static void setDefaultWeights(Target &target);
+	static void SetDefaultLightLightnessValues(Target &target);
+	static void SetDefaultNormalLightnessValues(Target &target);
+	static void SetDefaultDarkLightnessValues(Target &target);
+	static void SetDefaultVibrantSaturationValues(Target &target);
+	static void SetDefaultMutedSaturationValues(Target &target);
+	static void SetTargetDefaultValues(std::array<float, 3> &values);
+	static void SetDefaultWeights(Target &target);
 
-	std::array<float, 3> _saturationTargets;
-	std::array<float, 3> _lightnessTargets;
-	std::array<float, 3> _weights;
+	std::array<float, 3> _saturationTargets = {};
+	std::array<float, 3> _lightnessTargets = {};
+	std::array<float, 3> _weights = {};
 	bool _isExclusive = true;
+
 };
 
-class Palette
-{
+class Palette {
 public:
 	using Filter = std::function<bool(QRgb, const std::array<float, 3> &)>;
 
 	class Builder;
+
+	Palette(const Palette &other) = delete;
+	Palette &operator=(const Palette &other) = delete;
+	Palette(Palette &&other) = default;
+	Palette &operator=(Palette &&other) = default;
 
 	[[nodiscard]] const std::vector<Swatch> &swatches() const;
 	[[nodiscard]] const std::vector<Target> &targets() const;
@@ -114,16 +121,19 @@ public:
 	[[nodiscard]] QRgb dominantColor(QRgb defaultColor) const;
 
 	[[nodiscard]] const Swatch *swatchForTarget(const Target &target) const;
-	[[nodiscard]] QRgb colorForTarget(const Target &target, QRgb defaultColor) const;
+	[[nodiscard]] QRgb colorForTarget(
+		const Target &target,
+		QRgb defaultColor) const;
 
-	static Builder from(const QPixmap &pixmap);
-	static Builder from(const QImage &image);
-	static Palette fromSwatches(const std::vector<Swatch> &swatches);
+	[[nodiscard]] static Builder From(const QPixmap &pixmap);
+	[[nodiscard]] static Builder From(const QImage &image);
+	[[nodiscard]] static Palette FromSwatches(
+		const std::vector<Swatch> &swatches);
 
-	static constexpr int DEFAULT_RESIZE_BITMAP_AREA = 112 * 112;
-	static constexpr int DEFAULT_CALCULATE_NUMBER_COLORS = 16;
-	static constexpr float MIN_CONTRAST_TITLE_TEXT = 3.0f;
-	static constexpr float MIN_CONTRAST_BODY_TEXT = 4.5f;
+	static constexpr auto kDefaultResizeBitmapArea = 112 * 112;
+	static constexpr auto kDefaultCalculateNumberColors = 16;
+	static constexpr auto kMinContrastTitleText = 3.0f;
+	static constexpr auto kMinContrastBodyText = 4.5f;
 
 private:
 	Palette(
@@ -144,10 +154,10 @@ private:
 	const Swatch *_dominantSwatch = nullptr;
 
 	friend class Builder;
+
 };
 
-class Palette::Builder
-{
+class Palette::Builder {
 public:
 	explicit Builder(const QPixmap &pixmap);
 	explicit Builder(const QImage &image);
@@ -171,14 +181,13 @@ private:
 	std::vector<Swatch> _swatches;
 	QImage _image;
 	std::vector<Target> _targets;
-	int _maxColors = DEFAULT_CALCULATE_NUMBER_COLORS;
-	int _resizeArea = DEFAULT_RESIZE_BITMAP_AREA;
+	int _maxColors = kDefaultCalculateNumberColors;
+	int _resizeArea = kDefaultResizeBitmapArea;
 	std::vector<Filter> _filters;
 	QRect _region;
 	bool _hasRegion = false;
 	bool _hasImage = false;
 
-	static Filter DEFAULT_FILTER;
 };
 
 } // namespace Ayu::Ui

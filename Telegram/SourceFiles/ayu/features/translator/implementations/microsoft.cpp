@@ -9,6 +9,7 @@
 #include "ayu/features/translator/implementations/microsoft.h"
 
 #include "ayu/features/translator/html_parser.h"
+#include "lang/lang_text_entity.h"
 
 #include <memory>
 #include <QtCore/QCryptographicHash>
@@ -26,19 +27,20 @@
 #include <QtNetwork/QNetworkRequest>
 
 namespace Ayu::Translator {
-
 namespace {
 
 constexpr auto kSigningKey = "oik6PdDdMnOXemTbwvMn9de/h9lFnfBaCWbGMMZqqoSaQaqUOqjVGm5NqsmjcBI1x+sS9ugjB55HEJWRiFXYFw";
 constexpr auto kEndpointPath = "api.cognitive.microsofttranslator.com/translate?api-version=3.0&from=";
 constexpr auto kSignatureScheme = "MSTranslatorAndroidApp";
 constexpr auto kUserAgent = "okhttp/4.5.0";
+constexpr auto kRequestTimeout = 15 * 1000;
 
-QByteArray signature(const QString &path) {
-	const auto nonce = QUuid::createUuid().toString(QUuid::WithoutBraces).remove('-');
+[[nodiscard]] QByteArray Signature(const QString &path) {
+	const auto nonce = QUuid::createUuid().toString(
+		QUuid::WithoutBraces).remove('-');
 	const auto date = QLocale::c().toString(
 		QDateTime::currentDateTimeUtc(),
-		QStringLiteral("ddd, dd MMM yyyy HH:mm:ss")).toLower() + QStringLiteral("GMT");
+		u"ddd, dd MMM yyyy HH:mm:ss"_q).toLower() + u"GMT"_q;
 	const auto scheme = QString::fromLatin1(kSignatureScheme);
 
 	const auto payload = (scheme
@@ -51,28 +53,50 @@ QByteArray signature(const QString &path) {
 		QCryptographicHash::Sha256).toBase64();
 
 	return (scheme
-		+ QStringLiteral("::")
+		+ u"::"_q
 		+ QString::fromLatin1(hmac)
-		+ QStringLiteral("::")
+		+ u"::"_q
 		+ date
-		+ QStringLiteral("::")
+		+ u"::"_q
 		+ nonce).toUtf8();
+}
+
+[[nodiscard]] std::optional<QString> ParseResponse(const QByteArray &body) {
+	auto error = QJsonParseError();
+	const auto document = QJsonDocument::fromJson(body, &error);
+	if (error.error != QJsonParseError::NoError || !document.isArray()) {
+		return std::nullopt;
+	}
+	const auto root = document.array();
+	if (root.size() != 1) {
+		return std::nullopt;
+	}
+	const auto translations = root.at(0).toObject().value(
+		u"translations"_q).toArray();
+	if (translations.isEmpty()) {
+		return std::nullopt;
+	}
+	const auto translated = translations.at(0).toObject().value(
+		u"text"_q).toString();
+	if (translated.trimmed().isEmpty()) {
+		return std::nullopt;
+	}
+	return translated;
 }
 
 } // namespace
 
-MicrosoftTranslator &MicrosoftTranslator::instance() {
-	static MicrosoftTranslator inst;
-	return inst;
+MicrosoftTranslator &MicrosoftTranslator::Instance() {
+	static const auto instance = new MicrosoftTranslator();
+	return *instance;
 }
 
 MicrosoftTranslator::MicrosoftTranslator(QObject *parent)
-	: MultiThreadTranslator(parent) {
+: MultiThreadTranslator(parent) {
 }
 
 QPointer<QNetworkReply> MicrosoftTranslator::startSingleTranslation(
-	const MultiThreadArgs &args
-) {
+		const MultiThreadArgs &args) {
 	const auto &text = args.parsedData.text;
 	const auto &fromLang = args.parsedData.fromLang;
 	const auto &toLang = args.parsedData.toLang;
@@ -80,94 +104,79 @@ QPointer<QNetworkReply> MicrosoftTranslator::startSingleTranslation(
 	const auto onFail = args.onFail;
 
 	if (text.empty() || toLang.isEmpty()) {
-		if (onFail) onFail();
+		if (onFail) {
+			onFail();
+		}
 		return nullptr;
 	}
 
 	const auto fromTrimmed = fromLang.trimmed();
-	const auto from = fromTrimmed.compare(QStringLiteral("auto"), Qt::CaseInsensitive) == 0
-		? QString()
-		: fromTrimmed;
+	const auto from = fromTrimmed.compare(u"auto"_q, Qt::CaseInsensitive)
+		? fromTrimmed
+		: QString();
 	const auto to = toLang.trimmed();
 
-	// entitiesToHtml emits unescaped plain text, so html mode would mangle it
+	// EntitiesToHtml emits unescaped plain text, so html mode would mangle it
 	const auto path = QString::fromLatin1(kEndpointPath)
 		+ from
-		+ QStringLiteral("&to=")
+		+ u"&to="_q
 		+ to
-		+ QStringLiteral("&textType=plain");
+		+ u"&textType=plain"_q;
 
-	QJsonArray requestRoot;
+	auto requestRoot = QJsonArray();
 	requestRoot.append(QJsonObject{
-		{ QStringLiteral("Text"), shouldWrapInHtml() ? Html::entitiesToHtml(text) : text.text },
+		{
+			u"Text"_q,
+			ShouldWrapInHtml() ? Html::EntitiesToHtml(text) : text.text,
+		},
 	});
-	const auto body = QJsonDocument(requestRoot).toJson(QJsonDocument::Compact);
+	const auto body = QJsonDocument(requestRoot).toJson(
+		QJsonDocument::Compact);
 
-	QNetworkRequest req(QUrl(QStringLiteral("https://") + path));
-	req.setHeader(QNetworkRequest::UserAgentHeader, QString::fromLatin1(kUserAgent));
-	req.setHeader(QNetworkRequest::ContentTypeHeader,
-				  QStringLiteral("application/json; charset=UTF-8"));
-	req.setRawHeader(QByteArrayLiteral("X-Mt-Signature"), signature(path));
+	auto request = QNetworkRequest(QUrl(u"https://"_q + path));
+	request.setHeader(
+		QNetworkRequest::UserAgentHeader,
+		QString::fromLatin1(kUserAgent));
+	request.setHeader(
+		QNetworkRequest::ContentTypeHeader,
+		u"application/json; charset=UTF-8"_q);
+	request.setRawHeader("X-Mt-Signature", Signature(path));
 
-	QPointer<QNetworkReply> reply = _nam.post(req, body);
+	const auto reply = QPointer<QNetworkReply>(_nam.post(request, body));
 
-	auto timer = new QTimer(reply);
+	const auto timer = new QTimer(reply);
 	timer->setSingleShot(true);
-	timer->setInterval(15000);
-	QObject::connect(timer,
-					 &QTimer::timeout,
-					 reply,
-					 [reply]
-					 {
-						 if (!reply) return;
-						 if (reply->isRunning()) reply->abort();
-					 });
+	timer->setInterval(kRequestTimeout);
+	QObject::connect(timer, &QTimer::timeout, reply, [=] {
+		if (reply && reply->isRunning()) {
+			reply->abort();
+		}
+	});
 	timer->start();
 
-	QObject::connect(reply,
-					 &QNetworkReply::finished,
-					 reply,
-					 [reply, onSuccess = onSuccess, onFail = onFail, timer]
-					 {
-						 if (!reply) return;
-						 timer->stop();
-						 const auto guard = std::unique_ptr<QNetworkReply, void(*)(QNetworkReply *)>(
-							 reply,
-							 [](QNetworkReply *r) { r->deleteLater(); });
-						 if (reply->error() != QNetworkReply::NoError) {
-							 if (onFail) onFail();
-							 return;
-						 }
-						 const auto body = reply->readAll();
-						 QJsonParseError parseError{};
-						 const auto doc = QJsonDocument::fromJson(body, &parseError);
-						 if (parseError.error != QJsonParseError::NoError || !doc.isArray()) {
-							 if (onFail) onFail();
-							 return;
-						 }
-						 const auto root = doc.array();
-						 if (root.size() != 1) {
-							 if (onFail) onFail();
-							 return;
-						 }
-						 const auto translations = root.at(0).toObject()
-							 .value(QStringLiteral("translations")).toArray();
-						 if (translations.isEmpty()) {
-							 if (onFail) onFail();
-							 return;
-						 }
-						 const auto translated = translations.at(0).toObject()
-							 .value(QStringLiteral("text")).toString();
-						 if (translated.trimmed().isEmpty()) {
-							 if (onFail) onFail();
-							 return;
-						 }
-						 if (onSuccess) onSuccess(shouldWrapInHtml()
-													  ? Html::htmlToEntities(translated)
-													  : TextWithEntities{translated});
-					 });
+	QObject::connect(reply, &QNetworkReply::finished, reply, [=] {
+		if (!reply) {
+			return;
+		}
+		timer->stop();
+		const auto guard = gsl::finally([&] {
+			reply->deleteLater();
+		});
+		const auto result = (reply->error() == QNetworkReply::NoError)
+			? ParseResponse(reply->readAll())
+			: std::nullopt;
+		if (!result) {
+			if (onFail) {
+				onFail();
+			}
+		} else if (onSuccess) {
+			onSuccess(ShouldWrapInHtml()
+				? Html::HtmlToEntities(*result)
+				: tr::marked(*result));
+		}
+	});
 
 	return reply;
 }
 
-}
+} // namespace Ayu::Translator

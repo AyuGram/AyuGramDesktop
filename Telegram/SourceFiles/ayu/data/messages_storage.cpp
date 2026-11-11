@@ -1,4 +1,4 @@
-﻿// This is the source code of AyuGram for Desktop.
+// This is the source code of AyuGram for Desktop.
 //
 // We do not and cannot prevent the use of our code,
 // but be respectful and credit the original author.
@@ -18,10 +18,12 @@
 #include "main/main_session.h"
 
 namespace AyuMessages {
+namespace {
 
-template<typename DerivedMessage>
-std::vector<AyuMessageBase> convertToBase(const std::vector<DerivedMessage> &messages) {
-	std::vector<AyuMessageBase> based;
+template <typename DerivedMessage>
+[[nodiscard]] std::vector<AyuMessageBase> ConvertToBase(
+		const std::vector<DerivedMessage> &messages) {
+	auto based = std::vector<AyuMessageBase>();
 	based.reserve(messages.size());
 	for (const auto &msg : messages) {
 		based.push_back(static_cast<AyuMessageBase>(msg));
@@ -29,8 +31,12 @@ std::vector<AyuMessageBase> convertToBase(const std::vector<DerivedMessage> &mes
 	return based;
 }
 
-void map(not_null<HistoryItem*> item, AyuMessageBase &message) {
-	const ID userId = item->history()->owner().session().userId().bare & PeerId::kChatTypeMask;
+[[nodiscard]] ID SessionUserId(not_null<Main::Session*> session) {
+	return ID(session->userId().bare & PeerId::kChatTypeMask);
+}
+
+void Map(not_null<HistoryItem*> item, AyuMessageBase &message) {
+	const auto userId = SessionUserId(&item->history()->session());
 
 	message.userId = userId;
 	message.dialogId = getDialogIdFromPeer(item->history()->peer);
@@ -71,8 +77,8 @@ void map(not_null<HistoryItem*> item, AyuMessageBase &message) {
 	message.entityCreateDate = base::unixtime::now();
 
 	auto serializedText = AyuMapper::serializeTextWithEntities(item);
-	message.text = serializedText.first;
-	message.textEntities = serializedText.second;
+	message.text = std::move(serializedText.first);
+	message.textEntities = std::move(serializedText.second);
 
 	// todo: implement mapping
 	message.mediaPath = "/";
@@ -84,9 +90,11 @@ void map(not_null<HistoryItem*> item, AyuMessageBase &message) {
 	// message.mimeType
 }
 
-void addEditedMessage(not_null<HistoryItem *> item) {
-	EditedMessage message;
-	map(item, message);
+} // namespace
+
+void addEditedMessage(not_null<HistoryItem*> item) {
+	auto message = EditedMessage();
+	Map(item, message);
 
 	if (message.text.empty()) {
 		return;
@@ -95,16 +103,26 @@ void addEditedMessage(not_null<HistoryItem *> item) {
 	AyuDatabase::addEditedMessage(message);
 }
 
-std::vector<AyuMessageBase> getEditedMessages(not_null<HistoryItem*> item, ID minId, ID maxId, int totalLimit) {
-	const ID userId = item->history()->owner().session().userId().bare & PeerId::kChatTypeMask;
+std::vector<AyuMessageBase> getEditedMessages(
+		not_null<HistoryItem*> item,
+		ID minId,
+		ID maxId,
+		int totalLimit) {
+	const auto userId = SessionUserId(&item->history()->session());
 	const auto dialogId = getDialogIdFromPeer(item->history()->peer);
 	const auto msgId = item->id.bare;
 
-	return convertToBase(AyuDatabase::getEditedMessages(userId, dialogId, msgId, minId, maxId, totalLimit));
+	return ConvertToBase(AyuDatabase::getEditedMessages(
+		userId,
+		dialogId,
+		msgId,
+		minId,
+		maxId,
+		totalLimit));
 }
 
 bool hasRevisions(not_null<HistoryItem*> item) {
-	const ID userId = item->history()->owner().session().userId().bare & PeerId::kChatTypeMask;
+	const auto userId = SessionUserId(&item->history()->session());
 	const auto dialogId = getDialogIdFromPeer(item->history()->peer);
 	const auto msgId = item->id.bare;
 
@@ -116,8 +134,8 @@ void removeEditedMessage(ID fakeId) {
 }
 
 void addDeletedMessage(not_null<HistoryItem*> item) {
-	DeletedMessage message;
-	map(item, message);
+	auto message = DeletedMessage();
+	Map(item, message);
 
 	if (message.text.empty()) {
 		return;
@@ -126,15 +144,26 @@ void addDeletedMessage(not_null<HistoryItem*> item) {
 	AyuDatabase::addDeletedMessage(message);
 }
 
-std::vector<AyuMessageBase>
-getDeletedMessages(not_null<PeerData*> peer, ID topicId, ID minId, ID maxId, int totalLimit, const QString &searchQuery) {
-	const ID userId = peer->session().userId().bare & PeerId::kChatTypeMask;
-	return convertToBase(
-		AyuDatabase::getDeletedMessages(userId, getDialogIdFromPeer(peer), topicId, minId, maxId, totalLimit, searchQuery.toStdString()));
+std::vector<AyuMessageBase> getDeletedMessages(
+		not_null<PeerData*> peer,
+		ID topicId,
+		ID minId,
+		ID maxId,
+		int totalLimit,
+		const QString &searchQuery) {
+	const auto userId = SessionUserId(&peer->session());
+	return ConvertToBase(AyuDatabase::getDeletedMessages(
+		userId,
+		getDialogIdFromPeer(peer),
+		topicId,
+		minId,
+		maxId,
+		totalLimit,
+		searchQuery.toStdString()));
 }
 
 bool hasDeletedMessages(not_null<PeerData*> peer, ID topicId) {
-	const ID userId = peer->session().userId().bare & PeerId::kChatTypeMask;
+	const auto userId = SessionUserId(&peer->session());
 	return AyuDatabase::hasDeletedMessages(userId, getDialogIdFromPeer(peer), topicId);
 }
 
@@ -143,13 +172,13 @@ void removeDeletedMessage(not_null<HistoryItem*> item) {
 }
 
 void removeDeletedMessage(not_null<PeerData*> peer, ID messageId) {
-	const ID userId = peer->session().userId().bare & PeerId::kChatTypeMask;
+	const auto userId = SessionUserId(&peer->session());
 	AyuDatabase::removeDeletedMessage(userId, getDialogIdFromPeer(peer), messageId);
 }
 
 void clearDeletedMessages(not_null<PeerData*> peer, ID topicId) {
-	const ID userId = peer->session().userId().bare & PeerId::kChatTypeMask;
+	const auto userId = SessionUserId(&peer->session());
 	AyuDatabase::clearDeletedMessages(userId, getDialogIdFromPeer(peer), topicId);
 }
 
-}
+} // namespace AyuMessages

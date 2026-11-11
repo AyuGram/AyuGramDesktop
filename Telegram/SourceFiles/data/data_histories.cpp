@@ -85,7 +85,10 @@ MTPInputReplyTo ReplyToForMTP(
 		const auto external = replyTo.messageId
 			&& (replyTo.messageId.peer != history->peer->id
 				|| replyingToTopicId != replyToTopicId);
-		const auto textNormalized = reverseLocalPremiumEmoji(replyTo.quote, history, true);
+		const auto textNormalized = reverseLocalPremiumEmoji(
+			replyTo.quote,
+			history,
+			true);
 		const auto rich = replyTo.messageId
 			? replyTo.richQuote.get()
 			: nullptr;

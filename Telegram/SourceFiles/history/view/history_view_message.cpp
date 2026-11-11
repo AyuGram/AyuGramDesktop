@@ -1891,7 +1891,9 @@ void Message::draw(Painter &p, const PaintContext &context) const {
 	auto mediaOnBottom = (mediaDisplayed && media->isBubbleBottom()) || check || (entry/* && entry->isBubbleBottom()*/);
 	auto mediaOnTop = (mediaDisplayed && media->isBubbleTop()) || (entry && entry->isBubbleTop());
 
-	const auto displayInfo = needInfoDisplay() && !AyuFeatures::MessageShot::ignoreRender(AyuFeatures::MessageShot::RenderPart::Date);
+	const auto displayInfo = needInfoDisplay()
+		&& !AyuFeatures::MessageShot::ignoreRender(
+			AyuFeatures::MessageShot::RenderPart::Date);
 	const auto reactionsInBubble = _reactions && embedReactionsInBubble();
 
 	// We need to count geometry without keyboard and reactions
@@ -2484,14 +2486,15 @@ void Message::paintCommentsButton(
 		auto &list = _comments->userpics;
 		const auto limit = HistoryMessageViews::kMaxRecentRepliers;
 		auto filteredRepliers = std::vector<PeerId>();
-		filteredRepliers.reserve(std::min(int(views->recentRepliers.size()), limit));
+		filteredRepliers.reserve(
+			std::min(int(views->recentRepliers.size()), limit));
 		for (const auto peerId : views->recentRepliers) {
 			const auto peer = history()->owner().peer(peerId);
 			if (!peer || FiltersController::isBlocked(peer)) {
 				continue;
 			}
 			filteredRepliers.push_back(peerId);
-			if (filteredRepliers.size() == limit) {
+			if (int(filteredRepliers.size()) == limit) {
 				break;
 			}
 		}
@@ -2756,7 +2759,7 @@ void Message::paintFromName(
 				p.setPen(Qt::NoPen);
 				p.setBrush(bgColor);
 				{
-				auto hq = PainterHighQualityEnabler(p);
+					auto hq = PainterHighQualityEnabler(p);
 					p.drawRoundedRect(
 						pillRect,
 						pill.height / 2.,

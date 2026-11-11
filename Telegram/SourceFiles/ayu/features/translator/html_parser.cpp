@@ -6,24 +6,31 @@
 // Copyright @Radolyn, 2026
 #include "ayu/features/translator/html_parser.h"
 
+#include "lang/lang_text_entity.h"
+
 namespace Ayu::Translator::Html {
 
 // yandex messes up HTML badly, so formatting removed for now
 
-QString entitiesToHtml(const TextWithEntities &text) {
+QString EntitiesToHtml(const TextWithEntities &text) {
 	return text.text;
 }
 
-TextWithEntities htmlToEntities(const QString &text) {
-	TextWithEntities result = {.text = text};
+TextWithEntities HtmlToEntities(const QString &text) {
+	auto result = tr::marked(text);
 
 	// links parsing doesn't work actually as it's not even accounted in ParseEntities
 	// todo: find a way to parse links
 	TextUtilities::ApplyServerCleaning(result);
-	TextUtilities::ParseEntities(result, TextParseLinks | TextParseMentions | TextParseHashtags | TextParseBotCommands);
+	TextUtilities::ParseEntities(
+		result,
+		TextParseLinks
+			| TextParseMentions
+			| TextParseHashtags
+			| TextParseBotCommands);
 	TextUtilities::Trim(result);
 
 	return result;
 }
 
-}
+} // namespace Ayu::Translator::Html

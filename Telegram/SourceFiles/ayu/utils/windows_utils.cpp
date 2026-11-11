@@ -15,55 +15,50 @@
 #include <propvarutil.h>
 #include <ShlObj_core.h>
 
-void processIcon(QString shortcut, QString iconPath) {
+namespace {
+
+void ProcessIcon(const QString &shortcut, const QString &iconPath) {
 	if (!QFile::exists(shortcut)) {
 		return;
 	}
 
-	IShellLink *pShellLink = NULL;
-	IPersistFile *pPersistFile = NULL;
+	const auto shellLink = base::WinRT::TryCreateInstance<IShellLink>(
+		CLSID_ShellLink);
+	if (!shellLink) {
+		return;
+	}
+	const auto persistFile = shellLink.try_as<IPersistFile>();
+	if (!persistFile) {
+		return;
+	}
 
-	HRESULT hr = CoCreateInstance(CLSID_ShellLink,
-								  NULL,
-								  CLSCTX_INPROC_SERVER,
-								  IID_IShellLink,
-								  (void**) &pShellLink);
-	if (SUCCEEDED(hr)) {
-		hr = pShellLink->QueryInterface(IID_IPersistFile, (void**) &pPersistFile);
-		if (SUCCEEDED(hr)) {
-			const auto shortcutPath = shortcut.toStdWString();
-
-			if (SUCCEEDED(pPersistFile->Load(shortcutPath.c_str(), STGM_READWRITE))) {
-				pShellLink->SetIconLocation(iconPath.toStdWString().c_str(), 0);
-				pPersistFile->Save(shortcutPath.c_str(), TRUE);
-			}
-
-			pPersistFile->Release();
-		}
-
-		pShellLink->Release();
+	const auto shortcutPath = shortcut.toStdWString();
+	if (SUCCEEDED(persistFile->Load(shortcutPath.c_str(), STGM_READWRITE))) {
+		shellLink->SetIconLocation(iconPath.toStdWString().c_str(), 0);
+		persistFile->Save(shortcutPath.c_str(), TRUE);
 	}
 }
 
-void processLegacy(const QString &iconPath) {
+void ProcessLegacy(const QString &iconPath) {
 	const auto appdata = QDir::fromNativeSeparators(qgetenv("APPDATA"));
-	auto shortcut = appdata + "/Microsoft/Internet Explorer/Quick Launch/User Pinned/TaskBar/AyuGram Desktop.lnk";
+	const auto pinned = appdata
+		+ u"/Microsoft/Internet Explorer/Quick Launch/User Pinned/TaskBar/"_q;
+	auto shortcut = pinned + u"AyuGram Desktop.lnk"_q;
 	if (!QFile::exists(shortcut)) {
-		shortcut = appdata + "/Microsoft/Internet Explorer/Quick Launch/User Pinned/TaskBar/AyuGram.lnk";
+		shortcut = pinned + u"AyuGram.lnk"_q;
 	}
 	if (!QFile::exists(shortcut)) {
 		return;
 	}
 
-	processIcon(shortcut, iconPath);
+	ProcessIcon(shortcut, iconPath);
 }
 
-void processNewPinned(const QString &iconPath) {
-	if (!SUCCEEDED(CoInitialize(0))) {
+void ProcessNewPinned(const QString &iconPath) {
+	if (!SUCCEEDED(CoInitialize(nullptr))) {
 		return;
 	}
-	const auto coGuard = gsl::finally([]
-	{
+	const auto coGuard = gsl::finally([] {
 		CoUninitialize();
 	});
 
@@ -75,65 +70,54 @@ void processNewPinned(const QString &iconPath) {
 		return;
 	}
 
-	WIN32_FIND_DATA findData;
-	HANDLE findHandle = FindFirstFileEx(
+	auto findData = WIN32_FIND_DATA();
+	const auto findHandle = FindFirstFileEx(
 		(native + L"*").c_str(),
 		FindExInfoStandard,
 		&findData,
 		FindExSearchNameMatch,
-		0,
+		nullptr,
 		0);
 	if (findHandle == INVALID_HANDLE_VALUE) {
 		return;
 	}
+	const auto findGuard = gsl::finally([&] {
+		FindClose(findHandle);
+	});
 
 	do {
-		std::wstring fname = native + findData.cFileName;
-		const auto filePath = QString::fromStdWString(fname);
 		if (findData.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
 			continue;
 		}
-
-		DWORD attributes = GetFileAttributes(fname.c_str());
-		if (attributes >= 0xFFFFFFF) {
-			continue; // file does not exist
+		const auto fname = native + findData.cFileName;
+		if (GetFileAttributes(fname.c_str()) == INVALID_FILE_ATTRIBUTES) {
+			continue;
 		}
 
-		auto shellLink = base::WinRT::TryCreateInstance<IShellLink>(
+		const auto shellLink = base::WinRT::TryCreateInstance<IShellLink>(
 			CLSID_ShellLink);
 		if (!shellLink) {
 			continue;
 		}
 
-		auto persistFile = shellLink.try_as<IPersistFile>();
-		if (!persistFile) {
+		const auto persistFile = shellLink.try_as<IPersistFile>();
+		if (!persistFile
+			|| !SUCCEEDED(persistFile->Load(fname.c_str(), STGM_READWRITE))) {
 			continue;
 		}
 
-		auto hr = persistFile->Load(fname.c_str(), STGM_READWRITE);
-		if (!SUCCEEDED(hr)) continue;
-
-		WCHAR dst[MAX_PATH] = {0};
-		hr = shellLink->GetPath(dst, MAX_PATH, nullptr, 0);
-		if (!SUCCEEDED(hr)) continue;
-
-		if (Platform::AppUserModelId::GetUniqueFileId(dst) == srcid) {
-			auto propertyStore = shellLink.try_as<IPropertyStore>();
-			if (!propertyStore) {
-				continue;
-			}
-
-			processIcon(filePath, iconPath);
+		WCHAR dst[MAX_PATH] = { 0 };
+		if (!SUCCEEDED(shellLink->GetPath(dst, MAX_PATH, nullptr, 0))
+			|| Platform::AppUserModelId::GetUniqueFileId(dst) != srcid
+			|| !shellLink.try_as<IPropertyStore>()) {
+			continue;
 		}
+
+		ProcessIcon(QString::fromStdWString(fname), iconPath);
 	} while (FindNextFile(findHandle, &findData));
-	DWORD errorCode = GetLastError();
-	if (errorCode && errorCode != ERROR_NO_MORE_FILES) {
-		return;
-	}
-	FindClose(findHandle);
 }
 
-void processNewShortcuts(const QString &iconPath) {
+void ProcessNewShortcuts(const QString &iconPath) {
 	const auto path = Platform::AppUserModelId::systemShortcutPath();
 	if (path.isEmpty()) {
 		return;
@@ -146,24 +130,24 @@ void processNewShortcuts(const QString &iconPath) {
 	};
 	for (const auto &shortcut : shortcuts) {
 		const auto native = QDir::toNativeSeparators(shortcut).toStdWString();
-
-		DWORD attributes = GetFileAttributes(native.c_str());
-		if (attributes >= 0xFFFFFFF) {
+		if (GetFileAttributes(native.c_str()) == INVALID_FILE_ATTRIBUTES) {
 			continue;
 		}
 
-		processIcon(QString::fromStdWString(native), iconPath);
+		ProcessIcon(QString::fromStdWString(native), iconPath);
 	}
 }
+
+} // namespace
 
 void reloadAppIconFromTaskBar() {
 	const auto iconPath = AyuAssets::appIcoPath();
 
-	processNewPinned(iconPath);
-	processNewShortcuts(iconPath);
-	processLegacy(iconPath);
+	ProcessNewPinned(iconPath);
+	ProcessNewShortcuts(iconPath);
+	ProcessLegacy(iconPath);
 
-	SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, NULL, NULL);
+	SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr);
 }
 
-#endif
+#endif // Q_OS_WIN

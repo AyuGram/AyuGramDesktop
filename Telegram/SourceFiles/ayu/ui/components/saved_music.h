@@ -17,7 +17,7 @@ class VerticalLayout;
 
 namespace Data {
 class DocumentMedia;
-}
+} // namespace Data
 
 namespace Info {
 class Controller;
@@ -33,22 +33,24 @@ void AddAyuSavedMusic(
 	not_null<PeerData*> peer,
 	rpl::producer<std::optional<QColor>> topBarColor);
 
-struct ResultCover
-{
+struct ResultCover {
 	QPixmap pix;
 	QColor bg;
-	bool noCover;
+	bool noCover = false;
 };
 
-class AyuMusicButton final : public Ui::RippleButton
-{
+class AyuMusicButton final : public Ui::RippleButton {
 public:
-	AyuMusicButton(QWidget *parent, MusicButtonData data, std::optional<QColor> overrideBg, Fn<void()> handler);
+	AyuMusicButton(
+		QWidget *parent,
+		MusicButtonData data,
+		std::optional<QColor> overrideBg,
+		Fn<void()> handler);
 	~AyuMusicButton();
 
 	void updateData(MusicButtonData data);
 
-	rpl::producer<> onReady() const {
+	[[nodiscard]] rpl::producer<> onReady() const {
 		return _onReady.events();
 	}
 

@@ -13,19 +13,18 @@
 extern std::unordered_set<ID> default_developers;
 extern std::unordered_set<ID> default_channels;
 
-struct CustomBadge
-{
+struct CustomBadge {
 	EmojiStatusId emojiStatusId;
 	QString text;
 };
 
-class RCManager final : public QObject
-{
+class RCManager final : public QObject {
 	Q_OBJECT
+
 public:
 	static RCManager &getInstance() {
-		static RCManager instance;
-		return instance;
+		static const auto instance = new RCManager();
+		return *instance;
 	}
 
 	RCManager(const RCManager &) = delete;
@@ -36,14 +35,14 @@ public:
 	void start();
 
 	[[nodiscard]] const std::unordered_set<ID> &developers() const {
-		if (!initialized) {
+		if (!_initialized) {
 			return default_developers;
 		}
 		return _developers;
 	}
 
 	[[nodiscard]] const std::unordered_set<ID> &channels() const {
-		if (!initialized) {
+		if (!_initialized) {
 			return default_channels;
 		}
 		return _officialChannels;
@@ -57,7 +56,8 @@ public:
 		return _supporterChannels;
 	}
 
-	[[nodiscard]] const std::unordered_map<ID, CustomBadge> &supporterCustomBadges() const {
+	[[nodiscard]] auto supporterCustomBadges() const
+	-> const std::unordered_map<ID, CustomBadge> & {
 		return _customBadges;
 	}
 
@@ -91,7 +91,7 @@ private:
 	bool handleResponse(const QByteArray &response);
 	bool applyResponse(const QByteArray &response);
 
-	bool initialized = false;
+	bool _initialized = false;
 
 	std::unordered_set<ID> _developers = {};
 	std::unordered_set<ID> _officialChannels = {};
@@ -99,14 +99,14 @@ private:
 	std::unordered_set<ID> _supporterChannels = {};
 	std::unordered_map<ID, CustomBadge> _customBadges = {};
 
-	QString _donateUsername = QString("@ayugramOwner");
-	QString _donateAmountUsd = QString("5.00");
-	QString _donateAmountTon = QString("4.25");
-	QString _donateAmountRub = QString("403");
+	QString _donateUsername = u"@ayugramOwner"_q;
+	QString _donateAmountUsd = u"5.00"_q;
+	QString _donateAmountTon = u"4.25"_q;
+	QString _donateAmountRub = u"403"_q;
 
-	QTimer* _timer = nullptr;
+	QTimer *_timer = nullptr;
 
-	std::unique_ptr<QNetworkAccessManager> _manager = nullptr;
+	std::unique_ptr<QNetworkAccessManager> _manager;
 	QNetworkReply *_reply = nullptr;
 	bool _useExteraFallback = false;
 	bool _retryAttempted = false;

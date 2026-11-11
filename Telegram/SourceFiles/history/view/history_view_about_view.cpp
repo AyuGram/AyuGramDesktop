@@ -273,7 +273,8 @@ auto GenerateChatIntro(
 				st::defaultTextStyle,
 				links));
 		};
-		const auto disableGreeting = AyuSettings::getInstance().disableGreetingSticker();
+		const auto disableGreeting
+			= AyuSettings::getInstance().disableGreetingSticker();
 		const auto title = data.customPhrases()
 			? data.title
 			: tr::lng_chat_intro_default_title(tr::now);

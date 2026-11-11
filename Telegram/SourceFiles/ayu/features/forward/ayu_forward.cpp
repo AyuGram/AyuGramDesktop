@@ -7,7 +7,6 @@
 #include "ayu/features/forward/ayu_forward.h"
 
 #include "apiwrap.h"
-#include "lang_auto.h"
 #include "ayu/features/forward/ayu_forward_rich.h"
 #include "ayu/features/forward/ayu_sync.h"
 #include "ayu/utils/telegram_helpers.h"
@@ -20,12 +19,14 @@
 #include "data/data_photo.h"
 #include "data/data_session.h"
 #include "history/history_item.h"
+#include "lang_auto.h"
 #include "storage/localimageloader.h"
 #include "storage/storage_account.h"
 #include "storage/storage_media_prepare.h"
-#include "styles/style_boxes.h"
 #include "ui/chat/attach/attach_prepare.h"
 #include "ui/text/text_utilities.h"
+
+#include "styles/style_boxes.h"
 
 namespace AyuForward {
 
@@ -39,7 +40,8 @@ bool isForwarding(const PeerId &id) {
 		return state.state != ForwardState::State::Finished
 			&& state.currentChunk < state.totalChunks
 			&& !state.stopRequested
-			&& ((state.totalChunks && state.totalMessages) || state.state == ForwardState::State::Downloading);
+			&& ((state.totalChunks && state.totalMessages)
+				|| state.state == ForwardState::State::Downloading);
 	}
 	return false;
 }
@@ -54,55 +56,54 @@ void cancelForward(const PeerId &id, const Main::Session &session) {
 
 std::pair<QString, QString> stateName(const PeerId &id) {
 	const auto fwState = forwardStates.find(id);
-
-
 	if (fwState == forwardStates.end()) {
 		return std::make_pair(QString(), QString());
 	}
 
 	const auto state = fwState->second;
+	if (state->state == ForwardState::State::Downloading) {
+		return std::make_pair(
+			tr::ayu_AyuForwardStatusLoadingMedia(tr::now),
+			QString());
+	}
 
-	QString messagesString = tr::ayu_AyuForwardStatusSentCount(tr::now,
-															   lt_count1,
-															   QString::number(state->sentMessages.load()),
-															   lt_count2,
-															   QString::number(state->totalMessages.load())
+	const auto messagesString = tr::ayu_AyuForwardStatusSentCount(
+		tr::now,
+		lt_count1,
+		QString::number(state->sentMessages.load()),
+		lt_count2,
+		QString::number(state->totalMessages.load()));
+	const auto chunkString = tr::ayu_AyuForwardStatusChunkCount(
+		tr::now,
+		lt_count1,
+		QString::number(state->currentChunk.load() + 1),
+		lt_count2,
+		QString::number(state->totalChunks.load()));
+	const auto partString = (state->totalChunks <= 1)
+		? messagesString
+		: (messagesString + u" • "_q + chunkString);
 
-	);
-
-	QString chunkString = tr::ayu_AyuForwardStatusChunkCount(tr::now,
-															 lt_count1,
-															 QString::number(state->currentChunk.load() + 1),
-															 lt_count2,
-															 QString::number(state->totalChunks.load())
-
-	);
-
-	const auto partString = state->totalChunks <= 1 ? messagesString : (messagesString + " • " + chunkString);
-
-	QString status;
-
+	auto status = QString();
 	if (state->state == ForwardState::State::Preparing) {
 		status = tr::ayu_AyuForwardStatusPreparing(tr::now);
-	} else if (state->state == ForwardState::State::Downloading) {
-		return std::make_pair(tr::ayu_AyuForwardStatusLoadingMedia(tr::now), "");
 	} else if (state->state == ForwardState::State::Sending) {
 		status = tr::ayu_AyuForwardStatusForwarding(tr::now);
 	} else {
 		// ForwardState::State::Finished
 		status = tr::ayu_AyuForwardStatusFinished(tr::now);
 	}
-
-
 	return std::make_pair(status, partString);
 }
 
-void ForwardState::updateBottomBar(const Main::Session &session, const PeerId *peer, const State &st) {
+void ForwardState::updateBottomBar(
+		const Main::Session &session,
+		const PeerId *peer,
+		const State &st) {
 	state = st;
-	auto peerCopy = *peer;
-	crl::on_main([&, peerCopy]
-	{
-		session.changes().peerUpdated(session.data().peer(peerCopy), Data::PeerUpdate::Flag::Rights);
+	crl::on_main([&session, peerId = *peer] {
+		session.changes().peerUpdated(
+			session.data().peer(peerId),
+			Data::PeerUpdate::Flag::Rights);
 	});
 }
 
@@ -115,10 +116,9 @@ bool isAyuForwardNeeded(const std::vector<not_null<HistoryItem*>> &items) {
 }
 
 bool isAyuForwardNeeded(not_null<HistoryItem*> item) {
-	if (item->isDeleted() || item->isAyuNoForwards() || (item->media() && item->media()->ttlSeconds())) {
-		return true;
-	}
-	return false;
+	return item->isDeleted()
+		|| item->isAyuNoForwards()
+		|| (item->media() && item->media()->ttlSeconds());
 }
 
 bool isFullAyuForwardNeeded(not_null<HistoryItem*> item) {
@@ -142,7 +142,7 @@ struct ForwardItem
 
 struct ForwardChunk
 {
-	bool isAyuForwardNeeded;
+	bool isAyuForwardNeeded = false;
 	std::vector<ForwardItem> items;
 };
 
@@ -207,7 +207,7 @@ Ui::PreparedList prepareMedia(
 		return list;
 	}
 
-	for (int k = i + 1; k < items.size(); ++k) {
+	for (auto k = i + 1; k < items.size(); ++k) {
 		const auto &nextItem = items[k];
 		if (nextItem.groupId != groupId) {
 			break;
@@ -251,7 +251,7 @@ void sendMedia(
 	if (mediaType == SendMediaType::Round || mediaType == SendMediaType::Audio) {
 		const auto path = bundle->groups.front().list.files.front().path;
 
-		QFile file(path);
+		auto file = QFile(path);
 		auto failed = false;
 		if (!file.open(QIODevice::ReadOnly)) {
 			LOG(("failed to open file for forward with reason: %1").arg(file.errorString()));
@@ -261,11 +261,12 @@ void sendMedia(
 
 		if (!failed && data.size()) {
 			file.close();
-			AyuSync::sendVoiceSync(session,
-								   data,
-								   document->duration(),
-								   mediaType == SendMediaType::Round,
-								   std::move(message));
+			AyuSync::sendVoiceSync(
+				session,
+				data,
+				document->duration(),
+				mediaType == SendMediaType::Round,
+				std::move(message));
 			return;
 		}
 		// at least try to send it as squared-video
@@ -298,10 +299,10 @@ void forwardMessagesInner(
 	auto state = std::shared_ptr<ForwardState>();
 	crl::on_main_sync([&] {
 		auto &current = forwardStates[peer->id];
-		state = (forwardState && current)
-			? std::make_shared<ForwardState>(*current)
-			: std::make_shared<ForwardState>(1);
-		current = state;
+		if (!forwardState || !current) {
+			current = std::make_shared<ForwardState>(1);
+		}
+		state = current;
 	});
 
 	auto toBeDownloaded = std::vector<AyuSync::MediaToLoad>();
@@ -332,7 +333,7 @@ void forwardMessagesInner(
 	state->sentMessages = 0;
 	state->updateBottomBar(*session, &peer->id, ForwardState::State::Sending);
 
-	for (int i = 0; i < items.size(); i++) {
+	for (auto i = 0; i < items.size(); ++i) {
 		const auto &item = items[i];
 
 		if (state->stopRequested) {
@@ -390,7 +391,7 @@ void forwardMessagesInner(
 			continue;
 		}
 
-		std::vector<const ForwardItem*> groupMedia;
+		auto groupMedia = std::vector<const ForwardItem*>();
 		auto preparedMedia = prepareMedia(
 			session,
 			items,
@@ -479,6 +480,9 @@ void intelligentForwardInner(
 	});
 
 	for (const auto &chunk : chunks) {
+		if (state->stopRequested) {
+			break;
+		}
 		if (chunk.isAyuForwardNeeded) {
 			forwardMessagesInner(
 				session,

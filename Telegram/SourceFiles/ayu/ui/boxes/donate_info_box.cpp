@@ -6,14 +6,24 @@
 // Copyright @Radolyn, 2026
 #include "ayu/ui/boxes/donate_info_box.h"
 
-#include "lang_auto.h"
 #include "ayu/utils/rc_manager.h"
 #include "core/ui_integration.h"
 #include "data/data_session.h"
 #include "info/channel_statistics/earn/earn_icons.h"
 #include "info/profile/info_profile_icon.h"
 #include "lang/lang_text_entity.h"
+#include "lang_auto.h"
 #include "main/main_session.h"
+#include "ui/layers/generic_box.h"
+#include "ui/text/text_utilities.h"
+#include "ui/widgets/buttons.h"
+#include "ui/widgets/labels.h"
+#include "ui/painter.h"
+#include "ui/rect.h"
+#include "ui/rp_widget.h"
+#include "ui/vertical_list.h"
+#include "window/window_session_controller.h"
+
 #include "styles/style_ayu_styles.h"
 #include "styles/style_boxes.h"
 #include "styles/style_channel_earn.h"
@@ -23,15 +33,6 @@
 #include "styles/style_premium.h"
 #include "styles/style_settings.h"
 #include "styles/style_widgets.h"
-#include "ui/painter.h"
-#include "ui/rect.h"
-#include "ui/rp_widget.h"
-#include "ui/vertical_list.h"
-#include "ui/layers/generic_box.h"
-#include "ui/text/text_utilities.h"
-#include "ui/widgets/buttons.h"
-#include "ui/widgets/labels.h"
-#include "window/window_session_controller.h"
 
 #include <QSvgRenderer>
 
@@ -40,7 +41,7 @@ namespace {
 
 QImage MakeSupportLogo() {
 	const auto s = Size(st::supportLogoSize);
-	auto svg = QSvgRenderer(QString(":/gui/icons/ayu/donates/support_logo.svg"));
+	auto svg = QSvgRenderer(u":/gui/icons/ayu/donates/support_logo.svg"_q);
 	auto image = QImage(
 		s * style::DevicePixelRatio(),
 		QImage::Format_ARGB32_Premultiplied);
@@ -61,30 +62,27 @@ object_ptr<Ui::RpWidget> CreateTopLogoWidget(
 	const auto logo = MakeSupportLogo();
 
 	raw->paintRequest(
-	) | rpl::on_next(
-		[=](QRect)
-		{
-			QPainter p(raw);
-			PainterHighQualityEnabler hq(p);
+	) | rpl::on_next([=](QRect) {
+		auto p = QPainter(raw);
+		PainterHighQualityEnabler hq(p);
 
-			const auto original = logo.size() / style::DevicePixelRatio();
-			const auto maxWidth = raw->width() - rect::m::sum::h(st::boxRowPadding);
-			const auto maxHeight = raw->height();
-			if (original.isEmpty() || maxWidth <= 0 || maxHeight <= 0) {
-				return;
-			}
-			const auto scale = std::min(
-				double(maxWidth) / double(original.width()),
-				double(maxHeight) / double(original.height()));
-			const auto target = QSize(
-				int(original.width() * scale),
-				int(original.height() * scale));
-			const auto x = (raw->width() - target.width()) / 2;
-			const auto y = (raw->height() - target.height()) / 2;
-			const auto rect = QRect(QPoint(x, y), target);
-			p.drawImage(rect, logo);
-		},
-		raw->lifetime());
+		const auto original = logo.size() / style::DevicePixelRatio();
+		const auto maxWidth = raw->width()
+			- rect::m::sum::h(st::boxRowPadding);
+		const auto maxHeight = raw->height();
+		if (original.isEmpty() || maxWidth <= 0 || maxHeight <= 0) {
+			return;
+		}
+		const auto scale = std::min(
+			double(maxWidth) / double(original.width()),
+			double(maxHeight) / double(original.height()));
+		const auto target = QSize(
+			int(original.width() * scale),
+			int(original.height() * scale));
+		const auto x = (raw->width() - target.width()) / 2;
+		const auto y = (raw->height() - target.height()) / 2;
+		p.drawImage(QRect(QPoint(x, y), target), logo);
+	}, raw->lifetime());
 
 	return w;
 }
@@ -92,7 +90,7 @@ object_ptr<Ui::RpWidget> CreateTopLogoWidget(
 object_ptr<Ui::RpWidget> InfoRow(
 	not_null<Ui::RpWidget*> parent,
 	not_null<Main::Session*> session,
-	const QString &title,
+	rpl::producer<TextWithEntities> title,
 	const TextWithEntities &text,
 	not_null<const style::icon*> icon,
 	const Text::MarkedContext &context) {
@@ -102,7 +100,7 @@ object_ptr<Ui::RpWidget> InfoRow(
 	raw->add(
 		object_ptr<Ui::FlatLabel>(
 			raw,
-			rpl::single(tr::bold(title)),
+			std::move(title),
 			st::defaultFlatLabel),
 		st::settingsPremiumRowTitlePadding);
 
@@ -112,10 +110,7 @@ object_ptr<Ui::RpWidget> InfoRow(
 			st::boxDividerLabel),
 		st::settingsPremiumRowAboutPadding);
 
-	label->setMarkedText(
-		text,
-		std::move(context)
-	);
+	label->setMarkedText(text, context);
 
 	object_ptr<Info::Profile::FloatingIcon>(
 		raw,
@@ -127,7 +122,9 @@ object_ptr<Ui::RpWidget> InfoRow(
 
 } // namespace
 
-void FillDonateInfoBox(not_null<Ui::GenericBox*> box, not_null<Window::SessionController*> controller) {
+void FillDonateInfoBox(
+		not_null<Ui::GenericBox*> box,
+		not_null<Window::SessionController*> controller) {
 	// box->setStyle(st::starrefFooterBox);
 	box->setStyle(st::giveawayGiftCodeBox);
 	box->setNoContentMargin(true);
@@ -167,57 +164,62 @@ void FillDonateInfoBox(not_null<Ui::GenericBox*> box, not_null<Window::SessionCo
 
 	auto emojiHelper = Ui::Text::CustomEmojiHelper();
 	const auto tonSymbol = emojiHelper.paletteDependent({
-		.factory = [=]
-		{
+		.factory = [=] {
 			return Ui::Earn::IconCurrencyTwoTone(
 				st::boxDividerLabel.style.font,
 				st::boxDividerLabel.textFg->c);
 		},
-		.margin = st::channelEarnCurrencyLearnMargins
+		.margin = st::channelEarnCurrencyLearnMargins,
 	});
 
-	const auto dollarAmount = RCManager::getInstance().donateAmountUsd().prepend("$");
-	const auto tonAmount = RCManager::getInstance().donateAmountTon();
-	const auto rubleAmount = RCManager::getInstance().donateAmountRub().append("₽");
+	const auto &rc = RCManager::getInstance();
+	const auto dollarAmount = rc.donateAmountUsd().prepend('$');
+	const auto tonAmount = rc.donateAmountTon();
+	const auto rubleAmount = rc.donateAmountRub().append(u"₽"_q);
 
-	const auto innerText = TextWithEntities{}.append(tonSymbol).append(tonAmount).append(", ").append(rubleAmount);
+	const auto innerText = tr::marked()
+		.append(tonSymbol)
+		.append(tonAmount)
+		.append(u", "_q)
+		.append(rubleAmount);
 	const auto str = tr::ayu_SupportBoxMakeDonationInfo(
 		tr::now,
 		lt_amount1,
-		TextWithEntities{dollarAmount},
+		tr::marked(dollarAmount),
 		lt_amount2,
 		innerText,
-		tr::rich
-	);
+		tr::rich);
 
 	box->verticalLayout()->add(InfoRow(
 		box->verticalLayout(),
 		&controller->session(),
-		tr::ayu_SupportBoxMakeDonationHeader(tr::now),
+		tr::ayu_SupportBoxMakeDonationHeader(tr::bold),
 		str,
 		&st::menuIconEarn,
 		emojiHelper.context()));
 
 	Ui::AddSkip(box->verticalLayout());
 
-	const auto username = RCManager::getInstance().donateUsername();
+	const auto username = rc.donateUsername();
 	auto usernameTrimmed = username;
 	if (usernameTrimmed.startsWith('@')) {
 		usernameTrimmed.remove(0, 1);
 	}
-	const TextWithEntities proofText = tr::ayu_SupportBoxSendProofInfo(
+	const auto proofText = tr::ayu_SupportBoxSendProofInfo(
 		tr::now,
 		lt_item,
-		Ui::Text::Link(username, controller->session().createInternalLinkFull(usernameTrimmed)),
+		tr::link(
+			username,
+			controller->session().createInternalLinkFull(usernameTrimmed)),
 		tr::rich);
 	box->verticalLayout()->add(InfoRow(
 		box->verticalLayout(),
 		&controller->session(),
-		tr::ayu_SupportBoxSendProofHeader(tr::now),
+		tr::ayu_SupportBoxSendProofHeader(tr::bold),
 		proofText,
 		&st::menuIconPhoto,
 		Core::TextContext({
-			.session = std::move(&controller->session()),
+			.session = &controller->session(),
 		})));
 
 	Ui::AddSkip(box->verticalLayout());
@@ -225,26 +227,23 @@ void FillDonateInfoBox(not_null<Ui::GenericBox*> box, not_null<Window::SessionCo
 	box->verticalLayout()->add(InfoRow(
 		box->verticalLayout(),
 		&controller->session(),
-		tr::ayu_SupportBoxReceiveBadgeHeader(tr::now),
-		TextWithEntities{
-			tr::ayu_SupportBoxReceiveBadgeInfo(tr::now)
-		},
+		tr::ayu_SupportBoxReceiveBadgeHeader(tr::bold),
+		tr::ayu_SupportBoxReceiveBadgeInfo(tr::now, tr::marked),
 		&st::menuIconStarRefShare,
 		Core::TextContext({
-			.session = std::move(&controller->session()),
+			.session = &controller->session(),
 		})));
 
-	const auto closeButton = box->addButton(tr::lng_close(), [=] { box->closeBox(); });
+	const auto closeButton = box->addButton(
+		tr::lng_close(),
+		[=] { box->closeBox(); });
 	const auto buttonWidth = box->width()
 		- rect::m::sum::h(st::starrefFooterBox.buttonPadding);
-	closeButton->widthValue() | rpl::filter([=]
-	{
+	closeButton->widthValue() | rpl::filter([=] {
 		return (closeButton->widthNoMargins() != buttonWidth);
-	}) | rpl::on_next([=]
-							  {
-								  closeButton->resizeToWidth(buttonWidth);
-							  },
-							  closeButton->lifetime());
+	}) | rpl::on_next([=] {
+		closeButton->resizeToWidth(buttonWidth);
+	}, closeButton->lifetime());
 }
 
 } // namespace Ui

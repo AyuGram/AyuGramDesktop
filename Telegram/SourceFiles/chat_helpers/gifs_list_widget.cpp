@@ -48,8 +48,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 // AyuGram includes
 #include "ayu/ayu_settings.h"
-#include "ui/boxes/confirm_box.h"
 #include "boxes/abstract_box.h"
+#include "ui/boxes/confirm_box.h"
 
 
 namespace ChatHelpers {
@@ -536,24 +536,24 @@ void GifsListWidget::selectInlineResult(
 		const auto media = document->activeMediaView();
 		const auto preview = Data::VideoPreviewState(media.get());
 		if (forceSend || (media && preview.loaded())) {
-			auto from = messageSendingFrom();
-			auto sendGIFCallback = crl::guard(
-				this,
-				[=] {
-					_fileChosen.fire({
-						.document = document,
-						.options = options,
-						.messageSendingFrom = from,
-						.needsCaption = needsCaption,
-					});
+			const auto from = messageSendingFrom();
+			const auto sendGIFCallback = crl::guard(this, [=] {
+				_fileChosen.fire({
+					.document = document,
+					.options = options,
+					.messageSendingFrom = from,
+					.needsCaption = needsCaption,
 				});
+			});
 
 			const auto &settings = AyuSettings::getInstance();
-			if (settings.gifConfirmation() && _requireConfirmation && !needsCaption) {
+			if (settings.gifConfirmation()
+				&& _requireConfirmation
+				&& !needsCaption) {
 				_show->showBox(Ui::MakeConfirmBox({
 					.text = tr::ayu_ConfirmationGIF(),
 					.confirmed = sendGIFCallback,
-					.confirmText = tr::lng_send_button()
+					.confirmText = tr::lng_send_button(),
 				}));
 			} else {
 				sendGIFCallback();

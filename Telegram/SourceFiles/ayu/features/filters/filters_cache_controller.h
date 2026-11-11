@@ -16,13 +16,16 @@
 
 namespace Data {
 struct Group;
-}
+} // namespace Data
 
 namespace FiltersCacheController {
 
 using HashablePattern = FiltersController::HashablePattern;
 using PatternHasher = FiltersController::PatternHasher;
 using ReversiblePattern = FiltersController::ReversiblePattern;
+using ExclusionsByDialogId = std::unordered_map<
+	ID,
+	std::unordered_set<HashablePattern, PatternHasher>>;
 
 void fireUpdate();
 [[nodiscard]] rpl::producer<> updates();
@@ -33,12 +36,12 @@ struct Cache
 {
 	std::vector<HashablePattern> sharedPatterns;
 	std::unordered_map<ID, std::vector<ReversiblePattern>> patternsByDialogId;
-	std::unordered_map<ID, std::unordered_set<HashablePattern, PatternHasher>> exclusionsByDialogId;
+	ExclusionsByDialogId exclusionsByDialogId;
 };
 
 [[nodiscard]] std::shared_ptr<const Cache> snapshot();
 
-std::unordered_map<long long, std::unordered_set<HashablePattern, PatternHasher>> buildExclusions(
+ExclusionsByDialogId buildExclusions(
 	const std::vector<RegexFilterGlobalExclusion> &exclusions,
 	const std::vector<HashablePattern> &shared);
 
@@ -53,4 +56,4 @@ void putFiltered(
 
 void invalidate(not_null<HistoryItem*> item);
 
-}
+} // namespace FiltersCacheController

@@ -304,8 +304,9 @@ SendError RestrictionError(
 		not_null<PeerData*> peer,
 		ChatRestriction restriction) {
 	if (AyuForward::isForwarding(peer->id)) {
+		const auto state = AyuForward::stateName(peer->id);
 		return SendError({
-			.text = AyuForward::stateName(peer->id).first + "\n" + AyuForward::stateName(peer->id).second,
+			.text = state.first + '\n' + state.second,
 		});
 	}
 	using Flag = ChatRestriction;

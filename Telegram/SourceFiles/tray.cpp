@@ -66,6 +66,14 @@ void Tray::create() {
 		rebuildMenu();
 	}, _tray.lifetime());
 
+	const auto &ayuSettings = AyuSettings::getInstance();
+	rpl::merge(
+		ayuSettings.showGhostToggleInTrayValue() | rpl::skip(1) | rpl::to_empty,
+		ayuSettings.showStreamerToggleInTrayValue() | rpl::skip(1) | rpl::to_empty
+	) | rpl::on_next([=] {
+		rebuildMenu();
+	}, _tray.lifetime());
+
 	TrayAccountsMenu::SetupChangesSubscription(
 		[=] { rebuildMenu(); },
 		_tray.lifetime());
@@ -93,7 +101,9 @@ void Tray::rebuildMenu() {
 			_activeForTrayIconAction = Core::App().isActiveForTrayMenu();
 			return _activeForTrayIconAction
 				? tr::lng_minimize_to_tray(tr::now)
-				: tr::lng_open_from_tray(tr::now).replace("Telegram", "AyuGram");
+				: tr::lng_open_from_tray(tr::now).replace(
+					u"Telegram"_q,
+					u"AyuGram"_q);
 		});
 
 		_tray.addAction(
@@ -117,11 +127,10 @@ void Tray::rebuildMenu() {
 	const auto &settings = AyuSettings::getInstance();
 
 	if (settings.showGhostToggleInTray()) {
-		auto ghostActiveChanges = AyuSettings::getInstance().useGlobalGhostModeValue()
-			| rpl::map([](bool) {
-				return AyuSettings::ghost().ghostModeActiveValue();
-			})
-			| rpl::flatten_latest();
+		auto ghostActiveChanges = settings.useGlobalGhostModeValue(
+		) | rpl::map([](bool) {
+			return AyuSettings::ghost().ghostModeActiveValue();
+		}) | rpl::flatten_latest();
 
 		auto turnGhostModeText = rpl::combine(
 			_textUpdates.events_starting_with({}),
@@ -131,37 +140,32 @@ void Tray::rebuildMenu() {
 				? tr::ayu_DisableGhostModeTray(tr::now)
 				: tr::ayu_EnableGhostModeTray(tr::now);
 		});
-		_tray.addAction(
-			std::move(turnGhostModeText),
-			[=]
-			{
-				auto &ghost = AyuSettings::ghost();
-				ghost.setGhostModeEnabled(!ghost.isGhostModeActive());
-			});
+		_tray.addAction(std::move(turnGhostModeText), [] {
+			auto &ghost = AyuSettings::ghost();
+			ghost.setGhostModeEnabled(!ghost.isGhostModeActive());
+		});
 	}
 
 	if (settings.showStreamerToggleInTray()) {
 		auto turnStreamerModeText = rpl::combine(
 			_textUpdates.events_starting_with({}),
-			AyuSettings::getInstance().streamerModeValue()
+			settings.streamerModeValue()
 		) | rpl::map([=](auto, bool enabled) {
 			return enabled
-					   ? tr::ayu_DisableStreamerModeTray(tr::now)
-					   : tr::ayu_EnableStreamerModeTray(tr::now);
+				? tr::ayu_DisableStreamerModeTray(tr::now)
+				: tr::ayu_EnableStreamerModeTray(tr::now);
 		});
-		_tray.addAction(
-			std::move(turnStreamerModeText),
-			[]
-			{
-				auto &ayuSettings = AyuSettings::getInstance();
-				ayuSettings.setStreamerMode(!ayuSettings.streamerMode());
-			});
+		_tray.addAction(std::move(turnStreamerModeText), [] {
+			auto &ayuSettings = AyuSettings::getInstance();
+			ayuSettings.setStreamerMode(!ayuSettings.streamerMode());
+		});
 	}
 
 	auto quitText = _textUpdates.events(
-	) | rpl::map([=]
-	{
-		return tr::lng_quit_from_tray(tr::now).replace("Telegram", "AyuGram");
+	) | rpl::map([] {
+		return tr::lng_quit_from_tray(tr::now).replace(
+			u"Telegram"_q,
+			u"AyuGram"_q);
 	});
 	_tray.addAction(std::move(quitText), [] { Core::Quit(); });
 

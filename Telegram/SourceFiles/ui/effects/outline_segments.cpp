@@ -21,7 +21,8 @@ void PaintOutlineSegments(
 	Expects(!segments.empty());
 
 	if (!AyuUserpic::IsCircle()) {
-		const auto r = AyuUserpic::ComputeRadiusF(std::min(ellipse.width(), ellipse.height()));
+		const auto r = AyuUserpic::ComputeRadiusF(
+			std::min(ellipse.width(), ellipse.height()));
 		PaintOutlineSegments(p, ellipse, r, segments);
 		return;
 	}

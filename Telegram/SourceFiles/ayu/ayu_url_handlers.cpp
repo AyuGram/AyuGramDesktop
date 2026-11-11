@@ -6,8 +6,6 @@
 // Copyright @Radolyn, 2026
 #include "ayu/ayu_url_handlers.h"
 
-#include "lang_auto.h"
-#include "mainwindow.h"
 #include "ayu/ui/settings/settings_main.h"
 #include "ayu/utils/telegram_helpers.h"
 #include "base/qthelp_url.h"
@@ -20,130 +18,15 @@
 #include "ui/boxes/confirm_box.h"
 #include "ui/boxes/donate_info_box.h"
 #include "window/window_controller.h"
+#include "lang_auto.h"
+#include "mainwindow.h"
 
-#include <QDesktopServices>
+#include <QtGui/QDesktopServices>
 
 namespace AyuUrlHandlers {
+namespace {
 
-bool ResolveUser(
-	Window::SessionController *controller,
-	const Match &match,
-	const QVariant &context) {
-	if (!controller) {
-		return false;
-	}
-	const auto params = url_parse_params(
-		match->captured(1),
-		qthelp::UrlParamNameTransform::ToLower);
-	const auto userId = params.value(qsl("id")).toLongLong();
-	if (!userId) {
-		return false;
-	}
-	const auto peer = controller->session().data().peerLoaded(static_cast<PeerId>(userId));
-	if (peer != nullptr) {
-		controller->showPeerInfo(peer);
-		return true;
-	}
-
-	searchUserById(
-		userId,
-		&controller->session(),
-		[=](const QString &title, PeerData *data)
-		{
-			if (data) {
-				controller->showPeerInfo(data);
-				return;
-			}
-
-			Core::App().hideMediaView();
-			Ui::show(Ui::MakeInformBox(tr::ayu_UserNotFoundMessage()));
-		}
-	);
-
-	return true;
-}
-
-bool ResolveChat(
-	Window::SessionController *controller,
-	const Match &match,
-	const QVariant &context) {
-	if (!controller) {
-		return false;
-	}
-	const auto params = url_parse_params(
-		match->captured(1),
-		qthelp::UrlParamNameTransform::ToLower);
-	const auto chatId = params.value(qsl("id")).toLongLong();
-	if (!chatId) {
-		return false;
-	}
-	const auto peer = controller->session().data().peerLoaded(static_cast<PeerId>(chatId));
-	if (peer != nullptr) {
-		controller->showPeerHistory(peer);
-		return true;
-	}
-
-	searchChatById(
-		chatId,
-		&controller->session(),
-		[=](const QString &title, PeerData *data)
-		{
-			if (data) {
-				controller->showPeerHistory(data);
-				return;
-			}
-
-			Core::App().hideMediaView();
-			Ui::show(Ui::MakeInformBox(tr::ayu_UserNotFoundMessage()));
-		}
-	);
-
-	return true;
-}
-
-bool HandleAyu(
-	Window::SessionController *controller,
-	const Match &match,
-	const QVariant &context) {
-	if (!controller) {
-		return false;
-	}
-
-	try {
-		const auto section = match->captured(1).mid(1).toLower();
-		const auto type = [&]() -> std::optional<::Settings::Type>
-		{
-			if (section == u"settings"_q || section == u"preferences"_q || section == u"prefs"_q) {
-				return ::Settings::AyuMain::Id();
-			}
-			return std::nullopt;
-		}();
-
-		if (type.has_value()) {
-			controller->showSettings(*type);
-			controller->window().activate();
-		} else {
-			controller->showToast(QString(":3"), 500);
-		}
-	} catch (...) {
-	}
-
-	return true;
-}
-
-bool HandleSupport(
-	Window::SessionController *controller,
-	const Match &match,
-	const QVariant &context) {
-	if (!controller) {
-		return false;
-	}
-	auto box = Box(
-		Ui::FillDonateInfoBox,
-		controller);
-	Ui::show(std::move(box));
-	return true;
-}
+constexpr auto kEasterEggToastDuration = crl::time(500);
 
 struct ResolvedSetting {
 	QString controlId;
@@ -159,13 +42,7 @@ struct ResolvedSetting {
 		if (!entry.section) {
 			continue;
 		}
-		if (entry.id == controlId) {
-			return {
-				.controlId = entry.id,
-				.section = entry.section,
-			};
-		}
-		if (entry.altIds.contains(controlId)) {
+		if (entry.id == controlId || entry.altIds.contains(controlId)) {
 			return {
 				.controlId = entry.id,
 				.section = entry.section,
@@ -175,10 +52,105 @@ struct ResolvedSetting {
 	return { .controlId = controlId };
 }
 
+} // namespace
+
+bool ResolveUser(
+		Window::SessionController *controller,
+		const Match &match,
+		const QVariant &context) {
+	if (!controller) {
+		return false;
+	}
+	const auto params = url_parse_params(
+		match->captured(1),
+		qthelp::UrlParamNameTransform::ToLower);
+	const auto userId = params.value(u"id"_q).toLongLong();
+	if (!userId) {
+		return false;
+	}
+	searchUserById(
+		userId,
+		&controller->session(),
+		crl::guard(controller, [=](const QString &title, PeerData *data) {
+			if (data) {
+				controller->showPeerInfo(data);
+				return;
+			}
+
+			Core::App().hideMediaView();
+			controller->show(
+				Ui::MakeInformBox(tr::ayu_UserNotFoundMessage()));
+		}));
+
+	return true;
+}
+
+bool ResolveChat(
+		Window::SessionController *controller,
+		const Match &match,
+		const QVariant &context) {
+	if (!controller) {
+		return false;
+	}
+	const auto params = url_parse_params(
+		match->captured(1),
+		qthelp::UrlParamNameTransform::ToLower);
+	const auto chatId = params.value(u"id"_q).toLongLong();
+	if (!chatId) {
+		return false;
+	}
+	searchChatById(
+		chatId,
+		&controller->session(),
+		crl::guard(controller, [=](const QString &title, PeerData *data) {
+			if (data) {
+				controller->showPeerHistory(data);
+				return;
+			}
+
+			Core::App().hideMediaView();
+			controller->show(
+				Ui::MakeInformBox(tr::ayu_UserNotFoundMessage()));
+		}));
+
+	return true;
+}
+
+bool HandleAyu(
+		Window::SessionController *controller,
+		const Match &match,
+		const QVariant &context) {
+	if (!controller) {
+		return false;
+	}
+
+	const auto section = match->captured(1).mid(1).toLower();
+	if (section == u"settings"_q
+		|| section == u"preferences"_q
+		|| section == u"prefs"_q) {
+		controller->showSettings(::Settings::AyuMain::Id());
+		controller->window().activate();
+	} else {
+		controller->showToast(u":3"_q, kEasterEggToastDuration);
+	}
+	return true;
+}
+
+bool HandleSupport(
+		Window::SessionController *controller,
+		const Match &match,
+		const QVariant &context) {
+	if (!controller) {
+		return false;
+	}
+	controller->show(Box(Ui::FillDonateInfoBox, controller));
+	return true;
+}
+
 bool HandleAyuSettings(
-	Window::SessionController *controller,
-	const Match &match,
-	const QVariant &context) {
+		Window::SessionController *controller,
+		const Match &match,
+		const QVariant &context) {
 	if (!controller) {
 		return false;
 	}
@@ -202,7 +174,7 @@ bool HandleAyuSettings(
 }
 
 bool TryHandleSpotify(const QString &url) {
-	if (!url.contains("spotify.com")) {
+	if (!url.contains(u"spotify.com"_q)) {
 		return false;
 	}
 
@@ -218,14 +190,14 @@ bool TryHandleSpotify(const QString &url) {
 		matchOptions);
 	if (match) {
 		const auto type = match->captured("type").toLower();
-		const auto identifier = match->captured("identifier").replace("/", ":");
+		const auto identifier = match->captured("identifier").replace(u'/', u':');
 
 		// '/' -> ':' for links like:
 		// https://open.spotify.com/user/1185903410/playlist/6YAnJeVC7tgOiocOG23Dd
 		// so it'll look like
 		// spotify:user:1185903410:playlist:6YAnJeVC7tgOiocOG23Dd
 
-		const auto res = QString("spotify:%1:%2").arg(type).arg(identifier);
+		const auto res = u"spotify:%1:%2"_q.arg(type, identifier);
 
 		return QDesktopServices::openUrl(QUrl(res));
 	}
@@ -268,4 +240,4 @@ bool IsUnsafeExternalUrl(const QString &url) {
 		|| scheme.startsWith(u"ms-"_q);
 }
 
-}
+} // namespace AyuUrlHandlers

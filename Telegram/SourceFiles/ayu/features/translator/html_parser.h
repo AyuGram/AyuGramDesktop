@@ -12,7 +12,7 @@
 
 namespace Ayu::Translator::Html {
 
-[[nodiscard]] QString entitiesToHtml(const TextWithEntities &text);
-[[nodiscard]] TextWithEntities htmlToEntities(const QString &text);
+[[nodiscard]] QString EntitiesToHtml(const TextWithEntities &text);
+[[nodiscard]] TextWithEntities HtmlToEntities(const QString &text);
 
-}
+} // namespace Ayu::Translator::Html

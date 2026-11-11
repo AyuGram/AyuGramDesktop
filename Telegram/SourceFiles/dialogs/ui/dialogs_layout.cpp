@@ -1296,14 +1296,14 @@ void RowPainter::Paint(
 	const auto history = topic ? nullptr : item->history().get();
 	const auto entry = topic ? (Entry*)topic : (Entry*)history;
 	auto cloudDraft = nullptr;
-	const auto from = [&] {
+	const auto from = [&]() -> PeerData* {
 		const auto in = row->searchInChat();
 		if (topic && (in.topic() != topic)) {
-			return (PeerData*)nullptr;
+			return nullptr;
 		} else if (in && !itemIsFiltered) {
 			return item->displayFrom();
 		} else if (!history) {
-			return (PeerData*)nullptr;
+			return nullptr;
 		}
 		return history->peer->migrateTo()
 			? history->peer->migrateTo()

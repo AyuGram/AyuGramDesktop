@@ -91,8 +91,15 @@ void WindowsIntegration::createCustomJumpList() {
 	}
 }
 
-void AddJumpListItem(IObjectCollection* collection, const QString& title, const QString& args, const QString& icon) {
-	auto shellLink = base::WinRT::TryCreateInstance<IShellLink>(CLSID_ShellLink);
+namespace {
+
+void AddJumpListItem(
+		not_null<IObjectCollection*> collection,
+		const QString &title,
+		const QString &args,
+		const QString &icon) {
+	auto shellLink = base::WinRT::TryCreateInstance<IShellLink>(
+		CLSID_ShellLink);
 	if (!shellLink) {
 		return;
 	}
@@ -106,13 +113,19 @@ void AddJumpListItem(IObjectCollection* collection, const QString& title, const 
 
 	if (const auto propertyStore = shellLink.try_as<IPropertyStore>()) {
 		auto appIdPropVar = PROPVARIANT();
-		HRESULT hr = InitPropVariantFromString(AppUserModelId::Id().c_str(), &appIdPropVar);
+		auto hr = InitPropVariantFromString(
+			AppUserModelId::Id().c_str(),
+			&appIdPropVar);
 		if (SUCCEEDED(hr)) {
-			hr = propertyStore->SetValue(AppUserModelId::Key(), appIdPropVar);
+			hr = propertyStore->SetValue(
+				AppUserModelId::Key(),
+				appIdPropVar);
 			PropVariantClear(&appIdPropVar);
 		}
 		auto titlePropVar = PROPVARIANT();
-		hr = InitPropVariantFromString(title.toStdWString().c_str(), &titlePropVar);
+		hr = InitPropVariantFromString(
+			title.toStdWString().c_str(),
+			&titlePropVar);
 		if (SUCCEEDED(hr)) {
 			hr = propertyStore->SetValue(PKEY_Title, titlePropVar);
 			PropVariantClear(&titlePropVar);
@@ -122,6 +135,8 @@ void AddJumpListItem(IObjectCollection* collection, const QString& title, const 
 
 	collection->AddObject(shellLink.get());
 }
+
+} // namespace
 
 void WindowsIntegration::refreshCustomJumpList() {
 	auto added = false;
@@ -145,11 +160,16 @@ void WindowsIntegration::refreshCustomJumpList() {
 		return;
 	}
 
-	// add "Enter with Ghost" item
-	AddJumpListItem(collection.get(), tr::ayu_GhostModeShortcut(tr::now), "-ghost", Tray::GhostJumpListIconPath());
-
-	// add "Quit" item
-	AddJumpListItem(collection.get(), tr::lng_quit_from_tray(tr::now), "-quit", Tray::QuitJumpListIconPath());
+	AddJumpListItem(
+		collection.get(),
+		tr::ayu_GhostModeShortcut(tr::now),
+		u"-ghost"_q,
+		Tray::GhostJumpListIconPath());
+	AddJumpListItem(
+		collection.get(),
+		tr::lng_quit_from_tray(tr::now),
+		u"-quit"_q,
+		Tray::QuitJumpListIconPath());
 
 	_jumpList->AddUserTasks(collection.get());
 	added = true;

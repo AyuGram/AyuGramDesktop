@@ -12,34 +12,50 @@
 
 namespace Ayu::Ui {
 
-class ColorUtils
-{
+class ColorUtils {
 public:
-	static std::array<float, 3> RGBToHSL(int r, int g, int b);
-	static std::array<float, 3> colorToHSL(QRgb color);
+	[[nodiscard]] static std::array<float, 3> RGBToHSL(int r, int g, int b);
+	[[nodiscard]] static std::array<float, 3> ColorToHSL(QRgb color);
 
-	static QRgb HSLToRGB(float h, float s, float l);
-	static QRgb HSLToRGB(const std::array<float, 3> &hsl);
+	[[nodiscard]] static QRgb HSLToRGB(float h, float s, float l);
+	[[nodiscard]] static QRgb HSLToRGB(const std::array<float, 3> &hsl);
 
-	static double calculateLuminance(QRgb color);
-	static double calculateContrast(QRgb foreground, QRgb background);
-	static int calculateMinimumAlpha(QRgb foreground, QRgb background, float minContrastRatio);
-	static QRgb compositeColors(QRgb foreground, QRgb background);
-	static QRgb setAlphaComponent(QRgb color, int alpha);
+	[[nodiscard]] static double CalculateLuminance(QRgb color);
+	[[nodiscard]] static double CalculateContrast(
+		QRgb foreground,
+		QRgb background);
+	[[nodiscard]] static int CalculateMinimumAlpha(
+		QRgb foreground,
+		QRgb background,
+		float minContrastRatio);
+	[[nodiscard]] static QRgb CompositeColors(
+		QRgb foreground,
+		QRgb background);
+	[[nodiscard]] static QRgb SetAlphaComponent(QRgb color, int alpha);
 
 private:
-	static constexpr float constrain(float value, float min, float max) {
+	[[nodiscard]] static constexpr float Constrain(
+			float value,
+			float min,
+			float max) {
 		return value < min ? min : (value > max ? max : value);
 	}
 
-	static constexpr int constrain(int value, int min, int max) {
+	[[nodiscard]] static constexpr int Constrain(int value, int min, int max) {
 		return value < min ? min : (value > max ? max : value);
 	}
 
-	static void colorToXYZ(QRgb color, double *outXyz);
-	static int compositeAlpha(int foregroundAlpha, int backgroundAlpha);
-	static int compositeComponent(int fgC, int fgA, int bgC, int bgA, int a);
+	static void ColorToXYZ(QRgb color, double *outXyz);
+	[[nodiscard]] static int CompositeAlpha(
+		int foregroundAlpha,
+		int backgroundAlpha);
+	[[nodiscard]] static int CompositeComponent(
+		int fgC,
+		int fgA,
+		int bgC,
+		int bgA,
+		int a);
+
 };
 
 } // namespace Ayu::Ui
-

@@ -6,30 +6,28 @@
 // Copyright @Radolyn, 2026
 #pragma once
 
-#define ICON(name, value) const auto name##_ICON = QStringLiteral(value)
-
 namespace AyuAssets {
 
-ICON(DEFAULT, "default");
-ICON(ALT, "alt");
-ICON(DISCORD, "discord");
-ICON(SPOTIFY, "spotify");
-ICON(EXTERA, "extera");
-ICON(NOTHING, "nothing");
-ICON(BARD, "bard");
-ICON(YAPLUS, "yaplus");
-ICON(WIN95, "win95");
-ICON(CHIBI, "chibi");
-ICON(CHIBI2, "chibi2");
-ICON(EXTERA2, "extera2");
+const auto DEFAULT_ICON = u"default"_q;
+const auto ALT_ICON = u"alt"_q;
+const auto DISCORD_ICON = u"discord"_q;
+const auto SPOTIFY_ICON = u"spotify"_q;
+const auto EXTERA_ICON = u"extera"_q;
+const auto NOTHING_ICON = u"nothing"_q;
+const auto BARD_ICON = u"bard"_q;
+const auto YAPLUS_ICON = u"yaplus"_q;
+const auto WIN95_ICON = u"win95"_q;
+const auto CHIBI_ICON = u"chibi"_q;
+const auto CHIBI2_ICON = u"chibi2"_q;
+const auto EXTERA2_ICON = u"extera2"_q;
 
 void loadAppIco();
-QString appIcoPath();
+[[nodiscard]] QString appIcoPath();
 
-QImage loadPreview(const QString& name);
+[[nodiscard]] QImage loadPreview(const QString &name);
 
-QString currentAppLogoName();
-QImage currentAppLogo();
-QImage currentAppLogoPad();
+[[nodiscard]] QString currentAppLogoName();
+[[nodiscard]] QImage currentAppLogo();
+[[nodiscard]] QImage currentAppLogoPad();
 
-}
+} // namespace AyuAssets

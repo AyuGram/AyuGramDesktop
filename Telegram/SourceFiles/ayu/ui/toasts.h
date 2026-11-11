@@ -9,4 +9,4 @@ void ShowToastWithAction(
 	const QString &buttonText,
 	Fn<void()> callback);
 
-}
+} // namespace Ayu::Ui

@@ -406,7 +406,10 @@ ChatFilters::ChatFilters(not_null<Session*> owner)
 			if (_list.size() <= 1) {
 				return;
 			}
-			const auto it = ranges::find(_list, FilterId(0), &ChatFilter::id);
+			const auto it = ranges::find(
+				_list,
+				FilterId(0),
+				&ChatFilter::id);
 			if (it != end(_list)) {
 				_list.erase(it);
 				_listChanged.fire({});
@@ -522,7 +525,9 @@ void ChatFilters::received(const QVector<MTPDialogFilter> &list) {
 	auto changed = false;
 	for (const auto &filter : list) {
 		auto parsed = ChatFilter::FromTL(filter, _owner);
-		if (settings.hideAllChatsFolder() && parsed.id() == 0 && list.size() > 1) {
+		if (settings.hideAllChatsFolder()
+			&& parsed.id() == 0
+			&& list.size() > 1) {
 			continue;
 		}
 		const auto b = begin(_list) + position;
@@ -546,7 +551,8 @@ void ChatFilters::received(const QVector<MTPDialogFilter> &list) {
 		applyRemove(position);
 		changed = true;
 	}
-	if (!settings.hideAllChatsFolder() && !ranges::contains(begin(_list), end(_list), 0, &ChatFilter::id)) {
+	if (!settings.hideAllChatsFolder()
+		&& !ranges::contains(begin(_list), end(_list), 0, &ChatFilter::id)) {
 		_list.insert(begin(_list), ChatFilter());
 	}
 	if (changed || !_loaded || _reloading) {
@@ -945,14 +951,15 @@ FilterId ChatFilters::defaultId() const {
 }
 
 FilterId ChatFilters::lookupId(int index) const {
-	// Expects(index >= 0 && index < _list.size());
 	if (!(index >= 0 && index < _list.size())) {
 		return FilterId(); // AyuGram: fix crash when using `hideAllChatsFolder`
 	}
 
 	const auto &settings = AyuSettings::getInstance();
 
-	if (_owner->session().user()->isPremium() || !_list.front().id() || settings.hideAllChatsFolder()) {
+	if (_owner->session().user()->isPremium()
+		|| !_list.front().id()
+		|| settings.hideAllChatsFolder()) {
 		return _list[index].id();
 	}
 	const auto i = ranges::find(_list, FilterId(0), &ChatFilter::id);

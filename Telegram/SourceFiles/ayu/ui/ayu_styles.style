@@ -102,7 +102,7 @@ pluginShowInFolder: IconButton(defaultIconButton) {
 }
 maxPluginDescriptionHeight: 400px;
 pluginVersionAuthorLabel: FlatLabel(boxLabel) {
-    align: align(center);
+	align: align(center);
 }
 pluginChipSkip: 6px;
 

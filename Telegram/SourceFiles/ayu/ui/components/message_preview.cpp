@@ -9,33 +9,41 @@
 #include "ayu/ayu_settings.h"
 #include "base/unixtime.h"
 #include "data/data_session.h"
+#include "history/admin_log/history_admin_log_item.h"
+#include "history/view/history_view_element.h"
+#include "history/view/history_view_fake_items.h"
 #include "history/history.h"
 #include "history/history_item.h"
 #include "history/history_item_components.h"
 #include "history/history_item_edition.h"
-#include "history/admin_log/history_admin_log_item.h"
-#include "history/view/history_view_element.h"
-#include "history/view/history_view_fake_items.h"
+#include "lang/lang_text_entity.h"
 #include "main/main_session.h"
-#include "styles/style_chat.h"
-#include "styles/style_settings.h"
-#include "ui/painter.h"
 #include "ui/chat/chat_style.h"
 #include "ui/chat/chat_style_radius.h"
 #include "ui/chat/chat_theme.h"
 #include "ui/effects/animations.h"
+#include "ui/painter.h"
+#include "window/themes/window_theme.h"
 #include "window/section_widget.h"
 #include "window/window_session_controller.h"
-#include "window/themes/window_theme.h"
+
+#include "styles/style_chat.h"
+#include "styles/style_settings.h"
+
+namespace {
+
+const auto kMessageText = u"You need to go outside and touch some grass..."_q;
+
+} // namespace
 
 class MessagePreview::PreviewDelegate final
 	: public HistoryView::SimpleElementDelegate {
 public:
 	using HistoryView::SimpleElementDelegate::SimpleElementDelegate;
+
 private:
-	HistoryView::Context elementContext() override {
-		return HistoryView::Context::ContactPreview;
-	}
+	HistoryView::Context elementContext() override;
+
 };
 
 struct MessagePreview::State {
@@ -48,6 +56,10 @@ struct MessagePreview::State {
 	int currentHeight = 0;
 	int bubbleRadius = 16;
 };
+
+HistoryView::Context MessagePreview::PreviewDelegate::elementContext() {
+	return HistoryView::Context::ContactPreview;
+}
 
 MessagePreview::MessagePreview(
 	QWidget *parent,
@@ -86,8 +98,7 @@ MessagePreview::MessagePreview(
 			.messageId = _state->reply->data()->fullId(),
 		},
 		.date = base::unixtime::now() - 3600,
-	}, TextWithEntities{ u"You need to go outside and touch some grass..."_q },
-	MTP_messageMediaEmpty());
+	}, tr::marked(kMessageText), MTP_messageMediaEmpty());
 
 	messageItem->setDeleted();
 	messageItem->markDeletedAnimated();
@@ -102,9 +113,7 @@ MessagePreview::MessagePreview(
 
 	auto edition = HistoryMessageEdition();
 	edition.editDate = base::unixtime::now();
-	edition.textWithEntities = TextWithEntities{
-		u"You need to go outside and touch some grass..."_q,
-	};
+	edition.textWithEntities = tr::marked(kMessageText);
 	edition.useSameViews = true;
 	edition.forwards = 67;
 	edition.useSameReplies = true;

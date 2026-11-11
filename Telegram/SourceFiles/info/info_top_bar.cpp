@@ -536,7 +536,7 @@ void TopBar::setStories(rpl::producer<Dialogs::Stories::Content> content) {
 	if (settings.disableStories()) {
 		return;
 	}
-	
+
 	_storiesLifetime.destroy();
 	delete _storiesWrap.data();
 	if (content) {
