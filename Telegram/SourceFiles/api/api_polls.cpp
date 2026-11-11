@@ -348,10 +348,10 @@ void Polls::sendVotes(
 		}
 		_session->updates().applyUpdates(result);
 		const auto &ghost = AyuSettings::ghost(_session);
-		if (!ghost.sendReadMessages()
-			&& ghost.markReadAfterAction()
-			&& item) {
-			readHistory(item);
+		if (!ghost.sendReadMessages() && ghost.markReadAfterAction()) {
+			if (const auto item = _session->data().message(itemId)) {
+				readHistory(item);
+			}
 		}
 	}).fail([=](const MTP::Error &error) {
 		_pollVotesRequestIds.erase(itemId);

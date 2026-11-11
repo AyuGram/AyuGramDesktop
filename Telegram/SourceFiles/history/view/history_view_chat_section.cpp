@@ -2141,8 +2141,7 @@ bool ChatWidget::confirmSendingFiles(
 		_composeControls->getTextWithAppliedMarkdown(),
 		_peer,
 		Api::SendType::Normal,
-		sendMenuDetails(),
-		[=](const TextWithTags &text) { _composeControls->setText(text); });
+		sendMenuDetails());
 	box->setReplyTo(_composeControls->replyingToMessage());
 	_sendFilesBox = box.data();
 

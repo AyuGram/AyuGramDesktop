@@ -8293,8 +8293,7 @@ bool HistoryWidget::confirmSendingFiles(
 		text,
 		_peer,
 		Api::SendType::Normal,
-		sendMenuDetails(),
-		[=](const TextWithTags &text) { _field->setTextWithTags(text); });
+		sendMenuDetails());
 	box->setReplyTo(replyTo());
 	_sendFilesBox = box.data();
 	_field->setTextWithTags({});

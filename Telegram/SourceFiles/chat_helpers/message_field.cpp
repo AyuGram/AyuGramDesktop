@@ -1479,8 +1479,9 @@ std::unique_ptr<Ui::AbstractButton> AyuForwardWriteRestriction(
 
 	}, title->lifetime());
 
-	raw->setClickedCallback([&] {
-		AyuForward::cancelForward(peer, session);
+	const auto sessionPtr = &session;
+	raw->setClickedCallback([=] {
+		AyuForward::cancelForward(peer, *sessionPtr);
 	});
 
 	return result;

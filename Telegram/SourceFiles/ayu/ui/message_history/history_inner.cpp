@@ -339,23 +339,20 @@ InnerWidget::InnerWidget(
 							 lifetime());
 	session().data().itemVisibilityQueries(
 	) | rpl::filter([=](
-		const Data::Session::ItemVisibilityQuery &query)
-		{
-			return (_history == query.item->history())
-				&& isVisible();
-		}) | rpl::on_next([=](
-								  const Data::Session::ItemVisibilityQuery &query)
-								  {
-									  if (const auto view = viewForItem(query.item)) {
-										  auto top = itemTop(view);
-										  if (top >= 0
-											  && top + view->height() > _visibleTop
-											  && top < _visibleBottom) {
-											  *query.isVisible = true;
-										  }
-									  }
-								  },
-								  lifetime());
+			const Data::Session::ItemVisibilityQuery &query) {
+		return (_history == query.item->history()) && isVisible();
+	}) | rpl::on_next([=](
+			const Data::Session::ItemVisibilityQuery &query) {
+		if (const auto view = viewForItem(query.item)) {
+			auto top = itemTop(view);
+			if ((!query.view || (query.view == view))
+				&& top >= 0
+				&& top + view->height() > _visibleTop
+				&& top < _visibleBottom) {
+				*query.isVisible = true;
+			}
+		}
+	}, lifetime());
 
 	_selectScroll.scrolls(
 	) | rpl::on_next([=](int d) {

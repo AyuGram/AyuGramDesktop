@@ -724,8 +724,7 @@ SendFilesBox::SendFilesBox(
 	const TextWithTags &caption,
 	not_null<PeerData*> toPeer,
 	Api::SendType sendType,
-	SendMenu::Details sendMenuDetails,
-	Fn<void(const TextWithTags &text)> cancelled2)
+	SendMenu::Details sendMenuDetails)
 : SendFilesBox(nullptr, {
 	.show = controller->uiShow(),
 	.list = std::move(list),
@@ -735,7 +734,6 @@ SendFilesBox::SendFilesBox(
 	.check = DefaultCheckForPeer(controller, toPeer),
 	.sendType = sendType,
 	.sendMenuDetails = [=] { return sendMenuDetails; },
-	.cancelled2 = cancelled2,
 }) {
 }
 
@@ -754,7 +752,6 @@ SendFilesBox::SendFilesBox(QWidget*, SendFilesBoxDescriptor &&descriptor)
 , _check(std::move(descriptor.check))
 , _confirmedCallback(std::move(descriptor.confirmed))
 , _cancelledCallback(std::move(descriptor.cancelled))
-, _cancelled2Callback(std::move(descriptor.cancelled2))
 , _caption(
 	this,
 	_st.files.caption,
@@ -949,13 +946,6 @@ void SendFilesBox::prepare() {
 			&& !_textTaken
 			&& _cancelledCallback) {
 			_cancelledCallback();
-		}
-		auto text = _caption->getTextWithAppliedMarkdown();
-		if (!_confirmed
-			&& !_stashed
-			&& _cancelled2Callback
-			&& !text.empty()) {
-			_cancelled2Callback(std::move(text));
 		}
 	}, lifetime());
 
