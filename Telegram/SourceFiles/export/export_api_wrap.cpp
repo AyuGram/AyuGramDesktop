@@ -619,6 +619,7 @@ struct ApiWrap::TopicProcess : AbstractMessagesProcess {
 	int32 offsetId = 0;
 	int totalCount = 0;
 	int processedCount = 0;
+	bool repliesStarted = false;
 };
 
 
@@ -760,20 +761,16 @@ auto ApiWrap::splitRequest(int index, Request &&request) {
 		std::forward<Request>(request)));
 }
 
-auto ApiWrap::fileRequest(const Data::FileLocation &location, int64 offset) {
+mtpRequestId ApiWrap::fileRequest(
+		const Data::FileLocation &location,
+		int64 offset,
+		FnMut<void(const MTPupload_File &)> done) {
 	Expects(location.dcId != 0
 		|| location.data.type() == mtpc_inputTakeoutFileLocation);
 	Expects(_takeoutId.has_value());
 	Expects(_fileProcess->requestId == 0);
 
-	return std::move(_mtp.request(MTPInvokeWithTakeout<MTPupload_GetFile>(
-		MTP_long(*_takeoutId),
-		MTPupload_GetFile(
-			MTP_flags(0),
-			location.data,
-			MTP_long(offset),
-			MTP_int(kFileChunkSize))
-	)).fail([=](const MTP::Error &result) {
+	const auto failHandler = [=](const MTP::Error &result) {
 		_fileProcess->requestId = 0;
 		if (result.type() == u"TAKEOUT_FILE_EMPTY"_q
 			&& _otherDataProcess != nullptr) {
@@ -793,7 +790,26 @@ auto ApiWrap::fileRequest(const Data::FileLocation &location, int64 offset) {
 		} else {
 			error(std::move(result));
 		}
-	}).toDC(MTP::ShiftDcId(location.dcId, MTP::kExportMediaDcShift)));
+	};
+
+	if (_settings->onlySinglePeer()
+		&& location.data.type() != mtpc_inputTakeoutFileLocation) {
+		return _mtp.request(MTPupload_GetFile(
+			MTP_flags(0),
+			location.data,
+			MTP_long(offset),
+			MTP_int(kFileChunkSize)
+		)).fail(failHandler).done(std::move(done)).toDC(location.dcId).send();
+	}
+
+	return _mtp.request(MTPInvokeWithTakeout<MTPupload_GetFile>(
+		MTP_long(*_takeoutId),
+		MTPupload_GetFile(
+			MTP_flags(0),
+			location.data,
+			MTP_long(offset),
+			MTP_int(kFileChunkSize))
+	)).fail(failHandler).done(std::move(done)).toDC(MTP::ShiftDcId(location.dcId, MTP::kExportMediaDcShift)).send();
 }
 
 ApiWrap::ApiWrap(
@@ -883,10 +899,7 @@ void ApiWrap::requestDialogsCount() {
 	Expects(_startProcess != nullptr);
 
 	if (_settings->onlySinglePeer()) {
-		_startProcess->info.dialogsCount
-			= (_settings->singlePeer.type() == mtpc_inputPeerChannel
-				? 1
-				: _splits.size());
+		_startProcess->info.dialogsCount = 1;
 		sendNextStartRequest();
 		return;
 	}
@@ -1962,16 +1975,7 @@ void ApiWrap::requestSinglePeerMigratedFromHistory(
 	const auto maxId = 0;
 	const auto minId = 0;
 	const auto hash = uint64(0);
-	splitRequest(int(_splits.size()) - 1, MTPmessages_GetHistory(
-		peer,
-		MTP_int(offsetId),
-		MTP_int(offsetDate),
-		MTP_int(addOffset),
-		MTP_int(limit),
-		MTP_int(maxId),
-		MTP_int(minId),
-		MTP_long(hash)
-	)).done([=](const MTPmessages_Messages &result) {
+	const auto onHistory = [=](const MTPmessages_Messages &result) {
 		const auto chatId = MigratedFromChatId(result);
 		if (!chatId) {
 			appendSinglePeerDialogs(Data::DialogsInfo());
@@ -1989,7 +1993,30 @@ void ApiWrap::requestSinglePeerMigratedFromHistory(
 			}), end(info.chats));
 			appendSinglePeerDialogs(std::move(info));
 		}).fail(skip).send();
-	}).fail(skip).send();
+	};
+	if (_settings->onlySinglePeer()) {
+		_mtp.request(MTPmessages_GetHistory(
+			peer,
+			MTP_int(offsetId),
+			MTP_int(offsetDate),
+			MTP_int(addOffset),
+			MTP_int(limit),
+			MTP_int(maxId),
+			MTP_int(minId),
+			MTP_long(hash)
+		)).done(onHistory).fail(skip).send();
+	} else {
+		splitRequest(int(_splits.size()) - 1, MTPmessages_GetHistory(
+			peer,
+			MTP_int(offsetId),
+			MTP_int(offsetDate),
+			MTP_int(addOffset),
+			MTP_int(limit),
+			MTP_int(maxId),
+			MTP_int(minId),
+			MTP_long(hash)
+		)).done(onHistory).fail(skip).send();
+	}
 }
 
 void ApiWrap::appendSinglePeerDialogs(Data::DialogsInfo &&info) {
@@ -1998,24 +2025,12 @@ void ApiWrap::appendSinglePeerDialogs(Data::DialogsInfo &&info) {
 		return (type == Type::PrivateSupergroup)
 			|| (type == Type::PublicSupergroup);
 	};
-	const auto isChannelType = [](Data::DialogInfo::Type type) {
-		using Type = Data::DialogInfo::Type;
-		return (type == Type::PrivateChannel)
-			|| (type == Type::PublicChannel);
-	};
 
 	auto migratedRequestId = mtpRequestId(0);
-	const auto last = _dialogsProcess->splitIndexPlusOne - 1;
 	for (auto &info : info.chats) {
 		if (isSupergroupType(info.type) && !migratedRequestId) {
 			migratedRequestId = requestSinglePeerMigrated(info);
 			continue;
-		} else if (isChannelType(info.type) || info.isMonoforum) {
-			continue;
-		}
-		for (auto i = last; i != 0; --i) {
-			info.splits.push_back(i - 1);
-			info.messagesCountPerSplit.push_back(0);
 		}
 	}
 
@@ -2396,6 +2411,42 @@ void ApiWrap::requestChatMessages(
 			MTP_int(0), // min_id
 			MTP_long(0) // hash
 		)).done(doneHandler).send();
+	} else if (_settings->onlySinglePeer()) {
+		_mtp.request(MTPmessages_GetHistory(
+			realPeerInput,
+			MTP_int(offsetDate ? 0 : offsetId),
+			MTP_int(offsetDate),
+			MTP_int(addOffset),
+			MTP_int(limit),
+			MTP_int(0), // max_id
+			MTP_int(0), // min_id
+			MTP_long(0)  // hash
+		)).fail([=](const MTP::Error &result) {
+			Expects(_chatProcess != nullptr);
+
+			if (onProbeFailure) {
+				onProbeFailure();
+				return;
+			}
+			if (result.type() == u"CHANNEL_PRIVATE"_q
+				&& realPeerInput.type() == mtpc_inputPeerChannel
+				&& !_chatProcess->info.onlyMyMessages) {
+				_chatProcess->info.onlyMyMessages = true;
+				if (_settings->hasDateLimits()) {
+					_chatProcess->unfiltered = true;
+				}
+				requestChatMessages(
+					splitIndex,
+					offsetId,
+					0, // offset_date
+					addOffset,
+					limit,
+					dateLimits,
+					base::take(_chatProcess->requestDone));
+				return;
+			}
+			error(result);
+		}).done(doneHandler).send();
 	} else {
 		splitRequest(realSplitIndex, MTPmessages_GetHistory(
 			realPeerInput,
@@ -3052,14 +3103,7 @@ void ApiWrap::requestTopicMessages(
 	_topicProcess->handleSlice = std::move(slice);
 	_topicProcess->done = std::move(done);
 
-	mainRequest(MTPchannels_GetMessages(
-		MTP_inputChannel(
-			inputPeer.c_inputPeerChannel().vchannel_id(),
-			inputPeer.c_inputPeerChannel().vaccess_hash()),
-		MTP_vector<MTPInputMessage>(
-			1,
-			MTP_inputMessageID(MTP_int(topicRootId)))
-	)).done([=](const MTPmessages_Messages &rootResult) {
+	const auto onRootLoaded = [=](const MTPmessages_Messages &rootResult) {
 		Expects(_topicProcess != nullptr);
 
 		auto rootSlice = rootResult.match([&](
@@ -3088,6 +3132,7 @@ void ApiWrap::requestTopicMessages(
 			std::move(rootSlice));
 
 		requestTopicReplies(
+			0,
 			0,
 			0,
 			kMessagesSliceLimit,
@@ -3120,17 +3165,38 @@ void ApiWrap::requestTopicMessages(
 
 				requestTopicMessagesSlice();
 			});
-	}).send();
+	};
+	const auto makeRootRequest = [&] {
+		return MTPchannels_GetMessages(
+			MTP_inputChannel(
+				inputPeer.c_inputPeerChannel().vchannel_id(),
+				inputPeer.c_inputPeerChannel().vaccess_hash()),
+			MTP_vector<MTPInputMessage>(
+				1,
+				MTP_inputMessageID(MTP_int(topicRootId))));
+	};
+	if (_settings->onlySinglePeer()) {
+		_mtp.request(makeRootRequest()).fail([=](const MTP::Error &result) {
+			error(result);
+		}).done(onRootLoaded).send();
+	} else {
+		mainRequest(makeRootRequest()).done(onRootLoaded).send();
+	}
 }
 
 void ApiWrap::requestTopicMessagesSlice() {
 	Expects(_topicProcess != nullptr);
 
+	const auto offsetDate = !_topicProcess->repliesStarted
+		? SinglePeerLowerBoundOffsetDate(*_settings)
+		: 0;
+	_topicProcess->repliesStarted = true;
 	const auto offsetId = (_topicProcess->offsetId == 0)
 		? 1
 		: (_topicProcess->offsetId + 1);
 	requestTopicReplies(
 		offsetId,
+		offsetDate,
 		-kMessagesSliceLimit,
 		kMessagesSliceLimit,
 		[=](const MTPmessages_Messages &result) {
@@ -3150,6 +3216,17 @@ void ApiWrap::requestTopicMessagesSlice() {
 					_topicProcess->relativePath);
 				if (slice.list.empty()) {
 					_topicProcess->lastSlice = true;
+				} else if (_settings->singlePeerTill > 0) {
+					for (auto i = slice.list.rbegin();
+							i != slice.list.rend();
+							++i) {
+						if (i->date > 0) {
+							if (i->date >= _settings->singlePeerTill) {
+								_topicProcess->lastSlice = true;
+							}
+							break;
+						}
+					}
 				}
 				loadTopicMessagesFiles(std::move(slice));
 			});
@@ -3158,6 +3235,7 @@ void ApiWrap::requestTopicMessagesSlice() {
 
 void ApiWrap::requestTopicReplies(
 		int offsetId,
+		int offsetDate,
 		int addOffset,
 		int limit,
 		FnMut<void(MTPmessages_Messages&&)> done) {
@@ -3169,17 +3247,34 @@ void ApiWrap::requestTopicReplies(
 		base::take(_topicProcess->requestDone)(std::move(result));
 	};
 
-	mainRequest(MTPmessages_GetReplies(
-		_topicProcess->inputPeer,
-		MTP_int(_topicProcess->topicRootId),
-		MTP_int(offsetId),
-		MTP_int(0),
-		MTP_int(addOffset),
-		MTP_int(limit),
-		MTP_int(0),
-		MTP_int(0),
-		MTP_long(0)
-	)).done(doneHandler).send();
+	if (_settings->onlySinglePeer()) {
+		_mtp.request(MTPmessages_GetReplies(
+			_topicProcess->inputPeer,
+			MTP_int(_topicProcess->topicRootId),
+			MTP_int(offsetDate ? 0 : offsetId),
+			MTP_int(offsetDate),
+			MTP_int(addOffset),
+			MTP_int(limit),
+			MTP_int(0),
+			MTP_int(0),
+			MTP_long(0)
+		)).fail([=](const MTP::Error &result) {
+			error(result);
+			return true;
+		}).done(doneHandler).send();
+	} else {
+		mainRequest(MTPmessages_GetReplies(
+			_topicProcess->inputPeer,
+			MTP_int(_topicProcess->topicRootId),
+			MTP_int(offsetDate ? 0 : offsetId),
+			MTP_int(offsetDate),
+			MTP_int(addOffset),
+			MTP_int(limit),
+			MTP_int(0),
+			MTP_int(0),
+			MTP_long(0)
+		)).done(doneHandler).send();
+	}
 }
 
 void ApiWrap::loadTopicMessagesFiles(Data::MessagesSlice &&slice) {
@@ -3536,11 +3631,11 @@ void ApiWrap::loadFilePart() {
 	_fileProcess->requests.push_back({ offset });
 	_fileProcess->requestId = fileRequest(
 		_fileProcess->location,
-		_fileProcess->offset
-	).done([=](const MTPupload_File &result) {
-		_fileProcess->requestId = 0;
-		filePartDone(offset, result);
-	}).send();
+		_fileProcess->offset,
+		[=](const MTPupload_File &result) {
+			_fileProcess->requestId = 0;
+			filePartDone(offset, result);
+		});
 	_fileProcess->offset += kFileChunkSize;
 
 	if (_fileProcess->size > 0
@@ -3635,11 +3730,11 @@ void ApiWrap::filePartRetryReference(
 	_fileProcess->location = std::move(location);
 	_fileProcess->requestId = fileRequest(
 		_fileProcess->location,
-		offset
-	).done([=](const MTPupload_File &result) {
-		_fileProcess->requestId = 0;
-		filePartDone(offset, result);
-	}).send();
+		offset,
+		[=](const MTPupload_File &result) {
+			_fileProcess->requestId = 0;
+			filePartDone(offset, result);
+		});
 }
 
 void ApiWrap::filePartRefreshReference(int64 offset) {
@@ -3725,6 +3820,21 @@ void ApiWrap::filePartRefreshReference(int64 offset) {
 				1,
 				MTP_inputMessageID(MTP_int(origin.messageId)))
 		)).fail([=](const MTP::Error &error) {
+			_fileProcess->requestId = 0;
+			filePartUnavailable();
+			return true;
+		}).done([=](const MTPmessages_Messages &result) {
+			_fileProcess->requestId = 0;
+			filePartExtractReference(offset, result);
+		}).send();
+	} else if (_settings->onlySinglePeer()) {
+		_fileProcess->requestId = _mtp.request(
+			MTPmessages_GetMessages(
+				MTP_vector<MTPInputMessage>(
+					1,
+					MTP_inputMessageID(MTP_int(origin.messageId)))
+			)
+		).fail([=](const MTP::Error &error) {
 			_fileProcess->requestId = 0;
 			filePartUnavailable();
 			return true;

@@ -237,6 +237,7 @@ private:
 	void requestTopicMessagesSlice();
 	void requestTopicReplies(
 		int offsetId,
+		int offsetDate,
 		int addOffset,
 		int limit,
 		FnMut<void(MTPmessages_Messages&&)> done);
@@ -332,9 +333,10 @@ private:
 	template <typename Request>
 	[[nodiscard]] auto splitRequest(int index, Request &&request);
 
-	[[nodiscard]] auto fileRequest(
+	[[nodiscard]] mtpRequestId fileRequest(
 		const Data::FileLocation &location,
-		int64 offset);
+		int64 offset,
+		FnMut<void(const MTPupload_File &)> done);
 
 	void error(const MTP::Error &error);
 	void error(const QString &text);
