@@ -19,6 +19,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/widgets/elastic_scroll.h"
 #include "ui/userpic_view.h"
 #include "history/history_message_selection.h"
+#include "history/history_item_text.h"
 #include "history/history_inner_widget_accessibility.h"
 #include "history/view/history_view_cursor_state.h"
 #include "history/view/history_view_keyboard_text_selection.h"
@@ -158,7 +159,8 @@ public:
 		not_null<PeerData*> peer,
 		const QVector<MTPMessage> &messages);
 
-	[[nodiscard]] TextForMimeData getSelectedText() const;
+	[[nodiscard]] TextForMimeData getSelectedText(
+		HistorySelectedTextMode mode = HistorySelectedTextMode::Read) const;
 	[[nodiscard]] Iv::RichPageBlocksSlice getSelectedRichBlocks() const;
 
 	void touchScrollUpdated(const QPoint &screenPos);

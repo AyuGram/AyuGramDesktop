@@ -8907,6 +8907,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "ayu_SettingsShowID" = "Show Peer ID";
 "ayu_SettingsShowID_Hide" = "Hide";
 "ayu_SettingsShowMessageShot" = "Show Message Shot";
+"ayu_SaveCopiedVoiceMessages" = "Save voice messages when copying";
+"ayu_SaveCopiedVoiceFailed" = "Could not save {filename}";
 "ayu_SettingsShowMessageShotDescription" = "Allows taking a screenshot of the selected messages.";
 "ayu_SettingsUnlimitedRecentStickers" = "Unlimited Recent Stickers";
 "ayu_SettingsCustomizationHint" = "You must restart the application after making changes in the \"Customization\" section.";

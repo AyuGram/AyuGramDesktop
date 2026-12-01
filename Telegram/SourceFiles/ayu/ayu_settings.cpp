@@ -981,6 +981,12 @@ void AyuSettings::setShowMessageSeconds(bool val) {
 	save();
 }
 
+void AyuSettings::setSaveCopiedVoiceMessages(bool val) {
+	if (_saveCopiedVoiceMessages.current() == val) return;
+	_saveCopiedVoiceMessages = val;
+	save();
+}
+
 void AyuSettings::setShowMessageShot(bool val) {
 	if (_showMessageShot.current() == val) return;
 	_showMessageShot = val;
@@ -1153,6 +1159,7 @@ void to_json(nlohmann::json &j, const AyuSettings &s) {
 		{"showPeerId", s._showPeerId.current()},
 		{"showMessageSeconds", s._showMessageSeconds.current()},
 		{"showMessageShot", s._showMessageShot.current()},
+		{"saveCopiedVoiceMessages", s._saveCopiedVoiceMessages.current()},
 		{"filterZalgo", s._filterZalgo.current()},
 		{"stickerConfirmation", s._stickerConfirmation.current()},
 		{"gifConfirmation", s._gifConfirmation.current()},
@@ -1257,6 +1264,7 @@ void from_json(const nlohmann::json &j, AyuSettings &s) {
 	s._showPeerId = j.value("showPeerId", defaults._showPeerId.current());
 	s._showMessageSeconds = j.value("showMessageSeconds", defaults._showMessageSeconds.current());
 	s._showMessageShot = j.value("showMessageShot", defaults._showMessageShot.current());
+	s._saveCopiedVoiceMessages = j.value("saveCopiedVoiceMessages", defaults._saveCopiedVoiceMessages.current());
 	s._filterZalgo = j.value("filterZalgo", defaults._filterZalgo.current());
 	s._stickerConfirmation = j.value("stickerConfirmation", defaults._stickerConfirmation.current());
 	s._gifConfirmation = j.value("gifConfirmation", defaults._gifConfirmation.current());
