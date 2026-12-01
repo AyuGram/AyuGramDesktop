@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history_inner_widget.h"
 
 #include "api/api_polls.h"
+#include "ayu/features/copy_voice_messages.h"
 #include "chat_helpers/stickers_emoji_pack.h"
 #include "core/application.h"
 #include "core/file_utilities.h"
@@ -3471,7 +3472,8 @@ void HistoryInner::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 		if (isUponSelected > 0) {
 			const auto selectedText = getSelectedText();
 			if (!hasCopyRestrictionForSelected()
-				&& !selectedText.empty()) {
+				&& (!selectedText.empty() || !getSelectedText(
+					HistorySelectedTextMode::CopyPreview).empty())) {
 				_menu->addAction(
 					(isUponSelected > 1
 						? tr::lng_context_copy_selected_items(tr::now)
@@ -3634,8 +3636,10 @@ void HistoryInner::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 		}
 		if (isUponSelected > 0) {
 			addReplyAction(item);
-				const auto selectedText = getSelectedText();
-			if (!hasCopyRestrictionForSelected() && !selectedText.empty()) {
+			const auto selectedText = getSelectedText();
+			if (!hasCopyRestrictionForSelected()
+				&& (!selectedText.empty() || !getSelectedText(
+					HistorySelectedTextMode::CopyPreview).empty())) {
 				_menu->addAction(
 					((isUponSelected > 1)
 						? tr::lng_context_copy_selected_items(tr::now)
@@ -4074,7 +4078,7 @@ void HistoryInner::copySelectedText() {
 	if (showCopyRestrictionForSelected()) {
 		return;
 	}
-	const auto text = getSelectedText();
+	const auto text = getSelectedText(HistorySelectedTextMode::Copy);
 	if (text.empty()) {
 		return;
 	}
@@ -4198,7 +4202,8 @@ void HistoryInner::resizeEvent(QResizeEvent *e) {
 	mouseActionUpdate();
 }
 
-TextForMimeData HistoryInner::getSelectedText() const {
+TextForMimeData HistoryInner::getSelectedText(
+		HistorySelectedTextMode mode) const {
 	auto selected = _selected;
 
 	if (_mouseAction == MouseAction::Selecting && _dragSelFrom && _dragSelTo) {
@@ -4252,19 +4257,26 @@ TextForMimeData HistoryInner::getSelectedText() const {
 			addItem(item);
 		}
 	}
-	if (!richContext && texts.size() == 1) {
-		const auto &part = texts.front().second;
-		if (part.group) {
-			return HistoryGroupText(not_null<const Data::Group*>{ part.group });
-		}
-		return HistoryItemText(part.item);
-	}
 	auto entries = std::vector<HistorySelectedTextEntry>();
 	entries.reserve(texts.size());
 	for (const auto &entry : texts) {
 		entries.push_back(entry.second);
 	}
-	return HistorySelectedItemsText(entries, richContext);
+	const auto voiceNames = Ayu::PrepareCopiedVoiceMessages(
+		&session(),
+		entries,
+		mode);
+	if (!richContext && entries.size() == 1) {
+		const auto &part = entries.front();
+		if (part.group) {
+			return HistoryGroupText(not_null<const Data::Group*>{ part.group });
+		}
+		const auto voice = voiceNames.find(part.item->fullId());
+		return (voice != voiceNames.end())
+			? HistoryItemText(part.item, voice->second)
+			: HistoryItemText(part.item);
+	}
+	return HistorySelectedItemsText(entries, richContext, voiceNames);
 }
 
 Iv::RichPageBlocksSlice HistoryInner::getSelectedRichBlocks() const {

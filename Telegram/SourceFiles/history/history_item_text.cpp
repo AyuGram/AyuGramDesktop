@@ -368,7 +368,8 @@ TextWithEntities LimitNonExactReplyPreview(TextWithEntities text) {
 }
 
 std::optional<SelectedCopyReplyContext> ReplyContextForSelectedCopy(
-		not_null<HistoryItem*> item) {
+		not_null<HistoryItem*> item,
+		const HistoryCopiedVoiceNames &voiceNames) {
 	const auto reply = item->Get<HistoryMessageReply>();
 	if (!reply) {
 		return std::nullopt;
@@ -393,10 +394,16 @@ std::optional<SelectedCopyReplyContext> ReplyContextForSelectedCopy(
 	if (senderName.isEmpty()) {
 		return std::nullopt;
 	}
-	auto quote = (reply->manualQuote() && !fields.quote.empty())
-		? TextUtilities::SingleLine(fields.quote)
-		: LimitNonExactReplyPreview(StripIconEmoji(
-			ReplyPreviewTextForSelectedCopy(replyPointer)));
+	auto quote = TextWithEntities();
+	if (reply->manualQuote() && !fields.quote.empty()) {
+		quote = TextUtilities::SingleLine(fields.quote);
+	} else {
+		const auto audio = voiceNames.find(item->replyToFullId());
+		quote = (audio != voiceNames.end())
+			? TextWithEntities{ audio->second }
+			: LimitNonExactReplyPreview(StripIconEmoji(
+				ReplyPreviewTextForSelectedCopy(replyPointer)));
+	}
 	return SelectedCopyReplyContext{
 		.senderName = senderName,
 		.quote = TextForMimeData::WithExpandedLinks(quote),
@@ -453,8 +460,21 @@ std::vector<not_null<Data::ForumTopic*>> TopicsForSelectedCopy(
 
 } // namespace
 
-TextForMimeData HistoryItemText(not_null<HistoryItem*> item) {
+TextForMimeData HistoryItemText(
+		not_null<HistoryItem*> item,
+		const QString &voiceName) {
 	auto summary = ShownSummaryText(item);
+	if (!voiceName.isEmpty()) {
+		auto label = BracketedSelectedCopyLabel(TextWithEntities{ voiceName });
+		if (!summary.empty()) {
+			return CombineSelectedCopyTextAndMedia(
+				std::move(summary),
+				std::move(label),
+				true);
+		}
+		return AppendExtraCopyText(item, CombineSelectedCopyTextAndMedia(
+			HistoryItemMainText(item), std::move(label), true));
+	}
 	if (!summary.empty()) {
 		return summary;
 	}
@@ -559,11 +579,12 @@ TextForMimeData HistoryGroupTextForSelectedCopy(
 TextForMimeData HistorySelectedItemWrappedText(
 		not_null<HistoryItem*> item,
 		TextForMimeData &&body,
-		bool richContext) {
+		bool richContext,
+		const HistoryCopiedVoiceNames &voiceNames) {
 	if (!richContext) {
 		return HistorySelectedItemPlainWrappedText(item, std::move(body));
 	}
-	auto context = ReplyContextForSelectedCopy(item);
+	auto context = ReplyContextForSelectedCopy(item, voiceNames);
 	if (!context) {
 		return HistorySelectedItemPlainWrappedText(item, std::move(body));
 	}
@@ -604,7 +625,8 @@ TextForMimeData HistorySelectedItemWrappedText(
 
 TextForMimeData HistorySelectedItemsText(
 		const std::vector<HistorySelectedTextEntry> &entries,
-		bool richContext) {
+		bool richContext,
+		const HistoryCopiedVoiceNames &voiceNames) {
 	const auto topics = TopicsForSelectedCopy(entries);
 	auto result = TextForMimeData();
 	const auto separator = u"\n"_q;
@@ -627,14 +649,20 @@ TextForMimeData HistorySelectedItemsText(
 				? HistoryGroupTextForSelectedCopy(group)
 				: HistoryGroupText(group);
 		} else {
-			body = richContext
-				? HistoryItemTextForSelectedCopy(entry.item)
-				: HistoryItemText(entry.item);
+			const auto audio = voiceNames.find(entry.item->fullId());
+			if (audio != voiceNames.end()) {
+				body = HistoryItemText(entry.item, audio->second);
+			} else {
+				body = richContext
+					? HistoryItemTextForSelectedCopy(entry.item)
+					: HistoryItemText(entry.item);
+			}
 		}
 		result.append(HistorySelectedItemWrappedText(
 			entry.item,
 			std::move(body),
-			richContext));
+			richContext,
+			voiceNames));
 		if (i + 1 != count) {
 			result.append(separator);
 		}

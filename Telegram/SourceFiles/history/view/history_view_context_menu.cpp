@@ -1832,7 +1832,7 @@ void FillContextMenuItems(
 
 	if (request.overSelection
 		&& !list->hasCopyRestrictionForSelected()
-		&& !list->getSelectedText().empty()) {
+		&& !list->getSelectedText(HistorySelectedTextMode::CopyPreview).empty()) {
 		const auto text = request.selectedItems.empty()
 			? tr::lng_context_copy_selected(tr::now)
 			: tr::lng_context_copy_selected_items(tr::now);

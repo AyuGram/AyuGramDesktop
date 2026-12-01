@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/view/history_view_list_widget.h"
 
 #include "history/view/history_view_about_view.h"
+#include "ayu/features/copy_voice_messages.h"
 #include "base/unixtime.h"
 #include "base/qt/qt_key_modifiers.h"
 #include "base/qt/qt_common_adapters.h"
@@ -3523,7 +3524,8 @@ void ListWidget::applyDragSelection(SelectedMap &applyTo) const {
 	}
 }
 
-TextForMimeData ListWidget::getSelectedText() const {
+TextForMimeData ListWidget::getSelectedText(
+		HistorySelectedTextMode mode) const {
 	auto selected = _selected;
 
 	if (_mouseAction == MouseAction::Selecting && !_dragSelected.empty()) {
@@ -3575,7 +3577,10 @@ TextForMimeData ListWidget::getSelectedText() const {
 			const HistorySelectedTextEntry &b) {
 			return _delegate->listIsLessInOrder(a.item, b.item);
 		});
-	return HistorySelectedItemsText(entries, richContext);
+	return HistorySelectedItemsText(
+		entries,
+		richContext,
+		Ayu::PrepareCopiedVoiceMessages(&session(), entries, mode));
 }
 
 Iv::RichPageBlocksSlice ListWidget::getSelectedRichBlocks() const {
@@ -3603,7 +3608,7 @@ void ListWidget::copySelectedText() {
 	if (showCopyRestrictionForSelected()) {
 		return;
 	}
-	const auto text = getSelectedText();
+	const auto text = getSelectedText(HistorySelectedTextMode::Copy);
 	if (text.empty()) {
 		return;
 	}

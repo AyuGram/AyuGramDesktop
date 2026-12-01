@@ -460,6 +460,13 @@ const auto kMeta = BuildHelper({
 	BuildMarks(builder, ayu, previewState);
 	BuildWideMessagesMultiplier(builder, ayu, previewState);
 	BuildContextMenuElements(builder, ayu);
+	ayu.addSettingToggle({
+		.id = u"ayu/saveCopiedVoiceMessages"_q,
+		.title = tr::ayu_SaveCopiedVoiceMessages(),
+		.getter = &AyuSettings::saveCopiedVoiceMessages,
+		.setter = &AyuSettings::setSaveCopiedVoiceMessages,
+	});
+	ayu.addSectionDivider();
 	BuildMessageFieldElements(builder, ayu);
 	BuildMessageFieldPopups(builder, ayu);
 	builder.addSkip();

@@ -62,6 +62,15 @@ void AyuLanguage::loadCachedLanguage() {
 	if (finalLangPackId.isEmpty()) {
 		finalLangPackId = langPackBaseId;
 	}
+	if (finalLangPackId == u"uk"_q || langPackBaseId == u"uk"_q) {
+		auto &lang = Lang::GetInstance();
+		lang.applyValue(
+			"ayu_SaveCopiedVoiceMessages",
+			u"Зберігати голосові під час копіювання"_q.toUtf8());
+		lang.applyValue(
+			"ayu_SaveCopiedVoiceFailed",
+			u"Не вдалося зберегти {filename}"_q.toUtf8());
+	}
 	if (finalLangPackId.isEmpty()) {
 		return;
 	}
