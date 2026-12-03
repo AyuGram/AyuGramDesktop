@@ -10,6 +10,7 @@
 #include "lang_auto.h"
 #include "ayu/ayu_settings.h"
 #include "ayu/ui/ayu_logo.h"
+#include "ayu/ui/boxes/assistant_box.h"
 #include "ayu/ui/settings/settings_appearance.h"
 #include "ayu/ui/settings/settings_ayu.h"
 #include "ayu/ui/settings/settings_chats.h"
@@ -91,6 +92,7 @@ void BuildVersionInfo(SectionBuilder &builder) {
 }
 
 void BuildCategories(SectionBuilder &builder) {
+	const auto controller = builder.controller();
 	builder.addSkip();
 	builder.addSkip();
 	builder.addSkip();
@@ -104,6 +106,14 @@ void BuildCategories(SectionBuilder &builder) {
 		.title = rpl::single(QString("AyuGram")),
 		.targetSection = AyuGhost::Id(),
 		.icon = { &st::menuIconGroupReactions },
+	});
+	builder.addButton({
+		.id = u"ayu/assistant"_q,
+		.title = tr::ayu_AssistantTitle(),
+		.icon = { &st::menuIconGroupReactions },
+		.onClick = [=] {
+			Ui::ShowAssistantBox(controller);
+		},
 	});
 	builder.addSectionButton({
 		.title = tr::ayu_CategoryFilters(),

@@ -25,9 +25,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/popup_menu.h"
 #include "ui/basic_click_handlers.h"
+#include "ui/cached_round_corners.h"
 #include "ui/painter.h"
 #include "ui/ui_utility.h"
-#include "ui/cached_round_corners.h"
+
 #include "styles/style_chat.h"
 #include "styles/style_media_view.h"
 
@@ -318,7 +319,7 @@ PlaybackSponsored::Message::Message(
 	const Data::SponsoredMessage &data,
 	rpl::producer<crl::time> allowCloseAt)
 : RpWidget(parent)
-, _session(&data.history->session())
+, _session(data.session)
 , _show(std::move(show))
 , _data(data)
 , _aboutSt(PrepareAboutStyle())
@@ -509,7 +510,7 @@ int PlaybackSponsored::Message::resizeGetHeight(int newWidth) {
 void PlaybackSponsored::Message::populate() {
 	const auto &from = _data.from;
 	const auto photo = from.photoId
-		? _data.history->owner().photo(from.photoId).get()
+		? _data.session->data().photo(from.photoId).get()
 		: nullptr;
 	if (photo) {
 		_photo = photo->createMediaView();

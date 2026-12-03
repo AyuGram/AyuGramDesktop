@@ -9,6 +9,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "data/data_drafts.h"
 
+// AyuGram includes
+#include "api/api_send_control.h"
+
+
 class History;
 class PhotoData;
 
@@ -62,6 +66,7 @@ struct SendAction {
 	SendOptions options;
 	FullReplyTo replyTo;
 	bool clearDraft = true;
+	SendActionControls controls;
 	bool generateLocal = true;
 	MsgId replaceMediaOf = 0;
 

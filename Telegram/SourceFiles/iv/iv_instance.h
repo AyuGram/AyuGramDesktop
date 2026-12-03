@@ -144,7 +144,12 @@ private:
 		not_null<Window::SessionController*> controller,
 		not_null<HistoryItem*> item,
 		std::shared_ptr<const RichPage> page,
-		QString initialFragment = QString());
+		QString initialFragment = QString(),
+		bool refresh = false);
+	void refreshRichMessageButtons(
+		not_null<Main::Session*> session,
+		FullMsgId itemId);
+	void refreshPendingRichMessageButtons(not_null<Main::Session*> session);
 	void finishRichMessageRequest(
 		not_null<Main::Session*> session,
 		FullMsgId itemId,
@@ -198,7 +203,10 @@ private:
 
 	// Destroys `object` right away when no blocking popup event loop is
 	// running, or otherwise from a clean stack once that loop is finished.
+	// A view kept until then drops its content now: its data may die first.
 	void destroyLater(std::shared_ptr<void> object);
+	void destroyLater(std::unique_ptr<Shown> shown);
+	void destroyLater(std::unique_ptr<Markdown::Controller> controller);
 
 	const not_null<Delegate*> _delegate;
 
@@ -233,6 +241,8 @@ private:
 	struct MarkdownBinding {
 		Main::Session *session = nullptr;
 		FullMsgId itemId;
+		base::weak_ptr<Window::SessionController> window;
+		std::shared_ptr<const RichPage> disabledButtonsPage;
 	};
 
 	base::flat_map<

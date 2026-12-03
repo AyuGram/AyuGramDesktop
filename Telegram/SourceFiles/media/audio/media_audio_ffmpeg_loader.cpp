@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "media/audio/media_audio_ffmpeg_loader.h"
 
+#include "media/audio/media_audio_transcription.h"
+
 #include "base/bytes.h"
 #include "core/file_location.h"
 #include "ffmpeg/ffmpeg_utility.h"
@@ -194,9 +196,12 @@ int64_t AbstractFFMpegLoader::SeekFile(void *opaque, int64_t offset, int whence)
 AbstractAudioFFMpegLoader::AbstractAudioFFMpegLoader(
 	const Core::FileLocation &file,
 	const QByteArray &data,
-	bytes::vector &&buffer)
+	bytes::vector &&buffer,
+	AudioDecodeTarget target)
 : AbstractFFMpegLoader(file, data, std::move(buffer))
-, _frame(FFmpeg::MakeFramePointer()) {
+, _frame(FFmpeg::MakeFramePointer())
+, _target(target)
+, _swrDstRate((target == AudioDecodeTarget::Speech) ? Speech::kSampleRate : Media::Player::kDefaultFrequency) {
 }
 
 void AbstractAudioFFMpegLoader::dropFramesTill(int64 samples) {
@@ -238,7 +243,12 @@ bool AbstractAudioFFMpegLoader::initUsingContext(
 	_swrSrcSampleFormat = context->sample_fmt;
 	const AVChannelLayout mono = AV_CHANNEL_LAYOUT_MONO;
 	const AVChannelLayout stereo = AV_CHANNEL_LAYOUT_STEREO;
-	if (!av_channel_layout_compare(&context->ch_layout, &mono)) {
+	if (_target == AudioDecodeTarget::Speech) {
+		av_channel_layout_copy(&_swrDstChannelLayout, &mono);
+		_outputChannels = 1;
+		_outputSampleSize = sizeof(int16);
+		_outputFormat = AL_FORMAT_MONO16;
+	} else if (!av_channel_layout_compare(&context->ch_layout, &mono)) {
 		switch (_swrSrcSampleFormat) {
 		case AV_SAMPLE_FMT_U8:
 		case AV_SAMPLE_FMT_U8P:
@@ -633,7 +643,9 @@ auto AbstractAudioFFMpegLoader::readOrBufferForFilter(
 	not_null<AVFrame*> frame,
 	int64 samplesOverride)
 -> ReadResult {
-	enqueueNormalFrame(frame, samplesOverride);
+	if (_target == AudioDecodeTarget::Playback) {
+		enqueueNormalFrame(frame, samplesOverride);
+	}
 
 	const auto was = frame->nb_samples;
 	frame->nb_samples = samplesOverride;
@@ -669,8 +681,9 @@ AbstractAudioFFMpegLoader::~AbstractAudioFFMpegLoader() {
 FFMpegLoader::FFMpegLoader(
 	const Core::FileLocation &file,
 	const QByteArray &data,
-	bytes::vector &&buffer)
-: AbstractAudioFFMpegLoader(file, data, std::move(buffer)) {
+	bytes::vector &&buffer,
+	AudioDecodeTarget target)
+: AbstractAudioFFMpegLoader(file, data, std::move(buffer), target) {
 }
 
 bool FFMpegLoader::open(crl::time positionMs, float64 speed) {

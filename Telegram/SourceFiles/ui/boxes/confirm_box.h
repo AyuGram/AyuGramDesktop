@@ -24,9 +24,12 @@ struct ConfirmBoxArgs {
 
 	v::text::data confirmText;
 	v::text::data cancelText;
+	v::text::data additionalText;
+	Fn<void()> additional;
 
 	const style::RoundButton *confirmStyle = nullptr;
 	const style::RoundButton *cancelStyle = nullptr;
+	const style::RoundButton *additionalStyle = nullptr;
 
 	const style::FlatLabel *labelStyle = nullptr;
 	Fn<bool(const ClickHandlerPtr&, Qt::MouseButton)> labelFilter;

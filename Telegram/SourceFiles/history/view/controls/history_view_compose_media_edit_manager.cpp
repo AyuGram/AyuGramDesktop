@@ -17,6 +17,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_session.h"
 #include "menu/menu_send.h"
 #include "ui/widgets/popup_menu.h"
+#include "ui/painter.h"
+
+#include "styles/style_basic.h"
 #include "styles/style_chat_helpers.h"
 
 namespace HistoryView {
@@ -149,6 +152,23 @@ Image *MediaEditManager::mediaPreview() {
 	return nullptr;
 }
 
+void MediaEditManager::PaintPreviewHover(
+		Painter &p,
+		QRect rect,
+		float64 opacity) {
+	if (opacity <= 0.) {
+		return;
+	}
+	const auto radius = st::roundRadiusSmall;
+	auto shape = QPainterPath();
+	shape.addRoundedRect(rect, radius, radius);
+	auto hq = PainterHighQualityEnabler(p);
+	p.setOpacity(opacity);
+	p.fillPath(shape, st::historyEditMediaBg);
+	st::historyEditMedia.paintInCenter(p, rect);
+	p.setOpacity(1.);
+}
+
 void MediaEditManager::paintCoverUpload(Painter &p, QRect to) {
 	_coverUploader.paintUploading(p, to);
 }
@@ -242,7 +262,11 @@ bool MediaEditManager::CanEditVideoCover(not_null<HistoryItem*> item) {
 	return document
 		&& document->isVideoFile()
 		&& !document->dimensions.isEmpty()
-		&& (peer->isBroadcast() || peer->isSelf() || peer->isBot());
+		&& (peer->isBroadcast()
+			|| peer->isMegagroup()
+			|| peer->isChat()
+			|| peer->isSelf()
+			|| peer->isBot());
 }
 
 void MediaEditManager::editVideoCover(

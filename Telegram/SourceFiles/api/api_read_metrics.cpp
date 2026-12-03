@@ -10,6 +10,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "apiwrap.h"
 #include "data/data_peer.h"
 
+// AyuGram includes
+#include "ayu/ayu_settings.h"
+
+
 namespace Api {
 namespace {
 
@@ -20,11 +24,27 @@ constexpr auto kSendTimeout = crl::time(5000);
 ReadMetrics::ReadMetrics(not_null<ApiWrap*> api)
 : _api(&api->instance())
 , _timer([=] { send(); }) {
+	AyuSettings::getInstance().useGlobalGhostModeValue(
+	) | rpl::map([=](bool) {
+		return AyuSettings::ghost(&api->session()).sendReadMessagesValue();
+	}) | rpl::flatten_latest() | rpl::on_next([=](bool enabled) {
+		_enabled = enabled;
+		if (!enabled) {
+			_timer.cancel();
+			_pending.clear();
+			for (const auto &[peer, request] : base::take(_requests)) {
+				_api.request(request).cancel();
+			}
+		}
+	}, _lifetime);
 }
 
 void ReadMetrics::add(
 		not_null<PeerData*> peer,
 		FinalizedReadMetric metric) {
+	if (!enabled()) {
+		return;
+	}
 	_pending[peer].push_back(metric);
 	if (!_timer.isActive()) {
 		_timer.callOnce(kSendTimeout);
@@ -32,6 +52,9 @@ void ReadMetrics::add(
 }
 
 void ReadMetrics::send() {
+	if (!enabled()) {
+		return;
+	}
 	for (auto i = _pending.begin(); i != _pending.end();) {
 		if (_requests.contains(i->first)) {
 			++i;
@@ -41,13 +64,7 @@ void ReadMetrics::send() {
 		auto metrics = QVector<MTPInputMessageReadMetric>();
 		metrics.reserve(i->second.size());
 		for (const auto &m : i->second) {
-			metrics.push_back(MTP_inputMessageReadMetric(
-				MTP_int(m.msgId.bare),
-				MTP_long(m.viewId),
-				MTP_int(m.timeInViewMs),
-				MTP_int(m.activeTimeInViewMs),
-				MTP_int(m.heightToViewportRatioPermille),
-				MTP_int(m.seenRangeRatioPermille)));
+			metrics.push_back(m.toTL());
 		}
 		const auto peer = i->first;
 		const auto finish = [=] {

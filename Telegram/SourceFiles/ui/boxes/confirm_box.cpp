@@ -8,8 +8,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/boxes/confirm_box.h"
 
 #include "lang/lang_keys.h"
-#include "ui/rect.h"
 #include "ui/widgets/buttons.h"
+#include "ui/rect.h"
+
 #include "styles/style_layers.h"
 
 namespace Ui {
@@ -60,6 +61,15 @@ void ConfirmBox(not_null<Ui::GenericBox*> box, ConfirmBoxArgs &&args) {
 	};
 
 	const auto &defaultButtonStyle = box->getDelegate()->style().button;
+	if (args.additional) {
+		const auto button = box->addButton(
+			rpl::single(QString()),
+			[additional = std::move(args.additional)] {
+				additional();
+			},
+			args.additionalStyle ? *args.additionalStyle : defaultButtonStyle);
+		button->setText(v::text::take_marked(std::move(args.additionalText)));
+	}
 	const auto confirmTextPlain = v::is_null(args.confirmText)
 		|| v::is<rpl::producer<QString>>(args.confirmText)
 		|| v::is<QString>(args.confirmText);
@@ -85,7 +95,8 @@ void ConfirmBox(not_null<Ui::GenericBox*> box, ConfirmBoxArgs &&args) {
 			return;
 		}
 		const auto k = static_cast<QKeyEvent*>(e.get());
-		if (k->key() == Qt::Key_Enter || k->key() == Qt::Key_Return) {
+		if (!k->isAutoRepeat()
+			&& (k->key() == Qt::Key_Enter || k->key() == Qt::Key_Return)) {
 			confirmButton->clicked(Qt::KeyboardModifiers(), Qt::LeftButton);
 		}
 	}, box->lifetime());

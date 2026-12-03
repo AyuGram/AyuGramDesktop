@@ -7,27 +7,21 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
-#include "mtproto/sender.h"
+#include "api/api_read_metric.h"
 #include "base/timer.h"
+#include "mtproto/sender.h"
 
 class ApiWrap;
 class PeerData;
 
 namespace Api {
 
-struct FinalizedReadMetric {
-	MsgId msgId = 0;
-	uint64 viewId = 0;
-	int timeInViewMs = 0;
-	int activeTimeInViewMs = 0;
-	int heightToViewportRatioPermille = 0;
-	int seenRangeRatioPermille = 0;
-};
-
 class ReadMetrics final {
 public:
 	explicit ReadMetrics(not_null<ApiWrap*> api);
 
+	[[nodiscard]] bool enabled() const { return _enabled.current(); }
+	[[nodiscard]] rpl::producer<bool> enabledValue() const { return _enabled.value(); }
 	void add(not_null<PeerData*> peer, FinalizedReadMetric metric);
 
 private:
@@ -39,6 +33,8 @@ private:
 		std::vector<FinalizedReadMetric>> _pending;
 	base::flat_map<not_null<PeerData*>, mtpRequestId> _requests;
 	base::Timer _timer;
+	rpl::variable<bool> _enabled = false;
+	rpl::lifetime _lifetime;
 
 };
 

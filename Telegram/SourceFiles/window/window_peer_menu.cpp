@@ -7,134 +7,141 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "window/window_peer_menu.h"
 
-#include "base/call_delayed.h"
-#include "menu/menu_check_item.h"
-#include "menu/menu_mark_as_read.h"
-#include "boxes/about_box.h"
-#include "boxes/share_box.h"
-#include "boxes/star_gift_box.h"
-#include "chat_helpers/compose/compose_show.h"
-#include "chat_helpers/message_field.h"
-#include "chat_helpers/share_message_phrase_factory.h"
-#include "ui/basic_click_handlers.h"
-#include "ui/controls/userpic_button.h"
-#include "ui/wrap/slide_wrap.h"
-#include "ui/wrap/vertical_layout.h"
-#include "ui/widgets/fields/input_field.h"
+#include "api/api_blocked_peers.h"
+#include "api/api_spam_recovery.h"
+#include "api/api_chat_filters.h"
 #include "api/api_chat_participants.h"
 #include "api/api_communities.h"
 #include "api/api_global_privacy.h"
-#include "lang/lang_keys.h"
-#include "lottie/lottie_icon.h"
-#include "ui/boxes/confirm_box.h"
-#include "base/random.h"
-#include "base/options.h"
-#include "base/unixtime.h"
-#include "base/unique_qptr.h"
-#include "base/qt/qt_key_modifiers.h"
-#include "boxes/delete_messages_box.h"
-#include "boxes/max_invite_box.h"
-#include "boxes/moderate_messages_box.h"
-#include "boxes/select_future_owner_box.h"
-#include "boxes/choose_filter_box.h"
-#include "boxes/create_poll_box.h"
-#include "boxes/edit_todo_list_box.h"
-#include "boxes/pin_messages_box.h"
-#include "boxes/premium_limits_box.h"
-#include "boxes/report_messages_box.h"
-#include "boxes/filters/edit_filter_chats_list.h"
-#include "boxes/peers/add_bot_to_chat_box.h"
-#include "boxes/peers/add_participants_box.h"
-#include "boxes/peers/edit_forum_topic_box.h"
-#include "boxes/peers/edit_contact_box.h"
-#include "boxes/peers/prepare_short_info_box.h"
-#include "calls/calls_instance.h"
-#include "inline_bots/bot_attach_web_view.h" // InlineBots::PeerType.
-#include "ui/toast/toast.h"
-#include "ui/text/format_values.h"
-#include "ui/text/text_utilities.h"
-#include "ui/widgets/chat_filters_tabs_strip.h"
-#include "ui/widgets/labels.h"
-#include "ui/widgets/checkbox.h"
-#include "ui/widgets/popup_menu.h"
-#include "ui/widgets/menu/menu_add_action_callback_factory.h"
-#include "ui/layers/generic_box.h"
-#include "ui/delayed_activation.h"
-#include "ui/vertical_list.h"
-#include "ui/controls/feature_list.h"
-#include "ui/ui_utility.h"
-#include "main/main_app_config.h"
-#include "main/main_session.h"
-#include "main/main_session_settings.h"
-#include "menu/menu_mute.h"
-#include "menu/menu_ttl_validator.h"
-#include "apiwrap.h"
-#include "mainwidget.h"
-#include "api/api_blocked_peers.h"
-#include "api/api_chat_filters.h"
 #include "api/api_polls.h"
 #include "api/api_todo_lists.h"
 #include "api/api_updates.h"
-#include "mtproto/mtproto_config.h"
-#include "history/history.h"
-#include "history/history_item_helpers.h" // GetErrorForSending.
-#include "history/history_item_components.h"
-#include "history/view/controls/history_view_forward_panel.h"
-#include "history/view/history_view_context_menu.h"
-#include "history/view/history_view_schedule_box.h"
-#include "iv/editor/iv_editor_session.h"
-#include "window/window_separate_id.h"
-#include "window/window_session_controller.h"
-#include "window/window_controller.h"
-#include "settings/sections/settings_advanced.h"
-#include "settings/sections/settings_premium.h"
-#include "settings/settings_common.h"
-#include "support/support_helper.h"
-#include "info/info_controller.h"
-#include "info/info_memento.h"
-#include "info/channel_statistics/boosts/info_boosts_widget.h"
-#include "info/channel_statistics/earn/info_channel_earn_widget.h"
-#include "info/channel_statistics/earn/earn_icons.h"
-#include "info/profile/info_profile_cover.h"
-#include "info/profile/info_profile_values.h"
-#include "info/statistics/info_statistics_widget.h"
-#include "info/stories/info_stories_widget.h"
+#include "apiwrap.h"
+#include "base/qt/qt_key_modifiers.h"
+#include "base/call_delayed.h"
+#include "base/options.h"
+#include "base/random.h"
+#include "base/unique_qptr.h"
+#include "base/unixtime.h"
+#include "boxes/filters/edit_filter_chats_list.h"
+#include "boxes/peers/add_bot_to_chat_box.h"
+#include "boxes/peers/add_participants_box.h"
+#include "boxes/peers/edit_contact_box.h"
+#include "boxes/peers/edit_forum_topic_box.h"
+#include "boxes/peers/edit_participants_box.h"
+#include "boxes/peers/edit_peer_info_box.h"
+#include "boxes/peers/manage_community_box.h"
+#include "boxes/peers/prepare_short_info_box.h"
+#include "boxes/about_box.h"
+#include "boxes/choose_filter_box.h"
+#include "boxes/create_poll_box.h"
+#include "boxes/delete_messages_box.h"
+#include "boxes/edit_todo_list_box.h"
+#include "boxes/max_invite_box.h"
+#include "boxes/moderate_messages_box.h"
+#include "boxes/pin_messages_box.h"
+#include "boxes/premium_limits_box.h"
+#include "boxes/premium_preview_box.h"
+#include "boxes/report_messages_box.h"
+#include "boxes/select_future_owner_box.h"
+#include "boxes/share_box.h"
+#include "boxes/star_gift_box.h"
+#include "boxes/story_drafts_box.h"
+#include "calls/calls_instance.h"
+#include "chat_helpers/compose/compose_show.h"
+#include "chat_helpers/message_field.h"
+#include "chat_helpers/share_message_phrase_factory.h"
+#include "core/application.h"
+#include "core/ui_integration.h"
 #include "data/components/scheduled_messages.h"
 #include "data/components/welcome_messages.h"
 #include "data/notify/data_notify_settings.h"
 #include "data/stickers/data_custom_emoji.h"
 #include "data/data_changes.h"
-#include "data/data_session.h"
-#include "data/data_folder.h"
-#include "data/data_poll.h"
 #include "data/data_channel.h"
 #include "data/data_chat.h"
+#include "data/data_chat_filters.h"
 #include "data/data_community.h"
+#include "data/data_folder.h"
 #include "data/data_forum.h"
 #include "data/data_forum_topic.h"
-#include "data/data_user.h"
+#include "data/data_histories.h"
+#include "data/data_peer_values.h"
+#include "data/data_poll.h"
 #include "data/data_saved_messages.h"
 #include "data/data_saved_sublist.h"
-#include "data/data_histories.h"
-#include "data/data_chat_filters.h"
-#include "data/data_peer_values.h"
+#include "data/data_session.h"
+#include "data/data_user.h"
 #include "dialogs/dialogs_key.h"
-#include "core/application.h"
-#include "core/ui_integration.h"
 #include "export/export_manager.h"
-#include "boxes/peers/edit_participants_box.h"
-#include "boxes/peers/edit_peer_info_box.h"
-#include "boxes/peers/manage_community_box.h"
-#include "boxes/premium_preview_box.h"
+#include "history/view/controls/history_view_forward_panel.h"
+#include "history/view/history_view_context_menu.h"
+#include "history/view/history_view_schedule_box.h"
+#include "history/history.h"
+#include "history/history_item_components.h"
+#include "history/history_item_helpers.h" // GetErrorForSending.
+#include "info/channel_statistics/boosts/info_boosts_widget.h"
+#include "info/channel_statistics/earn/earn_icons.h"
+#include "info/channel_statistics/earn/info_channel_earn_widget.h"
+#include "info/profile/info_profile_cover.h"
+#include "info/profile/info_profile_values.h"
+#include "info/statistics/info_statistics_widget.h"
+#include "info/stories/info_stories_widget.h"
+#include "info/info_controller.h"
+#include "info/info_memento.h"
+#include "inline_bots/bot_attach_web_view.h" // InlineBots::PeerType.
+#include "iv/editor/iv_editor_session.h"
+#include "lang/lang_keys.h"
+#include "lottie/lottie_icon.h"
+#include "main/main_app_config.h"
+#include "main/main_session.h"
+#include "main/main_session_settings.h"
+#include "mainwidget.h"
+#include "media/stories/media_stories_post.h"
+#include "menu/menu_check_item.h"
+#include "menu/menu_mark_as_read.h"
+#include "menu/menu_mute.h"
+#include "menu/menu_ttl_validator.h"
+#include "mtproto/mtproto_config.h"
+#include "settings/sections/settings_advanced.h"
+#include "settings/sections/settings_premium.h"
+#include "settings/settings_common.h"
+#include "support/support_helper.h"
+#include "ui/boxes/confirm_box.h"
+#include "ui/controls/feature_list.h"
+#include "ui/controls/userpic_button.h"
+#include "ui/layers/generic_box.h"
+#include "ui/text/format_values.h"
+#include "ui/text/text_utilities.h"
+#include "ui/toast/toast.h"
+#include "ui/widgets/fields/input_field.h"
+#include "ui/widgets/menu/menu_add_action_callback_factory.h"
+#include "ui/widgets/chat_filters_tabs_strip.h"
+#include "ui/widgets/checkbox.h"
+#include "ui/widgets/labels.h"
+#include "ui/widgets/popup_menu.h"
+#include "ui/wrap/slide_wrap.h"
+#include "ui/wrap/vertical_layout.h"
+#include "ui/basic_click_handlers.h"
+#include "ui/delayed_activation.h"
+#include "ui/ui_utility.h"
+#include "ui/vertical_list.h"
+#include "wallet/wallet_panel.h"
+#include "window/window_columns.h"
+#include "window/window_controller.h"
+#include "window/window_separate_id.h"
+#include "window/window_session_controller.h"
+
+#include "styles/style_boxes.h"
 #include "styles/style_chat.h"
 #include "styles/style_chat_helpers.h"
 #include "styles/style_credits.h"
 #include "styles/style_layers.h"
-#include "styles/style_boxes.h"
-#include "styles/style_share_box.h"
-#include "styles/style_window.h" // st::windowMinWidth
 #include "styles/style_menu_icons.h"
 #include "styles/style_premium.h"
+#include "styles/style_share_box.h"
+#include "styles/style_wallet.h"
+#include "styles/style_window.h" // st::windowMinWidth
 
 #include <QAction>
 #include <QtWidgets/QApplication>
@@ -305,6 +312,7 @@ private:
 	void fillArchiveActions();
 	void fillSavedSublistActions();
 	void fillContextMenuActions();
+	void fillSearchResultMenuActions();
 	void fillMonoforumPeerActions();
 
 	void addHidePromotion();
@@ -312,6 +320,8 @@ private:
 	void addToggleMuteSubmenu(bool addSeparator);
 	void addSupportInfo();
 	void addInfo();
+	void addPostStory();
+	void addStoryDrafts();
 	void addStoryArchive();
 	void addNewWindow(bool addSeparator = true);
 	void addUngroup();
@@ -322,6 +332,7 @@ private:
 	void addDeleteChat();
 	void addLeaveChat();
 	void addJoinChat();
+	void addNewsMembership();
 	void addTopicLink();
 	void addManageTopic();
 	void addManageChat();
@@ -330,6 +341,7 @@ private:
 	void addThemeEdit();
 	void addToggleNoForwards();
 	void addBlockUser();
+	void addNotSpam();
 	void addBanFromChannel();
 	void addViewDiscussion();
 	void addDirectMessages();
@@ -345,6 +357,7 @@ private:
 	void addDeleteContact();
 	void addTTLSubmenu(bool addSeparator);
 	void addSendGift();
+	void addSendMoney();
 	void addCreateTopic();
 	void addViewAsMessages();
 	void addViewAsTopics();
@@ -628,8 +641,8 @@ void Filler::addInfo() {
 	} else if (_controller->adaptive().isThreeColumn()) {
 		const auto thread = _controller->activeChatCurrent().thread();
 		if (thread && !thread->asSublist() && thread == _thread) {
-			if (Core::App().settings().thirdSectionInfoEnabled()
-				|| Core::App().settings().tabbedReplacedWithInfo()) {
+			if (_controller->columns().thirdSectionInfoEnabled()
+				|| _controller->columns().tabbedReplacedWithInfo()) {
 				return;
 			}
 		}
@@ -658,6 +671,30 @@ void Filler::addInfo() {
 			}
 		}
 	}, infoPeer->isUser() ? &st::menuIconProfile : &st::menuIconInfo);
+}
+
+void Filler::addPostStory() {
+	if (!_peer
+		|| _topic
+		|| _sublist
+		|| !Media::Stories::CanPostStory(_peer)) {
+		return;
+	}
+	const auto controller = _controller;
+	const auto peer = _peer;
+	_addAction(tr::lng_story_post_button(tr::now), [=] {
+		Media::Stories::PostStory(controller, peer);
+	}, &st::menuIconStoryPost);
+}
+
+void Filler::addStoryDrafts() {
+	if (!_peer || _topic || _sublist || !_peer->isSelf()) {
+		return;
+	}
+	const auto controller = _controller;
+	_addAction(tr::lng_story_drafts_button(tr::now), [=] {
+		ShowStoryDraftsBox(controller);
+	}, &st::menuIconStoriesSavedSection);
 }
 
 void Filler::addStoryArchive() {
@@ -914,6 +951,13 @@ void Filler::addLeaveChat() {
 	});
 }
 
+void Filler::addNewsMembership() {
+	if (const auto channel = _peer ? _peer->asChannel() : nullptr;
+			channel && !_topic && !_sublist) {
+		FillNewsMembershipMenu(_controller, channel, _addAction);
+	}
+}
+
 void Filler::addJoinChat() {
 	const auto channel = _peer->asChannel();
 	if (_topic || !channel || channel->amIn()) {
@@ -925,6 +969,16 @@ void Filler::addJoinChat() {
 	_addAction(label, [=] {
 		channel->session().api().joinChannel(channel);
 	}, &st::menuIconAddToFolder);
+}
+
+void Filler::addNotSpam() {
+	const auto user = _peer ? _peer->asUser() : nullptr;
+	if (!user || !user->spamMarked() || !user->canRecoverSpam()) {
+		return;
+	}
+	_addAction(tr::lng_spam_not_spam(tr::now), [=, show = _controller->uiShow()] {
+		PeerMenuReportNotSpam(show, user);
+	}, &st::menuIconUnblock);
 }
 
 void Filler::addBlockUser() {
@@ -1702,6 +1756,12 @@ void Filler::addSendGift() {
 	}, &st::menuIconGiftPremium);
 }
 
+void Filler::addSendMoney() {
+	if (const auto user = _peer->asUser()) {
+		AddSendMoneyAction(_controller, user, _addAction);
+	}
+}
+
 void Filler::fill() {
 	if (_folder) {
 		fillArchiveActions();
@@ -1716,6 +1776,7 @@ void Filler::fill() {
 	case Section::WelcomeMessages: fillWelcomeMessagesActions(); break;
 	case Section::ContextMenu:
 	case Section::SubsectionTabsMenu: fillContextMenuActions(); break;
+	case Section::SearchResultMenu: fillSearchResultMenuActions(); break;
 	case Section::SavedSublist: fillMonoforumPeerActions(); break;
 	default: Unexpected("_request.section in Filler::fill.");
 	}
@@ -1902,6 +1963,12 @@ void Filler::addVideoChat() {
 }
 
 void Filler::fillContextMenuActions() {
+	const auto history = _request.key.history();
+	const auto channel = history ? history->peer->asChannel() : nullptr;
+	if (channel && !channel->amIn() && !history->inChatList()) {
+		addNewWindow(false);
+		return;
+	}
 	addNewWindow();
 	addUngroup();
 	addHidePromotion();
@@ -1914,6 +1981,7 @@ void Filler::fillContextMenuActions() {
 	addToggleUnreadMark();
 	addToggleTopicClosed();
 	addToggleFolder();
+	addNotSpam();
 	if (const auto user = _peer->asUser()) {
 		if (!user->isContact()) {
 			addBlockUser();
@@ -1927,7 +1995,23 @@ void Filler::fillContextMenuActions() {
 	addDeleteTopic();
 }
 
+void Filler::fillSearchResultMenuActions() {
+	const auto history = _request.key.history();
+	const auto channel = history ? history->peer->asChannel() : nullptr;
+	if (!history
+		|| (channel && !channel->amIn() && !history->inChatList())) {
+		return;
+	} else if (!history->folderKnown()) {
+		history->owner().histories().requestDialogEntry(history);
+		return;
+	}
+	addToggleArchive();
+	addToggleMuteSubmenu(false);
+	addToggleFolder();
+}
+
 void Filler::fillHistoryActions() {
+	addNewsMembership();
 	addToggleMuteSubmenu(true);
 	AyuUi::AddAyuGramActions(_peer, _thread, _controller, _addAction);
 	addCreateTopic();
@@ -1936,6 +2020,8 @@ void Filler::fillHistoryActions() {
 	AyuUi::AddOpenChannelAction(_peer, _controller, _addAction);
 	addViewAsTopics();
 	addManageChat();
+	addPostStory();
+	addStoryDrafts();
 	addStoryArchive();
 	addSupportInfo();
 	addBoostChat();
@@ -1955,6 +2041,7 @@ void Filler::fillHistoryActions() {
 }
 
 void Filler::fillProfileActions() {
+	addNewsMembership();
 	addTTLSubmenu(true);
 	addSupportInfo();
 	addNewContact();
@@ -1963,7 +2050,10 @@ void Filler::fillProfileActions() {
 	addBotToGroup();
 	addNewMembers();
 	addSendGift();
+	addSendMoney();
 	addViewStatistics();
+	addPostStory();
+	addStoryDrafts();
 	addStoryArchive();
 	addManageChat();
 	addSetPersonalChannel();
@@ -1977,6 +2067,7 @@ void Filler::fillProfileActions() {
 	addExportChat();
 	addToggleNoForwards();
 	addToggleFolder();
+	addNotSpam();
 	addBlockUser();
 	addBanFromChannel();
 	addReport();
@@ -2261,6 +2352,11 @@ void PeerMenuDeleteTopicWithConfirmation(
 	};
 	const auto controller = navigation->parentController();
 	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
+		topic->destroyed(
+		) | rpl::on_next([=] {
+			box->closeBox();
+		}, box->lifetime());
+
 		Ui::AddSkip(box->verticalLayout());
 		Ui::IconWithTitle(
 			box->verticalLayout(),
@@ -2306,6 +2402,32 @@ void PeerMenuDeleteTopic(
 		not_null<Window::SessionNavigation*> navigation,
 		not_null<Data::ForumTopic*> topic) {
 	PeerMenuDeleteTopic(navigation, topic->peer(), topic->rootId());
+}
+
+void PeerMenuReportNotSpam(
+		const std::shared_ptr<Ui::Show> &show,
+		not_null<UserData*> user) {
+	const auto api = &user->session().api();
+	api->spamRecovery().report(
+		user->id,
+		user->canRecoverSpam() && user->spamMarked() && !user->isBlocked(),
+		{
+			.send = [=](
+					Fn<void(const MTPBool&)> done,
+					Fn<void(bool)> fail) {
+				api->request(MTPmessages_ReportNotSpam(
+					user->input()
+				)).done(std::move(done)).fail([=](const MTP::Error &error) {
+					fail(!MTP::IgnoreError(error));
+				}).send();
+			},
+			.applySuccess = [=] {
+				user->setSpamMarked(false);
+				api->restartPeerSettings(user);
+			},
+		},
+		[=] { show->showToast(tr::lng_spam_moved(tr::now)); },
+		[=] { show->showToast(tr::lng_spam_not_spam_failed(tr::now)); });
 }
 
 void PeerMenuShareContactBox(
@@ -2672,7 +2794,11 @@ void PeerMenuEditTodoList(
 			result.options,
 			crl::guard(weak, [=] { weak->closeBox(); }),
 			crl::guard(weak, [=](const QString &error) {
-				weak->submitFailed(error);
+				if (error == u"MESSAGE_NOT_MODIFIED"_q) {
+					weak->closeBox();
+				} else {
+					weak->submitFailed(error);
+				}
 			}));
 	}, box->lifetime());
 	controller->show(std::move(box), Ui::LayerOption::CloseOther);
@@ -2784,6 +2910,8 @@ void PeerMenuBlockUserBox(
 		: nullptr;
 
 	if (allFromUser) {
+		// A long name wraps the label instead of cutting it.
+		allFromUser->setAllowTextLines();
 		box->addSkip(st::boxLittleSkip);
 	}
 
@@ -3545,7 +3673,9 @@ base::weak_qptr<Ui::BoxContent> ShowForwardMessagesBox(
 				return true;
 			}
 			const auto id = SeparateId(
-				((peer->isForum() && !peer->useSubsectionTabs())
+				((!thread->asTopic()
+					&& peer->isForum()
+					&& !peer->useSubsectionTabs())
 					? SeparateType::Forum
 					: SeparateType::Chat),
 				thread);
@@ -4331,8 +4461,9 @@ Fn<void()> DeleteAndLeaveHandler(
 	}();
 	if (isCreator) {
 		const auto requestId = std::make_shared<mtpRequestId>(0);
-		return [=] {
-			if (controller->showFrozenError() || (*requestId > 0)) {
+		const auto show = controller->uiShow();
+		const auto leaveAsCreator = [=](Fn<void()> leave) {
+			if (*requestId > 0) {
 				return;
 			}
 			*requestId = peer->session().api().request(
@@ -4340,17 +4471,27 @@ Fn<void()> DeleteAndLeaveHandler(
 					peer->input()
 			)).done([=](const MTPUser &result) {
 				*requestId = 0;
-				const auto user = peer->owner().processUser(result);
-				controller->show(Box(SelectFutureOwnerbox, peer, user));
+				if (result.type() == mtpc_userEmpty) {
+					leave();
+				} else {
+					const auto user = peer->owner().processUser(result);
+					show->show(Box(SelectFutureOwnerbox, peer, user, leave));
+				}
 			}).fail([=](const MTP::Error &error) {
 				*requestId = 0;
-				controller->show(Box(DeleteChatBox, peer));
+				leave();
 			}).send();
+		};
+		return [=] {
+			if (controller->showFrozenError() || (*requestId > 0)) {
+				return;
+			}
+			controller->show(Box(DeleteChatBox, peer, leaveAsCreator));
 		};
 	}
 	return [=] {
 		if (!controller->showFrozenError()) {
-			controller->show(Box(DeleteChatBox, peer));
+			controller->show(Box(DeleteChatBox, peer, nullptr));
 		}
 	};
 }
@@ -4366,6 +4507,45 @@ Fn<void()> DeleteSublistHandler(
 			}
 		}
 	};
+}
+
+void FillNewsMembershipMenu(
+		not_null<SessionController*> controller,
+		not_null<ChannelData*> channel,
+		const PeerMenuCallback &addAction) {
+	if (!channel->canUseNews()) {
+		return;
+	}
+	if (!channel->inNews()) {
+		addAction(channel->amIn()
+			? tr::lng_news_move_to_news(tr::now)
+			: tr::lng_news_add(tr::now), [=] {
+			channel->session().api().setChannelInNews(channel, true);
+		}, &st::menuIconAddToFolder);
+		if (!channel->amIn()) {
+			addAction(tr::lng_profile_join_channel(tr::now), [=] {
+				channel->session().api().joinChannel(channel);
+			}, &st::menuIconChats);
+		}
+		return;
+	}
+	addAction(tr::lng_news_move_to_chats(tr::now), [=] {
+		channel->session().api().setChannelInNews(channel, false);
+	}, &st::menuIconChats);
+	if (!channel->amIn()) {
+		addAction(tr::lng_news_unfollow(tr::now), [=] {
+			controller->show(Ui::MakeConfirmBox({
+				.text = tr::lng_news_unfollow_confirm(lt_name,
+					rpl::single(channel->name())),
+				.confirmed = [=] {
+					if (channel->inNews() && !channel->amIn()) {
+						channel->session().api().leaveChannel(channel);
+					}
+				},
+				.confirmText = tr::lng_news_unfollow(),
+			}));
+		}, &st::menuIconLeaveAttention);
+	}
 }
 
 void FillDialogsEntryMenu(
@@ -4575,6 +4755,44 @@ void AddSenderUserpicModerateAction(
 			.isAttention = true,
 		});
 	}
+}
+
+void AddSendMoneyAction(
+		not_null<SessionController*> controller,
+		not_null<UserData*> user,
+		const PeerMenuCallback &addAction) {
+	const auto session = &controller->session();
+	const auto userId = peerToUser(user->id);
+	const auto weakController = base::make_weak(controller);
+	const auto weakSession = base::make_weak(session);
+	const auto canOffer = [=] {
+		return weakController
+			&& weakSession
+			&& &controller->session() == session
+			&& &user->session() == session
+			&& session->data().userLoaded(userId) == user
+			&& Wallet::CanOfferSendMoney(user);
+	};
+	if (!canOffer()) {
+		return;
+	}
+	const auto activated = std::make_shared<bool>(false);
+	const auto sent = [=] {
+		if (weakController
+			&& weakSession
+			&& &controller->session() == session
+			&& session->data().userLoaded(userId) == user) {
+			controller->showPeerHistory(
+				user,
+				SectionShow::Way::ClearStack,
+				ShowAtTheEndMsgId);
+		}
+	};
+	addAction(tr::lng_wallet_profile_send_money(tr::now), [=] {
+		if (canOffer() && !std::exchange(*activated, true)) {
+			Wallet::OpenSendMoney(controller, user, sent);
+		}
+	}, &st::walletMenuIcon);
 }
 
 void AddSeparatorAndShiftUp(const PeerMenuCallback &addAction) {

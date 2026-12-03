@@ -10,6 +10,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <rpl/filter.h>
 #include <rpl/variable.h>
 #include "base/timer.h"
+#include "data/data_news_feed.h"
 
 class ApiWrap;
 
@@ -35,6 +36,7 @@ class Changes;
 class GiftAuctions;
 class RecentInlineBots;
 class RecentPeers;
+class RecentMoneyRecipients;
 class RecentSharedMediaGifts;
 class ScheduledMessages;
 class WelcomeMessages;
@@ -84,6 +86,14 @@ namespace Ui {
 struct ColorIndicesCompressed;
 } // namespace Ui
 
+namespace Wallet {
+class Session;
+} // namespace Wallet
+
+namespace Ayu::Assistant {
+class Session;
+} // namespace Ayu::Assistant
+
 namespace Main {
 
 class Account;
@@ -126,6 +136,14 @@ public:
 		return _messagePrimaryEditedDate;
 	}
 
+	[[nodiscard]] Data::NewsFeedAccessDecision newsFeedAccess() const;
+	[[nodiscard]] bool newsFeedAvailable() const;
+	[[nodiscard]] bool newsFeedAccessDenied() const;
+	[[nodiscard]] bool localSpeechAvailable() const;
+	[[nodiscard]] bool prefersLocalTranscription() const;
+	void setPrefersLocalTranscription(bool value);
+	[[nodiscard]] rpl::producer<Data::NewsFeedAccessDecision> newsFeedAccessValue() const;
+	[[nodiscard]] rpl::producer<bool> newsFeedAvailableValue() const;
 	[[nodiscard]] bool premium() const;
 	[[nodiscard]] bool premiumPossible() const;
 	[[nodiscard]] rpl::producer<bool> premiumPossibleValue() const;
@@ -146,6 +164,9 @@ public:
 	}
 	[[nodiscard]] Data::RecentPeers &recentPeers() const {
 		return *_recentPeers;
+	}
+	[[nodiscard]] Data::RecentMoneyRecipients &recentMoneyRecipients() const {
+		return *_recentMoneyRecipients;
 	}
 	[[nodiscard]] Data::RecentSharedMediaGifts &recentSharedGifts() const {
 		return *_recentSharedGifts;
@@ -185,6 +206,12 @@ public:
 	}
 	[[nodiscard]] Data::Credits &credits() const {
 		return *_credits;
+	}
+	[[nodiscard]] Wallet::Session &wallet() const {
+		return *_wallet;
+	}
+	[[nodiscard]] Ayu::Assistant::Session &assistant() const {
+		return *_assistant;
 	}
 	[[nodiscard]] Api::Updates &updates() const {
 		return *_updates;
@@ -246,6 +273,7 @@ public:
 	void addWindow(not_null<Window::SessionController*> controller);
 	[[nodiscard]] auto windows() const
 		-> const base::flat_set<not_null<Window::SessionController*>> &;
+	[[nodiscard]] rpl::producer<> windowAdded() const;
 	[[nodiscard]] Window::SessionController *tryResolveWindow(
 		PeerData *forPeer = nullptr) const;
 
@@ -275,6 +303,7 @@ public:
 		TextWithEntities query) const;
 
 	void setTmpPassword(const QByteArray &password, TimeId validUntil);
+	void dropTmpPassword(const QByteArray &password);
 	[[nodiscard]] QByteArray validTmpPassword() const;
 
 	// Can be called only right before ~Session.
@@ -328,6 +357,7 @@ private:
 	const std::unique_ptr<SendAsPeers> _sendAsPeers;
 	const std::unique_ptr<InlineBots::AttachWebView> _attachWebView;
 	const std::unique_ptr<Data::RecentPeers> _recentPeers;
+	const std::unique_ptr<Data::RecentMoneyRecipients> _recentMoneyRecipients;
 	const std::unique_ptr<Data::RecentSharedMediaGifts> _recentSharedGifts;
 	const std::unique_ptr<Data::GiftAuctions> _giftAuctions;
 	const std::unique_ptr<Data::ScheduledMessages> _scheduledMessages;
@@ -341,6 +371,7 @@ private:
 	const std::unique_ptr<Data::Factchecks> _factchecks;
 	const std::unique_ptr<Data::LocationPickers> _locationPickers;
 	const std::unique_ptr<Data::Credits> _credits;
+	const std::unique_ptr<Wallet::Session> _wallet;
 	const std::unique_ptr<Data::PromoSuggestions> _promoSuggestions;
 	const std::unique_ptr<Data::Passkeys> _passkeys;
 	const std::unique_ptr<Settings::FaqSuggestions> _faqSuggestions;
@@ -351,6 +382,7 @@ private:
 
 	const std::unique_ptr<Support::Helper> _supportHelper;
 	const std::unique_ptr<Support::FastButtonsBots> _fastButtonsBots;
+	const std::unique_ptr<Ayu::Assistant::Session> _assistant;
 
 	std::shared_ptr<QImage> _selfUserpicView;
 	rpl::variable<bool> _premiumPossible = false;
@@ -360,6 +392,7 @@ private:
 	std::unique_ptr<Window::TermsLock> _termsLock;
 
 	base::flat_set<not_null<Window::SessionController*>> _windows;
+	rpl::event_stream<> _windowAdded;
 	base::Timer _saveSettingsTimer;
 
 	rpl::variable<FreezeInfo> _frozen;

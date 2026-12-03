@@ -7,12 +7,13 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
-#include "data/data_peer.h"
-#include "data/data_pts_waiter.h"
-#include "data/data_location.h"
 #include "data/data_chat_participant_status.h"
 #include "data/data_community.h"
+#include "data/data_location.h"
+#include "data/data_news_feed.h"
+#include "data/data_peer.h"
 #include "data/data_peer_bot_commands.h"
+#include "data/data_pts_waiter.h"
 #include "data/data_user_names.h"
 
 class ChannelData;
@@ -255,6 +256,11 @@ public:
 	void setPendingRequestsCount(
 		int count,
 		std::vector<UserId> recentRequesters);
+
+	[[nodiscard]] bool canUseNews() const;
+	[[nodiscard]] bool inNews() const { return _newsMembership.inNews(); }
+	void setLocalNewsMembership(bool inNews);
+	void applyNewsMembership(bool inNews, bool minimal);
 
 	[[nodiscard]] bool haveLeft() const {
 		return flags() & Flag::Left;
@@ -613,6 +619,7 @@ private:
 	void setUnavailableReasonsList(
 		std::vector<Data::UnavailableReason> &&reasons) override;
 
+	Data::NewsMembership _newsMembership;
 	Flags _flags = ChannelDataFlags(Flag::Forbidden);
 
 	PtsWaiter _ptsWaiter;
