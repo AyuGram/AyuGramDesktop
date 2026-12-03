@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
+#include "media/audio/media_audio_transcription.h"
 #include "mtproto/sender.h"
 #include "spellcheck/spellcheck_types.h"
 
@@ -38,10 +39,13 @@ public:
 		bool toolong = false;
 		bool pending = false;
 		bool roundview = false;
+		bool local = false;
+		std::vector<Media::Speech::Word> words;
 		mtpRequestId requestId = 0;
 	};
 
 	void toggle(not_null<HistoryItem*> item);
+	void applyLocal(not_null<HistoryItem*> item, Media::Speech::Transcript transcript);
 	[[nodiscard]] const Entry &entry(not_null<HistoryItem*> item) const;
 
 	void toggleSummary(not_null<HistoryItem*> item);

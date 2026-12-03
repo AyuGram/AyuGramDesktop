@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "tests/test_main.h"
 
+#include "boxes/news_feed_layout.h"
+
 #include "base/invoke_queued.h"
 #include "base/integration.h"
 #include "ui/effects/animations.h"
@@ -361,6 +363,35 @@ QString name() {
 }
 
 void test(not_null<Ui::RpWindow*>, not_null<Ui::RpWidget*> body) {
+	const auto newsText = u"A developing channel post with enough text to wrap across several lines in the compact News card"_q;
+	const auto newsStyle = [](int chatTextSize) {
+		const auto typography = Ui::ComputeNewsTypography(chatTextSize);
+		auto result = st::defaultTextStyle;
+		result.font = style::font(
+			typography.preview,
+			st::normalFont->flags(),
+			st::normalFont->family());
+		return result;
+	};
+	const auto smallNewsStyle = newsStyle(13);
+	const auto largeNewsStyle = newsStyle(18);
+	const auto sampleAt = [&](const style::TextStyle &style, int width) {
+		return Ui::Text::String(style, newsText, kDefaultTextOptions, width);
+	};
+	const auto wideSmall = sampleAt(smallNewsStyle, scale(280));
+	const auto narrowSmall = sampleAt(smallNewsStyle, scale(150));
+	const auto wideLarge = sampleAt(largeNewsStyle, scale(280));
+	Expects(wideSmall.countHeight(scale(280)) < wideLarge.countHeight(scale(280)));
+	Expects(narrowSmall.countHeight(scale(150)) > wideSmall.countHeight(scale(280)));
+	const auto smallRender = RenderTextOffscreen(wideSmall, scale(280));
+	const auto largeRender = RenderTextOffscreen(wideLarge, scale(280));
+	Expects(HasPaintedPixels(smallRender));
+	Expects(HasPaintedPixels(largeRender));
+	Expects(!ImagesEqualInRect(
+		smallRender,
+		largeRender,
+		QRect(QPoint(), smallRender.size())));
+
 	const auto formulaEntityData =
 		u"iv-markdown:inline-text-object;formula;copy;tex"_q;
 	const auto formulaReplacementText = u"$\\frac{a}{b}$"_q;

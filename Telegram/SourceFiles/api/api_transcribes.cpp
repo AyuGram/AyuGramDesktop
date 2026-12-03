@@ -7,8 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "api/api_transcribes.h"
 
-#include "apiwrap.h"
 #include "api/api_text_entities.h"
+#include "apiwrap.h"
 #include "data/data_channel.h"
 #include "data/data_document.h"
 #include "data/data_peer.h"
@@ -114,6 +114,31 @@ void Transcribes::toggle(not_null<HistoryItem*> item) {
 		}
 		_session->data().requestItemResize(item);
 	}
+}
+
+void Transcribes::applyLocal(not_null<HistoryItem*> item, Media::Speech::Transcript transcript) {
+	const auto id = item->fullId();
+	auto &entry = _map[id];
+	_api.request(entry.requestId).cancel();
+	for (auto i = begin(_ids); i != end(_ids);) {
+		if (i->second == id) {
+			i = _ids.erase(i);
+		} else {
+			++i;
+		}
+	}
+	const auto document = item->media() ? item->media()->document() : nullptr;
+	entry = {
+		.result = std::move(transcript.text),
+		.shown = true,
+		.roundview = document && document->isVideoMessage(),
+		.local = true,
+		.words = std::move(transcript.words),
+	};
+	if (entry.roundview) {
+		_session->data().requestItemViewRefresh(item);
+	}
+	_session->data().requestItemResize(item);
 }
 
 void Transcribes::toggleSummary(not_null<HistoryItem*> item) {

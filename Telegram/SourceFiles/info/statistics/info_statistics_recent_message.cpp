@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "info/statistics/info_statistics_recent_message.h"
 
+#include "boxes/news_feed_layout.h"
+
 #include "base/unixtime.h"
 #include "core/ui_integration.h"
 #include "data/data_document.h"
@@ -16,10 +18,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_photo_media.h"
 #include "data/data_session.h"
 #include "data/data_story.h"
+#include "history/view/history_view_item_preview.h"
 #include "history/history.h"
 #include "history/history_item.h"
 #include "history/history_item_helpers.h"
-#include "history/view/history_view_item_preview.h"
 #include "info/statistics/info_statistics_common.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
@@ -27,18 +29,34 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/effects/outline_segments.h" // UnreadStoryOutlineGradient
 #include "ui/effects/ripple_animation.h"
 #include "ui/effects/spoiler_mess.h"
+#include "ui/text/format_values.h"
+#include "ui/text/text_options.h"
 #include "ui/painter.h"
 #include "ui/power_saving.h"
 #include "ui/rect.h"
-#include "ui/text/format_values.h"
-#include "ui/text/text_options.h"
+
 #include "styles/style_boxes.h"
 #include "styles/style_dialogs.h"
 #include "styles/style_layers.h"
 #include "styles/style_statistics.h"
+#include "styles/style_chat.h"
 
 namespace Info::Statistics {
 namespace {
+
+[[nodiscard]] style::TextStyle NewsCompactTextStyle(bool meta) {
+	const auto typography = Ui::ComputeNewsTypography(
+		st::messageTextStyle.font->size());
+	auto result = meta
+		? st::statisticsHeaderTitleTextStyle
+		: st::defaultPeerListItem.nameStyle;
+	const auto &base = st::normalFont;
+	result.font = style::font(
+		meta ? typography.meta : typography.preview,
+		base->flags(),
+		base->family());
+	return result;
+}
 
 [[nodiscard]] QImage PreparePreviewImage(
 		QImage original,
@@ -79,12 +97,14 @@ MessagePreview::MessagePreview(
 	QImage cachedPreview)
 : Ui::RpWidget(parent)
 , _messageId(item->fullId())
+, _textStyle(NewsCompactTextStyle(false))
+, _metaStyle(NewsCompactTextStyle(true))
 , _date(
-	st::statisticsHeaderTitleTextStyle,
+	_metaStyle,
 	Ui::FormatDateTime(ItemDateTime(item)))
 , _preview(std::move(cachedPreview)) {
 	_text.setMarkedText(
-		st::defaultPeerListItem.nameStyle,
+		_textStyle,
 		item->toPreview({ .generateImages = false }).text,
 		Ui::DialogTextOptions(),
 		Core::TextContext({
@@ -123,12 +143,14 @@ MessagePreview::MessagePreview(
 	QImage cachedPreview)
 : Ui::RpWidget(parent)
 , _storyId(story->fullId())
+, _textStyle(NewsCompactTextStyle(false))
+, _metaStyle(NewsCompactTextStyle(true))
 , _date(
-	st::statisticsHeaderTitleTextStyle,
+	_metaStyle,
 	Ui::FormatDateTime(base::unixtime::parse(story->date())))
 , _preview(std::move(cachedPreview)) {
 	_text.setMarkedText(
-		st::defaultPeerListItem.nameStyle,
+		_textStyle,
 		{ tr::lng_in_dlg_story(tr::now) },
 		Ui::DialogTextOptions(),
 		Core::TextContext({
@@ -149,7 +171,7 @@ MessagePreview::MessagePreview(
 
 void MessagePreview::setInfo(int views, int shares, int reactions) {
 	_views = Ui::Text::String(
-		st::defaultPeerListItem.nameStyle,
+		_metaStyle,
 		(views >= 0)
 			? tr::lng_stats_recent_messages_views(
 				tr::now,
@@ -157,10 +179,10 @@ void MessagePreview::setInfo(int views, int shares, int reactions) {
 				views)
 			: QString());
 	_shares = Ui::Text::String(
-		st::statisticsHeaderTitleTextStyle,
+		_metaStyle,
 		(shares > 0) ? Lang::FormatCountDecimal(shares) : QString());
 	_reactions = Ui::Text::String(
-		st::statisticsHeaderTitleTextStyle,
+		_metaStyle,
 		(reactions > 0) ? Lang::FormatCountDecimal(reactions) : QString());
 	_viewsWidth = (_views.maxWidth());
 	_sharesWidth = (_shares.maxWidth());
@@ -249,13 +271,13 @@ void MessagePreview::processPreview() {
 	}, _lifetimeDownload);
 }
 
-int MessagePreview::resizeGetHeight(int newWidth) {
-	return st::peerListBoxItem.height;
+void MessagePreview::setAdaptivePreviewLines(int lines) {
+	_adaptivePreviewLines = std::max(0, lines);
+	updateGeometry();
+	update();
 }
 
-void MessagePreview::paintEvent(QPaintEvent *e) {
-	auto p = QPainter(this);
-
+int MessagePreview::rightWidth() const {
 	const auto padding = st::boxRowPadding.left() / 2;
 	const auto rightSubTextWidth = 0
 		+ (_sharesWidth
@@ -269,8 +291,40 @@ void MessagePreview::paintEvent(QPaintEvent *e) {
 				+ st::statisticsChartRulerCaptionSkip
 				+ st::statisticsRecentPostIconSkip
 			: 0);
-	const auto rightWidth = std::max(_viewsWidth, rightSubTextWidth)
-		+ padding;
+	return std::max(_viewsWidth, rightSubTextWidth) + padding;
+}
+
+int MessagePreview::adaptiveHeightForWidth(int width, int rightWidth) const {
+	if (!_adaptivePreviewLines) {
+		return st::peerListBoxItem.height;
+	}
+	const auto left = st::peerListBoxItem.namePosition.x();
+	const auto available = std::max(1, width - rightWidth - left);
+	const auto lineHeight = _textStyle.font->height;
+	const auto dateHeight = st::statisticsHeaderTitleTextStyle.font->height;
+	return Ui::ComputeNewsCompactLayout({
+		.fullTextHeight = _text.countHeight(available),
+		.lineHeight = lineHeight,
+		.maxLines = _adaptivePreviewLines,
+		.minimumHeight = st::peerListBoxItem.height,
+		.textTop = st::peerListBoxItem.namePosition.y(),
+		.collapsedDateTop = st::peerListBoxItem.statusPosition.y(),
+		.dateHeight = dateHeight,
+	}).height;
+}
+
+int MessagePreview::adaptiveHeightForWidth(int width) const {
+	return adaptiveHeightForWidth(width, this->rightWidth());
+}
+
+int MessagePreview::resizeGetHeight(int newWidth) {
+	return adaptiveHeightForWidth(newWidth);
+}
+
+void MessagePreview::paintEvent(QPaintEvent *e) {
+	auto p = QPainter(this);
+
+	const auto rightWidth = this->rightWidth();
 	const auto left = (false && _preview.isNull())
 		? st::peerListBoxItem.photoPosition.x()
 		: st::peerListBoxItem.namePosition.x();
@@ -292,7 +346,13 @@ void MessagePreview::paintEvent(QPaintEvent *e) {
 		}
 	}
 	const auto topTextTop = st::peerListBoxItem.namePosition.y();
-	const auto bottomTextTop = st::peerListBoxItem.statusPosition.y();
+	const auto lineHeight = _textStyle.font->height;
+	const auto lines = _adaptivePreviewLines ? std::max(1, _adaptivePreviewLines) : 1;
+	const auto bottomTextTop = _adaptivePreviewLines
+		? st::peerListBoxItem.statusPosition.y()
+			+ std::max(0, adaptiveHeightForWidth(width(), rightWidth)
+				- st::peerListBoxItem.height)
+		: st::peerListBoxItem.statusPosition.y();
 
 	p.setBrush(Qt::NoBrush);
 	p.setPen(st::boxTextFg);
@@ -302,8 +362,8 @@ void MessagePreview::paintEvent(QPaintEvent *e) {
 		.availableWidth = width() - rightWidth - left,
 		.spoiler = Ui::Text::DefaultSpoilerCache(),
 		.now = crl::now(),
-		.elisionHeight = st::statisticsDetailsPopupHeaderStyle.font->height,
-		.elisionLines = 1,
+		.elisionHeight = lineHeight * lines,
+		.elisionLines = lines,
 	});
 	_views.draw(p, {
 		.position = { width() - _viewsWidth, topTextTop },

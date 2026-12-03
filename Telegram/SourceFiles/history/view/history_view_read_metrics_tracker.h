@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
+#include "api/api_read_metric.h"
 #include "base/timer.h"
 
 class PeerData;
@@ -20,15 +21,19 @@ public:
 	~ReadMetricsTracker();
 
 	void startBatch(int visibleTop, int visibleBottom);
-	void push(not_null<HistoryItem*> item, int itemTop, int itemHeight);
+	void push(
+		not_null<HistoryItem*> item,
+		int itemTop,
+		int itemHeight,
+		Api::ReadMetricContext context = {});
 	void endBatch();
 	void registerActivity();
 	void setScreenActive(bool active);
-	void pauseTracking();
-	void resumeTracking();
 
 private:
 	struct TrackedItem {
+		Api::ReadMetricContext context;
+		TimeId eventTime = 0;
 		uint64 viewId = 0;
 		crl::time entryGraceStart = 0;
 		crl::time trackingStarted = 0;

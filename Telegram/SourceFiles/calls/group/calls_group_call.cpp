@@ -7,40 +7,41 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "calls/group/calls_group_call.h"
 
-#include "calls/group/calls_group_common.h"
-#include "calls/group/calls_group_messages.h"
-#include "calls/calls_instance.h"
-#include "main/session/session_show.h"
-#include "main/main_app_config.h"
-#include "main/main_session.h"
 #include "api/api_send_progress.h"
 #include "api/api_updates.h"
 #include "apiwrap.h"
-#include "lang/lang_keys.h"
-#include "lang/lang_hardcoded.h"
-#include "boxes/peers/edit_participants_box.h" // SubscribeToMigration.
-#include "ui/text/text_utilities.h"
-#include "ui/toast/toast.h"
-#include "ui/ui_utility.h"
+#include "base/global_shortcuts.h"
+#include "base/random.h"
 #include "base/unixtime.h"
+#include "boxes/peers/edit_participants_box.h" // SubscribeToMigration.
+#include "calls/group/calls_group_common.h"
+#include "calls/group/calls_group_messages.h"
+#include "calls/calls_instance.h"
 #include "core/application.h"
 #include "core/core_settings.h"
 #include "data/data_changes.h"
-#include "data/data_user.h"
-#include "data/data_chat.h"
 #include "data/data_channel.h"
+#include "data/data_chat.h"
 #include "data/data_group_call.h"
 #include "data/data_peer_values.h"
 #include "data/data_session.h"
-#include "base/global_shortcuts.h"
-#include "base/random.h"
+#include "data/data_user.h"
+#include "lang/lang_hardcoded.h"
+#include "lang/lang_keys.h"
+#include "main/session/session_show.h"
+#include "main/main_app_config.h"
+#include "main/main_session.h"
 #include "tde2e/tde2e_api.h"
 #include "tde2e/tde2e_integration.h"
-#include "webrtc/webrtc_video_track.h"
+#include "ui/text/text_utilities.h"
+#include "ui/toast/toast.h"
+#include "ui/ui_utility.h"
 #include "webrtc/webrtc_create_adm.h"
 #include "webrtc/webrtc_environment.h"
+#include "webrtc/webrtc_video_track.h"
 
 #include <tgcalls/group/GroupInstanceCustomImpl.h>
+#include <tgcalls/AudioFrame.h>
 #include <tgcalls/VideoCaptureInterface.h>
 #include <tgcalls/StaticThreads.h>
 #include <QtCore/QJsonDocument>
@@ -51,6 +52,7 @@ namespace Calls {
 namespace {
 
 constexpr auto kMaxInvitePerSlice = 10;
+
 constexpr auto kCheckLastSpokeInterval = crl::time(1000);
 constexpr auto kCheckJoinedTimeout = 4 * crl::time(1000);
 constexpr auto kUpdateSendActionEach = crl::time(500);
@@ -313,19 +315,22 @@ struct ParticipantVideoParams {
 			return false;
 		}
 		const auto &list = data.vsource_groups().v;
-		if (list.size() != was.ssrcGroups.size()) {
-			return false;
-		}
+		const auto count = int(was.ssrcGroups.size());
 		auto index = 0;
 		for (const auto &group : list) {
 			const auto equal = group.match([&](
 					const MTPDgroupCallParticipantVideoSourceGroup &data) {
+				const auto list = data.vsources().v;
+				if (list.isEmpty()) {
+					return true; // ParseVideoParams() drops such groups.
+				} else if (index >= count) {
+					return false;
+				}
 				const auto &group = was.ssrcGroups[index++];
 				if (gsl::make_span(data.vsemantics().v)
 					!= gsl::make_span(group.semantics)) {
 					return false;
 				}
-				const auto list = data.vsources().v;
 				if (list.size() != group.ssrcs.size()) {
 					return false;
 				}
@@ -341,7 +346,7 @@ struct ParticipantVideoParams {
 				return false;
 			}
 		}
-		return true;
+		return (index == count);
 	});
 }
 
@@ -361,6 +366,9 @@ struct ParticipantVideoParams {
 			group.match([&](
 					const MTPDgroupCallParticipantVideoSourceGroup &data) {
 				const auto &list = data.vsources().v;
+				if (list.isEmpty()) {
+					return; // tgcalls reads the first ssrc of a group.
+				}
 				auto ssrcs = std::vector<uint32_t>();
 				ssrcs.reserve(list.size());
 				for (const auto &ssrc : list) {
@@ -1256,10 +1264,6 @@ bool GroupCall::listenersHidden() const {
 	return _listenersHidden;
 }
 
-bool GroupCall::emptyRtmp() const {
-	return _emptyRtmp.current();
-}
-
 rpl::producer<bool> GroupCall::emptyRtmpValue() const {
 	return _emptyRtmp.value();
 }
@@ -1356,6 +1360,9 @@ void GroupCall::initialJoinRequested() {
 				update.was->ssrc,
 				GetAdditionalAudioSsrc(update.was->videoParams),
 			});
+			if (_callCaptions) {
+				_callCaptions->remove(update.was->ssrc);
+			}
 		} else if (videoStream()) {
 			const auto value = singleSourceVolumeValue();
 			_instance->setVolume(update.now->ssrc, value);
@@ -2280,6 +2287,80 @@ void GroupCall::toggleScheduleStartSubscribed(bool subscribed) {
 	}).send();
 }
 
+
+bool GroupCall::enableCaptions(const Media::Speech::ModelFiles &files) {
+	using namespace Media::Speech;
+	const auto models = LoadModels(files);
+	if (!models) {
+		return false;
+	}
+	if (!_captionIngress) {
+		_captionIngress = std::make_shared<CallCaptionIngress>();
+	}
+	_captionIngress->setEnabled(false);
+	_captionsContext = std::make_unique<QObject>();
+	_callCaptions = std::make_unique<CallCaptions>(
+		_captionsContext.get(),
+		models,
+		files.language,
+		[=](CallCaption caption) {
+			if (const auto real = lookupReal()) {
+				if (const auto peer = real->participantPeerByAudioSsrc(
+						caption.ssrc)) {
+					caption.speaker = peer->shortName();
+				}
+			}
+			_captionUpdates.fire(std::move(caption));
+		},
+		[=](Media::Speech::Error) {
+			disableCaptions();
+			_captionFailures.fire({});
+		});
+	_callCaptions->setEnabled(true);
+	_captionIngress->setEnabled(true);
+	return true;
+}
+
+void GroupCall::disableCaptions() {
+	if (_captionIngress) {
+		_captionIngress->setEnabled(false);
+	}
+	if (_callCaptions) {
+		_captionUpdates.fire({});
+	}
+	_callCaptions = nullptr;
+	_captionsContext = nullptr;
+}
+
+bool GroupCall::captionsEnabled() const {
+	return _callCaptions && _callCaptions->enabled();
+}
+
+rpl::producer<Media::Speech::CallCaption> GroupCall::captionUpdates() const {
+	return _captionUpdates.events();
+}
+
+rpl::producer<> GroupCall::captionFailures() const {
+	return _captionFailures.events();
+}
+
+void GroupCall::pushCaptionAudio(
+		uint32 ssrc,
+		const QByteArray &samples,
+		int frameCount,
+		int frequency,
+		int channels) {
+	if (!_callCaptions || _instanceState.current() == InstanceState::Disconnected) {
+		return;
+	}
+	_callCaptions->pushFrame(
+		ssrc,
+		reinterpret_cast<const int16*>(samples.constData()),
+		frameCount,
+		frequency,
+		channels);
+}
+
 void GroupCall::setNoiseSuppression(bool enabled) {
 	if (_instance) {
 		_instance->setIsNoiseSuppressionEnabled(enabled);
@@ -3058,6 +3139,55 @@ bool GroupCall::tryCreateController() {
 			}
 			crl::on_main(weak, [=] { audioLevelsUpdated(data); });
 		},
+		.onAudioFrame = [=, ingress = _captionIngress](
+				uint32_t ssrc,
+				const tgcalls::AudioFrame &frame) {
+			if (!ingress) {
+				return;
+			}
+			const auto frameCount = int(frame.num_samples);
+			const auto frequency = int(frame.samples_per_sec);
+			const auto channels = int(frame.num_channels);
+			const auto byteCount64 = uint64(frame.num_samples)
+				* uint64(frame.num_channels)
+				* uint64(frame.bytes_per_sample);
+			const auto byteCount = (byteCount64
+				<= uint64(std::numeric_limits<int>::max()))
+				? int(byteCount64)
+				: 0;
+			auto generation = uint64();
+			const auto accept = ingress->begin(
+				byteCount,
+				frameCount,
+				frequency,
+				channels,
+				generation);
+			if (accept != Media::Speech::CallCaptionIngress::Accept::Accepted) {
+				return;
+			} else if (!frame.audio_samples
+				|| frame.bytes_per_sample != sizeof(int16)) {
+				ingress->finish(byteCount);
+				return;
+			}
+			const auto bytes = QByteArray(
+				reinterpret_cast<const char*>(frame.audio_samples),
+				byteCount);
+			auto completion = std::make_shared<Media::Speech::CallCaptionIngress::Lease>(
+				ingress,
+				byteCount);
+			crl::on_main(weak, [=] {
+				const auto completionGuard = completion;
+				if (!ingress->complete(generation)) {
+					return;
+				}
+				pushCaptionAudio(
+					ssrc,
+					bytes,
+					frameCount,
+					frequency,
+					channels);
+			});
+		},
 		.initialInputDeviceId = captureDeviceIdInitial.value.toStdString(),
 		.initialOutputDeviceId = playbackDeviceIdInitial.value.toStdString(),
 		.createAudioDeviceModule = Webrtc::AudioDeviceModuleCreator(
@@ -3368,14 +3498,6 @@ void GroupCall::requestCurrentTimeStart(
 	).send();
 }
 
-void GroupCall::requestCurrentTimeCancel(
-		not_null<RequestCurrentTimeTask*> task) {
-	const auto i = _requestCurrentTimes.find(task.get());
-	if (i != end(_requestCurrentTimes)) {
-		_requestCurrentTimes.erase(i);
-	}
-}
-
 int64 GroupCall::approximateServerTimeInMs() const {
 	Expects(_serverTimeMs != 0);
 
@@ -3516,10 +3638,11 @@ void GroupCall::fillActiveVideoEndpoints() {
 		return;
 	}
 
+	// A missing self row is a rejoin or a gap, not a video withdrawal.
 	const auto me = real->participantByPeer(joinAs());
 	if (me && me->videoJoined) {
 		_videoIsWorking = true;
-	} else {
+	} else if (me) {
 		_videoIsWorking = false;
 		toggleVideo(false);
 		toggleScreenSharing(std::nullopt);
@@ -3797,6 +3920,9 @@ void GroupCall::setInstanceConnected(
 		&& _instanceTransitioning
 		&& !inTransit
 		&& (muted() == MuteState::Muted);
+	if (!connected) {
+		clearCaptions();
+	}
 	_instanceTransitioning = inTransit;
 	_instanceState = instanceState;
 	if (state() == State::Connecting && connected) {
@@ -4257,7 +4383,18 @@ MTPInputGroupCall GroupCall::inputCallSafe() const {
 		: MTP_inputGroupCallSlug(MTP_string(_conferenceLinkSlug));
 }
 
+void GroupCall::clearCaptions() {
+	if (_callCaptions) {
+		_callCaptions->clear();
+		_captionUpdates.fire({});
+		if (_captionIngress) {
+			_captionIngress->restartGeneration();
+		}
+	}
+}
+
 void GroupCall::destroyController() {
+	clearCaptions();
 	if (_instance) {
 		DEBUG_LOG(("Call Info: Destroying call controller.."));
 		invalidate_weak_ptrs(&_instanceGuard);

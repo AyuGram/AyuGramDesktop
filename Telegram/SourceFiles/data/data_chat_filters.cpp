@@ -8,22 +8,23 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_chat_filters.h"
 
 #include "api/api_text_entities.h"
-#include "history/history.h"
-#include "data/data_peer.h"
-#include "data/data_user.h"
-#include "data/data_chat.h"
+#include "api/api_spam_recovery.h"
+#include "apiwrap.h"
 #include "data/data_channel.h"
-#include "data/data_session.h"
+#include "data/data_chat.h"
 #include "data/data_folder.h"
 #include "data/data_histories.h"
+#include "data/data_peer.h"
+#include "data/data_session.h"
+#include "data/data_user.h"
 #include "dialogs/dialogs_main_list.h"
 #include "history/history.h"
+#include "history/history.h"
 #include "history/history_unread_things.h"
-#include "ui/ui_utility.h"
-#include "ui/chat/more_chats_bar.h"
-#include "main/main_session.h"
 #include "main/main_app_config.h"
-#include "apiwrap.h"
+#include "main/main_session.h"
+#include "ui/chat/more_chats_bar.h"
+#include "ui/ui_utility.h"
 
 // AyuGram includes
 #include "ayu/ayu_settings.h"
@@ -1020,11 +1021,17 @@ bool ChatFilters::loadNextExceptions(bool chatsListLoaded) {
 		return false;
 	}
 	const auto api = &_owner->session().api();
+	const auto spamSnapshot = api->spamRecovery().snapshot();
 	_exceptionsLoadRequestId = api->request(MTPmessages_GetPeerDialogs(
 		MTP_vector(inputs)
 	)).done([=](const MTPmessages_PeerDialogs &result) {
 		_exceptionsLoadRequestId = 0;
-		_owner->session().data().histories().applyPeerDialogs(result);
+		const auto recovery = &api->spamRecovery();
+		_owner->session().data().histories().applyPeerDialogs(
+			result,
+			[=](PeerId peer) {
+				return recovery->trustSpam(spamSnapshot, peer);
+			});
 		_owner->session().api().requestMoreDialogsIfNeeded();
 	}).fail([=] {
 		_exceptionsLoadRequestId = 0;

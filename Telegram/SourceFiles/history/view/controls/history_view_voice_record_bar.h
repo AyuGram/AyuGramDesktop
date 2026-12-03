@@ -10,9 +10,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_common.h"
 #include "base/timer.h"
 #include "history/view/controls/compose_controls_common.h"
+#include "history/view/controls/history_view_dictation.h"
 #include "media/audio/media_audio_capture_common.h"
 #include "ui/controls/round_video_recorder.h"
 #include "ui/effects/animations.h"
+#include "ui/layers/box_content.h"
 #include "ui/round_rect.h"
 #include "ui/rp_widget.h"
 
@@ -78,7 +80,8 @@ public:
 		Fn<void()> &&callback,
 		anim::type animated = anim::type::instant);
 
-	void startRecordingAndLock(bool round);
+	bool startRecordingAndLock(bool round, bool dictation = false);
+	bool startDictationAndLock();
 
 	void finishAnimating();
 	void hideAnimated();
@@ -89,6 +92,7 @@ public:
 
 	[[nodiscard]] rpl::producer<SendActionUpdate> sendActionUpdates() const;
 	[[nodiscard]] rpl::producer<VoiceToSend> sendVoiceRequests() const;
+	[[nodiscard]] rpl::producer<DictationToInsert> dictationRequests() const;
 	[[nodiscard]] rpl::producer<> cancelRequests() const;
 	[[nodiscard]] rpl::producer<bool> recordingStateChanges() const;
 	[[nodiscard]] rpl::producer<bool> lockShowStarts() const;
@@ -136,7 +140,10 @@ private:
 	void checkTipRequired();
 
 	void stop(bool send);
-	void stopRecording(StopType type, bool ttlBeforeHide = false);
+	void stopRecording(
+		StopType type,
+		bool ttlBeforeHide = false,
+		DictationCaptureFinish finish = {});
 	void visibilityAnimate(bool show, Fn<void()> &&callback);
 
 	void drawDuration(QPainter &p);
@@ -166,7 +173,6 @@ private:
 	[[nodiscard]] float64 showListenAnimationRatio() const;
 	[[nodiscard]] float64 activeAnimationRatio() const;
 
-	void computeAndSetLockProgress(QPoint globalPos);
 	[[nodiscard]] float64 calcLockProgress(QPoint globalPos);
 
 	[[nodiscard]] bool peekTTLState() const;
@@ -197,6 +203,7 @@ private:
 
 	rpl::event_stream<SendActionUpdate> _sendActionUpdates;
 	rpl::event_stream<VoiceToSend> _sendVoiceRequests;
+	rpl::event_stream<DictationToInsert> _dictationRequests;
 	rpl::event_stream<> _cancelRequests;
 	rpl::event_stream<> _listenChanges;
 	rpl::event_stream<Error> _errors;
@@ -213,7 +220,7 @@ private:
 
 	base::unique_qptr<QObject> _keyFilterInRecordingState;
 
-	bool _warningShown = false;
+	Ui::BoxPointer _discardBox;
 	bool _pauseInsteadSend = false;
 
 	rpl::variable<bool> _recording = false;
@@ -230,6 +237,7 @@ private:
 	std::vector<std::unique_ptr<Ui::RoundVideoRecorder>> _videoHiding;
 	rpl::lifetime _videoCapturerLifetime;
 	bool _recordingVideo = false;
+	DictationCaptureMode _dictationMode;
 	bool _fullRecord = false;
 
 	const style::font &_cancelFont;

@@ -10,6 +10,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_read_metrics.h"
 #include "apiwrap.h"
 #include "base/random.h"
+#include "base/unixtime.h"
 #include "core/application.h"
 #include "data/data_peer.h"
 #include "history/history_item.h"
@@ -28,6 +29,15 @@ constexpr auto kMinReportThreshold = crl::time(300);
 ReadMetricsTracker::ReadMetricsTracker(not_null<PeerData*> peer)
 : _peer(peer)
 , _timer([=] { onTimeout(); }) {
+	peer->session().api().readMetrics().enabledValue() | rpl::on_next([=](bool enabled) {
+		if (!enabled) {
+			_tracked.clear();
+			_currentlyVisible.clear();
+			_batchVisible.clear();
+			_lastActivity = 0;
+			_timer.cancel();
+		}
+	}, _lifetime);
 	Core::App().appDeactivatedValue(
 	) | rpl::on_next([=](bool deactivated) {
 		const auto appActive = !deactivated;
@@ -55,8 +65,9 @@ void ReadMetricsTracker::startBatch(int visibleTop, int visibleBottom) {
 void ReadMetricsTracker::push(
 		not_null<HistoryItem*> item,
 		int itemTop,
-		int itemHeight) {
-	if (!ShouldTrack(item)) {
+		int itemHeight,
+		Api::ReadMetricContext context) {
+	if (!_peer->session().api().readMetrics().enabled() || !ShouldTrack(item)) {
 		return;
 	}
 	const auto msgId = item->id;
@@ -69,6 +80,8 @@ void ReadMetricsTracker::push(
 
 	const auto addTracked = [&] {
 		auto tracked = TrackedItem();
+		tracked.eventTime = context.surface.isEmpty() ? 0 : base::unixtime::now();
+		tracked.context = std::move(context);
 		tracked.entryGracePending = true;
 		tracked.entryGraceStart = _batchNow;
 		tracked.maxItemHeight = itemHeight;
@@ -79,6 +92,12 @@ void ReadMetricsTracker::push(
 	};
 
 	auto it = _tracked.find(msgId);
+	if (it != end(_tracked) && it->second.context != context) {
+		finalize(msgId, it->second);
+		_tracked.erase(it);
+		addTracked();
+		return;
+	}
 	if (it == end(_tracked)) {
 		addTracked();
 		return;
@@ -124,7 +143,7 @@ void ReadMetricsTracker::endBatch() {
 }
 
 void ReadMetricsTracker::registerActivity() {
-	if (!_appActive || !_screenActive) {
+	if (!_appActive || !_screenActive || !_peer->session().api().readMetrics().enabled()) {
 		return;
 	}
 	const auto now = crl::now();
@@ -142,14 +161,6 @@ void ReadMetricsTracker::setScreenActive(bool active) {
 	}
 	_screenActive = active;
 	refreshPaused(crl::now());
-}
-
-void ReadMetricsTracker::pauseTracking() {
-	setScreenActive(false);
-}
-
-void ReadMetricsTracker::resumeTracking() {
-	setScreenActive(true);
 }
 
 void ReadMetricsTracker::onTimeout() {
@@ -278,7 +289,7 @@ void ReadMetricsTracker::restartTimer() {
 			updateNearest(tracked.entryGraceStart + kGracePeriod);
 		} else if (tracked.exitGracePending && !_paused) {
 			updateNearest(tracked.exitGraceStart + kGracePeriod);
-		} else if (tracked.viewId) {
+		} else if (tracked.viewId && !tracked.exitGracePending) {
 			updateNearest(tracked.trackingStarted + kMaxTrackingDuration);
 			if (!_paused && _currentlyVisible.contains(msgId) && activityDeadline > now) {
 				updateNearest(activityDeadline);
@@ -335,6 +346,8 @@ void ReadMetricsTracker::finalize(
 		.activeTimeInViewMs = int(tracked.activeInView),
 		.heightToViewportRatioPermille = heightRatio,
 		.seenRangeRatioPermille = seenRange,
+		.context = tracked.context,
+		.eventTime = tracked.eventTime,
 	});
 }
 

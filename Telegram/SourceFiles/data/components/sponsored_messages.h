@@ -67,7 +67,7 @@ struct SponsoredMessage {
 	QByteArray randomId;
 	SponsoredFrom from;
 	TextWithEntities textWithEntities;
-	not_null<History*> history;
+	not_null<Main::Session*> session;
 	QString link;
 	TextWithEntities sponsorInfo;
 	TextWithEntities additionalInfo;
@@ -146,6 +146,7 @@ public:
 		SponsoredForVideoState state);
 	void clearItems(not_null<History*> history);
 	[[nodiscard]] Details lookupDetails(const FullMsgId &fullId) const;
+	[[nodiscard]] SponsoredMessage parseMessage(const MTPSponsoredMessage &message);
 	[[nodiscard]] Details lookupDetails(const SponsoredMessage &data) const;
 	[[nodiscard]] Details lookupDetails(
 		const Api::SponsoredSearchResult &data) const;

@@ -50,9 +50,8 @@ void FillMenu(
 	not_null<Ui::DropdownMenu*> menu,
 	not_null<PeerData*> peer,
 	not_null<GroupCall*> call,
-	bool wide,
+	std::shared_ptr<Ui::Show> show,
 	Fn<void()> chooseJoinAs,
-	Fn<void()> chooseShareScreenSource,
 	Fn<void(object_ptr<Ui::BoxContent>)> showBox);
 
 [[nodiscard]] base::unique_qptr<Ui::Menu::ItemBase> MakeAttentionAction(

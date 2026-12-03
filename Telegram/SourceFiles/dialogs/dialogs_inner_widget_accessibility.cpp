@@ -70,7 +70,7 @@ namespace {
 		} else if (item->hasFailed()) {
 			status = tr::lng_sr_chat_failed(tr::now);
 			statusBeforeMessage = true;
-		} else if (item->unread(history)) {
+		} else if (history->chatListPreviewMessageUnread(item)) {
 			status = tr::lng_sr_message_not_seen(tr::now);
 			statusBeforeMessage = true;
 		} else {
@@ -203,6 +203,8 @@ QString RowAccessibilityName(
 		parts << tr::lng_sr_chat_scam(tr::now);
 	} else if (peer->isFake()) {
 		parts << tr::lng_sr_chat_fake(tr::now);
+	} else if (peer->spamMarked() && peer->canRecoverSpam()) {
+		parts << tr::lng_sr_chat_spam(tr::now);
 	}
 
 	if (const auto user = peer->asUser()) {
@@ -253,7 +255,7 @@ QString RowAccessibilityName(
 		parts << tr::lng_sr_chat_mention(tr::now);
 	}
 
-	if (const auto item = history->chatListMessage()) {
+	if (const auto item = history->chatListPreviewMessage()) {
 		parts += MessageTailParts(item, history, peer);
 	}
 
@@ -354,6 +356,8 @@ QString SubItemValue(
 			return tr::lng_sr_chat_scam(tr::now);
 		} else if (peer->isFake()) {
 			return tr::lng_sr_chat_fake(tr::now);
+		} else if (peer->spamMarked() && peer->canRecoverSpam()) {
+			return tr::lng_sr_chat_spam(tr::now);
 		}
 		return {};
 	case SubItem::Premium:
@@ -416,7 +420,7 @@ QString SubItemValue(
 		return {};
 	}
 	case SubItem::Sender: {
-		const auto chatItem = history->chatListMessage();
+		const auto chatItem = history->chatListPreviewMessage();
 		if (!chatItem || chatItem->isService() || chatItem->out()) {
 			return {};
 		}
@@ -428,7 +432,7 @@ QString SubItemValue(
 		return {};
 	}
 	case SubItem::Message: {
-		const auto chatItem = history->chatListMessage();
+		const auto chatItem = history->chatListPreviewMessage();
 		if (!chatItem || chatItem->isService()) {
 			return {};
 		}
@@ -444,7 +448,7 @@ QString SubItemValue(
 		return messageText;
 	}
 	case SubItem::Delivery: {
-		const auto chatItem = history->chatListMessage();
+		const auto chatItem = history->chatListPreviewMessage();
 		if (!chatItem || chatItem->isService()) {
 			return {};
 		}
@@ -453,7 +457,7 @@ QString SubItemValue(
 				return tr::lng_sr_chat_sending(tr::now);
 			} else if (chatItem->hasFailed()) {
 				return tr::lng_sr_chat_failed(tr::now);
-			} else if (chatItem->unread(history)) {
+			} else if (history->chatListPreviewMessageUnread(chatItem)) {
 				return tr::lng_sr_message_not_seen(tr::now);
 			} else {
 				return tr::lng_sr_message_seen(tr::now);
@@ -462,7 +466,7 @@ QString SubItemValue(
 		return tr::lng_sr_chat_received(tr::now);
 	}
 	case SubItem::Reactions: {
-		const auto chatItem = history->chatListMessage();
+		const auto chatItem = history->chatListPreviewMessage();
 		if (!chatItem || chatItem->isService()) {
 			return {};
 		}
@@ -488,7 +492,7 @@ QString SubItemValue(
 		return reactionParts.join(u", "_q);
 	}
 	case SubItem::Time: {
-		const auto chatItem = history->chatListMessage();
+		const auto chatItem = history->chatListPreviewMessage();
 		if (!chatItem || chatItem->isService()) {
 			return {};
 		}
@@ -548,7 +552,7 @@ QString SubItemValue(
 	case SubItem::Closed:
 		return {};
 	case SubItem::Forward: {
-		const auto chatItem = history->chatListMessage();
+		const auto chatItem = history->chatListPreviewMessage();
 		if (!chatItem || chatItem->isService()) {
 			return {};
 		}
@@ -617,6 +621,8 @@ QString PeerSearchResultAccessibilityName(
 		parts << tr::lng_sr_chat_scam(tr::now);
 	} else if (peer->isFake()) {
 		parts << tr::lng_sr_chat_fake(tr::now);
+	} else if (peer->spamMarked() && peer->canRecoverSpam()) {
+		parts << tr::lng_sr_chat_spam(tr::now);
 	}
 
 	if (const auto user = peer->asUser()) {

@@ -13,20 +13,20 @@ namespace Core::Updates {
 
 QByteArray RootPublicKeyPem() {
 	return QByteArray::fromRawData(
-		reinterpret_cast<const char*>(details::kRootPublicKeyPem),
-		sizeof(details::kRootPublicKeyPem));
+		reinterpret_cast<const char*>(details::kRootPublicKeyPem.data()),
+		details::kRootPublicKeyPem.size());
 }
 
 QByteArray EmbeddedManifest() {
 	return QByteArray::fromRawData(
-		reinterpret_cast<const char*>(details::kEmbeddedManifest),
-		sizeof(details::kEmbeddedManifest));
+		reinterpret_cast<const char*>(details::kEmbeddedManifest.data()),
+		details::kEmbeddedManifest.size());
 }
 
 QByteArray EmbeddedManifestSignature() {
 	return QByteArray::fromRawData(
-		reinterpret_cast<const char*>(details::kEmbeddedManifestSig),
-		sizeof(details::kEmbeddedManifestSig));
+		reinterpret_cast<const char*>(details::kEmbeddedManifestSig.data()),
+		details::kEmbeddedManifestSig.size());
 }
 
 } // namespace Core::Updates

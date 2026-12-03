@@ -7,11 +7,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
-#include "base/weak_ptr.h"
-#include "base/timer.h"
 #include "base/bytes.h"
-#include "mtproto/sender.h"
+#include "base/timer.h"
+#include "base/weak_ptr.h"
+#include "media/audio/media_audio_call_captions.h"
 #include "mtproto/mtproto_auth_key.h"
+#include "mtproto/sender.h"
 #include "webrtc/webrtc_device_common.h"
 #include "webrtc/webrtc_device_resolver.h"
 
@@ -260,7 +261,6 @@ public:
 	[[nodiscard]] bool videoStream() const;
 	[[nodiscard]] Data::GroupCallOrigin origin() const;
 	[[nodiscard]] bool listenersHidden() const;
-	[[nodiscard]] bool emptyRtmp() const;
 	[[nodiscard]] rpl::producer<bool> emptyRtmpValue() const;
 	[[nodiscard]] int rtmpVolume() const;
 
@@ -304,6 +304,11 @@ public:
 	void startScheduledNow();
 	void toggleScheduleStartSubscribed(bool subscribed);
 	void setNoiseSuppression(bool enabled);
+	[[nodiscard]] bool enableCaptions(const Media::Speech::ModelFiles &files);
+	void disableCaptions();
+	[[nodiscard]] bool captionsEnabled() const;
+	[[nodiscard]] rpl::producer<Media::Speech::CallCaption> captionUpdates() const;
+	[[nodiscard]] rpl::producer<> captionFailures() const;
 	void removeConferenceParticipants(
 		const base::flat_set<UserId> userIds,
 		bool removingStale = false);
@@ -557,8 +562,6 @@ private:
 		not_null<MediaChannelDescriptionsTask*> task);
 	void requestCurrentTimeStart(
 		std::shared_ptr<RequestCurrentTimeTask> task);
-	void requestCurrentTimeCancel(
-		not_null<RequestCurrentTimeTask*> task);
 	[[nodiscard]] int64 approximateServerTimeInMs() const;
 
 	[[nodiscard]] bool mediaChannelDescriptionsFill(
@@ -578,11 +581,18 @@ private:
 	[[nodiscard]] auto lookupVideoCodecPreferences() const
 		-> std::vector<tgcalls::VideoCodecName>;
 	bool tryCreateController();
+	void clearCaptions();
 	void destroyController();
 	bool tryCreateScreencast();
 	void destroyScreencast();
 
 	void emitShareCameraError(Error error);
+	void pushCaptionAudio(
+		uint32 ssrc,
+		const QByteArray &samples,
+		int frameCount,
+		int frequency,
+		int channels);
 	void emitShareScreenError(Error error);
 
 	void setState(State state);
@@ -749,6 +759,12 @@ private:
 	bool _instanceTransitioning = false;
 	InstanceMode _instanceMode = InstanceMode::None;
 	std::unique_ptr<tgcalls::GroupInstanceCustomImpl> _instance;
+	std::shared_ptr<Media::Speech::CallCaptionIngress> _captionIngress
+		= std::make_shared<Media::Speech::CallCaptionIngress>();
+	std::unique_ptr<QObject> _captionsContext;
+	std::unique_ptr<Media::Speech::CallCaptions> _callCaptions;
+	rpl::event_stream<Media::Speech::CallCaption> _captionUpdates;
+	rpl::event_stream<> _captionFailures;
 	base::has_weak_ptr _instanceGuard;
 	std::shared_ptr<tgcalls::VideoCaptureInterface> _cameraCapture;
 	rpl::variable<Webrtc::VideoState> _cameraState;

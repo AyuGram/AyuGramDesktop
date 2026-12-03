@@ -7,8 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
-#include "data/data_pts_waiter.h"
 #include "base/timer.h"
+#include "data/data_pts_waiter.h"
 
 class ApiWrap;
 class History;
@@ -109,13 +109,17 @@ private:
 	void getChannelDifference(
 		not_null<ChannelData*> channel,
 		ChannelDifferenceRequest from = ChannelDifferenceRequest::Unknown);
-	void differenceDone(const MTPupdates_Difference &result);
+	void differenceDone(
+		const MTPupdates_Difference &result,
+		const Fn<bool(PeerId)> &trustSpam = {});
 	void differenceFail(const MTP::Error &error);
 	void feedDifference(
 		const MTPVector<MTPUser> &users,
 		const MTPVector<MTPChat> &chats,
 		const MTPVector<MTPMessage> &msgs,
-		const MTPVector<MTPUpdate> &other);
+		const MTPVector<MTPUpdate> &other,
+		const MTPVector<MTPForumTopic> *topics,
+		const Fn<bool(PeerId)> &trustSpam = {});
 	void stateDone(const MTPupdates_State &state);
 	void setState(int32 pts, int32 date, int32 qts, int32 seq);
 	void channelDifferenceDone(
@@ -125,17 +129,25 @@ private:
 		not_null<ChannelData*> channel,
 		const MTP::Error &error);
 	void failDifferenceStartTimerFor(ChannelData *channel);
-	void feedChannelDifference(const MTPDupdates_channelDifference &data);
+	void feedChannelDifference(
+		not_null<ChannelData*> channel,
+		const MTPDupdates_channelDifference &data);
+	void applyChannelTopMessageHint(
+		not_null<ChannelData*> channel,
+		const MTPDupdateChannelTooLong &data);
 
 	void mtpUpdateReceived(const MTPUpdates &updates);
 	void mtpNewSessionCreated();
 	void feedUpdateVector(
 		const MTPVector<MTPUpdate> &updates,
-		SkipUpdatePolicy policy = SkipUpdatePolicy::SkipNone);
+		SkipUpdatePolicy policy = SkipUpdatePolicy::SkipNone,
+		const Fn<bool(PeerId)> &trustSpam = {});
 	// Doesn't call sendHistoryChangeNotifications itself.
 	void feedMessageIds(const MTPVector<MTPUpdate> &updates);
 	// Doesn't call sendHistoryChangeNotifications itself.
-	void feedUpdate(const MTPUpdate &update);
+	void feedUpdate(
+		const MTPUpdate &update,
+		const Fn<bool(PeerId)> &trustSpam = {});
 
 	void applyConvertToScheduledOnSend(
 		const MTPVector<MTPUpdate> &other,

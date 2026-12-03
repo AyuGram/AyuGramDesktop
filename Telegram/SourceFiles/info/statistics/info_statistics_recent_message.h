@@ -37,6 +37,8 @@ public:
 		QImage cachedPreview);
 
 	void setInfo(int views, int shares, int reactions);
+	void setAdaptivePreviewLines(int lines);
+	[[nodiscard]] int adaptiveHeightForWidth(int width) const;
 	void saveState(SavedState &state) const;
 
 protected:
@@ -46,6 +48,12 @@ protected:
 
 private:
 	void processPreview();
+	[[nodiscard]] int rightWidth() const;
+	[[nodiscard]] int adaptiveHeightForWidth(int width, int rightWidth) const;
+
+	int _adaptivePreviewLines = 0;
+	style::TextStyle _textStyle;
+	style::TextStyle _metaStyle;
 
 	FullMsgId _messageId;
 	FullStoryId _storyId;

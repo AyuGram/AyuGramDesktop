@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "gradient-text",
+        "value": "*",
+        "files": [
+          "Telegram/ThirdParty/widget-sandbox/scripts/conformance/catalogue.ts"
+        ],
+        "createdAt": "2026-12-02T20:22:54.919Z",
+        "reason": "Codex review: the upstream conformance catalogue lists background.clip-text as stripped. This file describes validator behavior and does not style UI text."
+      }
+    ]
+  }
+}
