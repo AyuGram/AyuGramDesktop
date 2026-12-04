@@ -37,6 +37,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_blocked_peers.h"
 #include "api/api_chat_invite.h"
 #include "api/api_global_privacy.h"
+#include "api/api_news_feed.h"
 #include "api/api_premium.h"
 #include "apiwrap.h"
 #include "base/options.h"
@@ -85,6 +86,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_thread.h"
 #include "data/data_user.h"
 #include "data/data_web_page.h"
+#include "dialogs/dialogs_news_section.h"
 #include "dialogs/ui/chat_search_in.h"
 #include "history/view/history_view_chat_section.h"
 #include "history/view/history_view_scheduled_section.h"
@@ -467,8 +469,13 @@ void SessionNavigation::showPeerByLink(const PeerByLinkInfo &info) {
 						peer,
 						[=](bool) { showPeerByLinkResolved(peer, info); },
 						true);
-				} else if (info.joinChannel && peer->isChannel()) {
-					peer->session().api().joinChannel(peer->asChannel());
+				} else if (const auto channel = info.joinChannel
+						? peer->asChannel()
+						: nullptr) {
+					using Mode = ApiWrap::JoinChannelMode;
+					channel->session().api().joinChannel(
+						channel,
+						channel->isBroadcast() ? Mode::News : Mode::Chats);
 				} else {
 					showPeerByLinkResolved(peer, info);
 				}
@@ -1351,8 +1358,12 @@ void SessionNavigation::joinVoiceChatFromLink(
 		MTPchannels_GetFullChannel(peer->asChannel()->inputChannel())
 	).done([=](const MTPmessages_ChatFull &result) {
 		const auto weak = base::make_weak(this);
+		const auto requestId = _resolveRequestId;
+		const auto current = [=] {
+			return weak && (_resolveRequestId == requestId);
+		};
 		_session->api().processFullPeer(peer, result);
-		if (!weak) {
+		if (!current()) {
 			return;
 		}
 		const auto call = peer->groupCall();
@@ -1370,21 +1381,17 @@ void SessionNavigation::joinVoiceChatFromLink(
 			return;
 		}
 		const auto id = call->id();
-		const auto limit = 5;
-		_resolveRequestId = _api.request(
-			MTPphone_GetGroupCall(call->input(), MTP_int(limit))
-		).done([=](const MTPphone_GroupCall &result) {
-			if (const auto now = peer->groupCall(); now && now->id() == id) {
-				if (!now->loaded()) {
-					now->processFullCall(result);
-				}
-				if (weak) {
-					join();
-				}
+		call->reload([=](bool success) {
+			if (!current()) {
+				return;
+			}
+			const auto now = peer->groupCall();
+			if (success && now && now->id() == id && now->loaded()) {
+				join();
 			} else {
 				bad();
 			}
-		}).fail(bad).send();
+		});
 	}).send();
 }
 
@@ -2245,12 +2252,14 @@ void SessionController::activateFirstChatsFilter() {
 		return;
 	}
 	_filtersActivated = true;
-
 	const auto &settings = AyuSettings::getInstance();
 	if (!settings.hideAllChatsFolder()) {
 		const auto id = session().data().chatsFilters().defaultId();
 		const auto main = widget()->sessionContent();
-		if (main && !main->isMainSectionShown()) {
+		if (main && main->firstSection()) {
+			// Not the user's choice, so an open News stays over the chats list.
+			applyActiveChatsFilter(id);
+		} else if (main && !main->isMainSectionShown()) {
 			setActiveChatsFilter(
 				id,
 				SectionShow(
@@ -2294,6 +2303,7 @@ void SessionController::openFolder(not_null<Data::Folder*> folder) {
 	} else if (_openedFolder.current() != folder) {
 		resetFakeUnreadWhileOpened();
 	}
+	closeNews();
 	if (activeChatsFilterCurrent() != 0) {
 		setActiveChatsFilter(0);
 	} else if (adaptive().isOneColumn()) {
@@ -2333,6 +2343,7 @@ void SessionController::openCommunity(not_null<Data::CommunityInfo*> info) {
 	} else if (_openedCommunity.current() != info) {
 		resetFakeUnreadWhileOpened();
 	}
+	closeNews();
 	if (activeChatsFilterCurrent() != 0) {
 		setActiveChatsFilter(0);
 	} else if (adaptive().isOneColumn()) {
@@ -2382,6 +2393,26 @@ void SessionController::closeCommunity() {
 const rpl::variable<Data::CommunityInfo*> &
 SessionController::openedCommunity() const {
 	return _openedCommunity;
+}
+
+void SessionController::openNews() {
+	if (!_hasDialogs || !Api::NewsAvailable(&session())) {
+		return;
+	}
+	const auto shown = Dialogs::FindNewsSection(&session());
+	if (shown && shown->controller() != this) {
+		shown->controller()->window().activate();
+		return;
+	}
+	content()->showFirstSection(
+		std::make_shared<Dialogs::NewsMemento>(),
+		anim::type::normal);
+}
+
+void SessionController::closeNews() {
+	if (const auto main = widget()->sessionContent()) {
+		main->closeFirstSection(anim::type::normal);
+	}
 }
 
 bool SessionController::showForumInDifferentWindow(
@@ -2439,6 +2470,7 @@ void SessionController::showForum(
 		}
 		return;
 	}
+	closeNews();
 	_shownForumLifetime.destroy();
 	if (_shownForum.current() != forum) {
 		resetFakeUnreadWhileOpened();
@@ -3045,7 +3077,7 @@ void SessionController::showPeer(not_null<PeerData*> peer, MsgId msgId) {
 	if (peer && peer->isChannel() && currentPeer != peer) {
 		const auto clickedChannel = peer->asChannel();
 		if (!clickedChannel->isPublic()
-			&& !clickedChannel->amIn()
+			&& !clickedChannel->amParticipant()
 			&& (!currentPeer
 				|| !currentPeer->isChannel()
 				|| currentPeer->asChannel()->discussionLink()
@@ -3532,6 +3564,14 @@ void SessionController::setActiveChatsFilter(
 	if (!isPrimary()) {
 		return;
 	}
+	applyActiveChatsFilter(id);
+	closeNews();
+	if (adaptive().isOneColumn()) {
+		clearSectionStack(params);
+	}
+}
+
+void SessionController::applyActiveChatsFilter(FilterId id) {
 	const auto changed = (activeChatsFilterCurrent() != id);
 	if (changed) {
 		resetFakeUnreadWhileOpened();
@@ -3541,9 +3581,6 @@ void SessionController::setActiveChatsFilter(
 		closeForum();
 		closeFolder();
 		closeCommunity();
-	}
-	if (adaptive().isOneColumn()) {
-		clearSectionStack(params);
 	}
 }
 
@@ -3670,7 +3707,8 @@ void SessionController::openDocument(
 		bool showInMediaView,
 		MessageContext message,
 		const Data::StoriesContext *stories,
-		std::optional<TimeId> videoTimestampOverride) {
+		std::optional<TimeId> videoTimestampOverride,
+		Fn<void()> opened) {
 	const auto item = session().data().message(message.id);
 	if (openSharedStory(item) || openFakeItemStory(message.id, stories)) {
 		return;
@@ -3702,7 +3740,7 @@ void SessionController::openDocument(
 			? saved
 			: timestamp
 			? (timestamp * crl::time(1000))
-			: crl::time();
+			: std::optional<crl::time>();
 		_window->openInMediaView(OpenRequest(
 			this,
 			document,
@@ -3720,7 +3758,8 @@ void SessionController::openDocument(
 		item,
 		message.topicRootId,
 		message.monoforumPeerId,
-		message.showDrawButton);
+		message.showDrawButton,
+		std::move(opened));
 }
 
 bool SessionController::openSharedStory(HistoryItem *item) {

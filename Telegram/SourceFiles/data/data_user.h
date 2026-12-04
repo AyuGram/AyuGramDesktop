@@ -57,6 +57,26 @@ struct BotVerifierSettings {
 		const BotVerifierSettings &b) = default;
 };
 
+struct BotProfileWidget {
+	QByteArray payload;
+	std::optional<QByteArray> chatData;
+	std::optional<QByteArray> publicData;
+	std::optional<uint64> publicDataHash;
+	int revision = 0;
+	bool canQuery = false;
+	bool backgroundQuery = false;
+
+	[[nodiscard]] bool sameDefinition(const BotProfileWidget &other) const {
+		return (payload == other.payload)
+			&& (canQuery == other.canQuery)
+			&& (backgroundQuery == other.backgroundQuery);
+	}
+
+	friend inline bool operator==(
+		const BotProfileWidget &,
+		const BotProfileWidget &) = default;
+};
+
 struct BotInfo {
 	enum class SetBotPhotoOpenState : uchar {
 		Unknown,
@@ -73,6 +93,9 @@ struct BotInfo {
 
 	void setInlineReturnTo(Dialogs::EntryState state);
 	[[nodiscard]] Dialogs::EntryState inlineReturnTo() const;
+
+	[[nodiscard]] rpl::producer<> profileWidgetDataChanges() const;
+	void notifyProfileWidgetDataChanged();
 
 	QString description;
 	QString inlinePlaceholder;
@@ -97,10 +120,12 @@ struct BotInfo {
 
 	StarRefProgram starRefProgram;
 	std::unique_ptr<BotVerifierSettings> verifierSettings;
+	std::unique_ptr<BotProfileWidget> profileWidget;
 
 	int version = 0;
 	int descriptionVersion = 0;
 	int activeUsers = 0;
+	int profileWidgetRevision = 0;
 	SetBotPhotoOpenState setBotPhotoOpenState = SetBotPhotoOpenState::Unknown;
 	bool inited : 1 = false;
 	bool readsAllHistory : 1 = false;
@@ -122,6 +147,7 @@ private:
 	Dialogs::EntryState _inlineReturnTo;
 	// A topic or sublist can be freed without a destroyed() event.
 	base::weak_ptr<Data::Thread> _inlineReturnThread;
+	rpl::event_stream<> _profileWidgetDataChanges;
 
 };
 
@@ -318,6 +344,9 @@ public:
 
 	void setStarRefProgram(StarRefProgram program);
 
+	[[nodiscard]] const BotProfileWidget *botProfileWidget() const;
+	void setBotProfileWidget(std::optional<BotProfileWidget> widget);
+
 	[[nodiscard]] ChannelId personalChannelId() const;
 	[[nodiscard]] MsgId personalChannelMessageId() const;
 	void setPersonalChannel(ChannelId channelId, MsgId messageId);
@@ -396,6 +425,9 @@ void ApplyUserUpdate(
 
 [[nodiscard]] StarRefProgram ParseStarRefProgram(
 	const MTPStarRefProgram *program);
+
+[[nodiscard]] std::optional<BotProfileWidget> ParseBotProfileWidget(
+	const MTPBotProfileWidget *widget);
 
 [[nodiscard]] Ui::BotVerifyDetails ParseBotVerifyDetails(
 	const MTPBotVerification *info);

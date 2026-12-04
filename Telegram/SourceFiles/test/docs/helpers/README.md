@@ -55,7 +55,7 @@ should call.
 | [test_style](test_style.md) | API | Settled palette samples and baseline checks |
 | [test_palette](test_palette.md) | API | Switch and restore palettes while respecting system following |
 | [test_panel](test_panel.md) | API | Separate-panel discovery, show-cache readiness and typed fixture sizing |
-| [test_menu](test_menu.md) | API | Same-turn menu readings and their later-turn retake, actions, keyboard activation of accessible custom rows, and captures; the capture self-test decides its opening-turn grab row on the menu's own show state |
+| [test_menu](test_menu.md) | API | Same-turn menu readings and their later-turn retake, text commands, keyboard activation by accessible row name, and captures; the capture self-test decides its opening-turn grab row on the menu's own show state |
 | [test_popup_hold](test_popup_hold.md) | API | Opt-in hold that keeps widget popups open when a Windows application deactivates, counts what it stopped, and releases on finish |
 | [test_chat_menu](test_chat_menu.md) | API | Attribute chat-list context menus to the exact message |
 | [test_chat_show](test_chat_show.md) | API | Show a chat-list message wholly in view, painted, ready and hovered before input |
@@ -65,7 +65,8 @@ should call.
 | [test_widget_host](test_widget_host.md) | API | Override a widget message's host measurement options and record what its host got and reported: applied options, stats, nodes, load, verbatim death with its time, diag counts and error logs, one record per host; and its renderer core's work, timed by a disposable overlay's scopes |
 | [test_widget_attacks](test_widget_attacks.md) | API | Audit widget-sandbox's attack corpus in the chat list: each file's leak scan and death verdict, one click per eligible card, and optional loopback controls around all files |
 | [test_widget_bot](test_widget_bot.md) | API | Answer an armed widget message's bot requests from a table at the runtime's request seam, with a record per message |
-| [test_widget_conformance](test_widget_conformance.md) | API | Run widget-sandbox's conformance sets through the chat list with real input and 2x crops into the run file `report.mjs` reads, deaths read from final charges |
+| [test_widget_conformance](test_widget_conformance.md) | API | Run widget-sandbox's conformance sets through the chat list with real input and 2x crops, and explicitly named profile cases on a Test bot's real profile page, into the run file `report.mjs` reads, deaths read from final charges |
+| [test_widget_conformance_profile](test_widget_conformance_profile.md) | Internal dependency | The conformance runner's profile cases: a `surface` profile entry set locally as a bot's profile widget on its real Info profile page after a full-user reply's synchronous application past the open's boundary, interrupted by name when the bot's value gets a new definition or none while its key is armed (a data-only change is carried live), its page geometry and size request read, taps through QPA on the page body, the page closed and the value cleared at the end |
 | [test_widget_stress](test_widget_stress.md) | API | Run widget-sandbox's stress kit through the chat list, one widget alive at a time in a one-column window on the fastest screen, with frame, renderer, host and widget readings per level (of a hosted widget its own theme reading and, in Debug, the helper's renderer work), into the run file of one pass that `report.mjs` reads |
 | [test_widget_fixture](test_widget_fixture.md) | Internal dependency | Shared live-chat fixture and removal barrier of the widget packs; the reference for where widget engines run and how a helper's end is charged |
 | [test_widget_helper_probe](test_widget_helper_probe.md) | Internal dependency | Debug probe of the widget helper's lockdown, inside `TelegramWidgetHelper`'s Debug build on macOS, Linux and Windows: its argv tail; on macOS the full descriptor and Mach listing after the real lockdown, the denied attempts with their unsandboxed control, and a refusal summary instead of serving, or, with `rendering:<ms>`, the same listing taken later while the helper serves widgets; on Linux the probe lines on stderr from forked copies and the locked helper, then serving hosted widgets; on Windows, in `modules\<arch>\TelegramWidgetHelper.exe`, the native probe report on stderr before the helper serves hosted widgets |
@@ -74,7 +75,9 @@ should call.
 | [test_messages](test_messages.md) | API | Observe matching sent server messages |
 | [test_history_fixtures](test_history_fixtures.md) | API | Lifetime-owned history service-message fixtures |
 | [test_notify_override](test_notify_override.md) | API | Local notify-setting override and restoration |
+| [test_premium_hold](test_premium_hold.md) | API | Hold the account's own Premium flag at a chosen value through incoming server copies, without a reload loop, and release it on finish; with its self-test |
 | [test_custom_emoji](test_custom_emoji.md) | API | Explicitly registered ready emoji fixture |
+| [test_call_microphone](test_call_microphone.md) | API | A chosen tone in place of the capture device for this process's main group call engines created afterwards, rejoin renewals included, through the call's real send path |
 | [test_launch_fuse](test_launch_fuse.md) | API | Assert intended OS launches while blocking them; report a credential-bearing one by label |
 | [test_open_handoff](test_open_handoff.md) | API | Observe document-open handoff and launch classification without OS launch |
 | [test_transfer](test_transfer.md) | API | Observe document transfer success/failure |

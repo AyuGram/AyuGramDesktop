@@ -75,6 +75,7 @@ ComposeIcons {
 	menuEmojiCopy: icon;
 	menuEmojiViewPack: icon;
 	menuEmojiRemoveRecent: icon;
+	menuSend: icon;
 	menuMute: icon;
 	menuUnmute: icon;
 	menuSchedule: icon;
@@ -211,6 +212,20 @@ RecordBarLock {
 	fg: color;
 }
 
+RecordBarLive {
+	radius: pixels;
+	settings: IconButton;
+	language: RoundButton;
+	send: RoundButton;
+	menu: PopupMenu;
+	field: InputField;
+	fieldSend: IconButton;
+	loading: InfiniteRadialAnimation;
+	enhance: RoundButton;
+	styles: RoundButton;
+	reset: IconButton;
+}
+
 RecordBar {
 	radius: pixels;
 	bg: color;
@@ -220,6 +235,7 @@ RecordBar {
 	cancelRipple: RippleAnimation;
 	lock: RecordBarLock;
 	remove: IconButton;
+	live: RecordBarLive;
 }
 
 ComposeFiles {
@@ -763,6 +779,7 @@ defaultComposeIcons: ComposeIcons {
 	menuEmojiCopy: menuIconCopy;
 	menuEmojiViewPack: menuIconShowAll;
 	menuEmojiRemoveRecent: menuIconCancel;
+	menuSend: menuIconSend;
 	menuMute: menuIconMute;
 	menuUnmute: menuIconUnmute;
 	menuSchedule: menuIconSchedule;
@@ -1093,6 +1110,14 @@ historyUnblock: FlatButton(historyComposeButton) {
 	color: attentionButtonFg;
 	overColor: attentionButtonFgOver;
 }
+historyChannelBarFg: historyComposeAreaFg;
+historyChannelBarAddIcon: icon {{ "settings/add", windowActiveTextFg }};
+historyChannelBarAddSkip: 1px;
+historyChannelBarMutedIcon: icon {{ "profile/unmute-16x16", historyChannelBarFg }};
+historyChannelBarUnmutedIcon: icon {{ "profile/mute-16x16", historyChannelBarFg }};
+historyChannelBarBellSkip: 4px;
+historyChannelBarArrowIcon: icon {{ "intro_country_dropdown", historyChannelBarFg }};
+historyChannelBarArrowSkip: 6px;
 historyContactStatusButton: FlatButton(historyComposeButton) {
 	height: 49px;
 	textTop: 16px;
@@ -1523,6 +1548,80 @@ defaultRecordBarLock: RecordBarLock {
 	arrow: historyRecordLockArrow;
 	fg: historyToDownFg;
 }
+historyRecordLiveRipple: RippleAnimation(defaultRippleAnimation) {
+	color: historyComposeButtonBgRipple;
+}
+historyRecordLiveSettings: IconButton(defaultIconButton) {
+	width: 34px;
+	height: 34px;
+	icon: icon {{ "menu/settings", historyComposeIconFg }};
+	iconOver: icon {{ "menu/settings", historyComposeIconFgOver }};
+	rippleAreaSize: 34px;
+	ripple: historyRecordLiveRipple;
+}
+historyRecordLiveLanguage: RoundButton(defaultActiveButton) {
+	textFg: historyRecordDurationFg;
+	textFgOver: historyRecordDurationFg;
+	textBg: historyComposeAreaBg;
+	textBgOver: historyComposeButtonBgOver;
+	width: -24px;
+	fullRadius: true;
+	icon: icon {{ "settings/language", historyComposeIconFg }};
+	iconOver: icon {{ "settings/language", historyComposeIconFgOver }};
+	iconPosition: point(-4px, 5px);
+	ripple: historyRecordLiveRipple;
+}
+historyRecordLiveSend: RoundButton(historyRecordLiveLanguage) {
+	textFg: historyRecordCancelActive;
+	textFgOver: historyRecordCancelActive;
+	icon: icon {{ "menu/chat_bubble", historyRecordCancelActive }};
+	iconOver: icon {{ "menu/chat_bubble", historyRecordCancelActive }};
+}
+historyRecordLiveEnhance: RoundButton(historyRecordLiveLanguage) {
+	icon: icon {
+		{ "chat/ai_letters-20x20", historyComposeIconFg },
+		{ "chat/ai_star1-20x20", historyComposeIconFg },
+		{ "chat/ai_star2-20x20", historyComposeIconFg },
+	};
+	iconOver: icon {
+		{ "chat/ai_letters-20x20", historyComposeIconFgOver },
+		{ "chat/ai_star1-20x20", historyComposeIconFgOver },
+		{ "chat/ai_star2-20x20", historyComposeIconFgOver },
+	};
+	iconPosition: point(-4px, 7px);
+}
+historyRecordLiveStyles: RoundButton(historyRecordLiveLanguage) {
+	width: 34px;
+	icon: icon {{ "info/edit/expand_arrow_small-flip_vertical", historyRecordDurationFg }};
+	iconOver: icon {{ "info/edit/expand_arrow_small-flip_vertical", historyRecordDurationFg }};
+	iconPosition: point(5px, 5px);
+}
+historyRecordLiveReset: IconButton(historyRecordLiveSettings) {
+	icon: icon {{ "menu/tabs_undo-24x24", historyComposeIconFg }};
+	iconOver: icon {{ "menu/tabs_undo-24x24", historyComposeIconFgOver }};
+}
+historyRecordLiveLoading: InfiniteRadialAnimation(defaultInfiniteRadialAnimation) {
+	color: historySendIconFg;
+	thickness: 2px;
+}
+defaultRecordBarLive: RecordBarLive {
+	radius: 12px;
+	settings: historyRecordLiveSettings;
+	language: historyRecordLiveLanguage;
+	send: historyRecordLiveSend;
+	menu: PopupMenu(popupMenuWithIcons) {
+		maxHeight: 400px;
+	}
+	field: historyComposeField;
+	fieldSend: IconButton(historyAttach) {
+		icon: historySendIcon;
+		iconOver: historySendIconOver;
+	}
+	loading: historyRecordLiveLoading;
+	enhance: historyRecordLiveEnhance;
+	styles: historyRecordLiveStyles;
+	reset: historyRecordLiveReset;
+}
 defaultRecordBar: RecordBar {
 	bg: historyComposeAreaBg;
 	durationFg: historyRecordDurationFg;
@@ -1533,6 +1632,7 @@ defaultRecordBar: RecordBar {
 	}
 	lock: defaultRecordBarLock;
 	remove: historyRecordDelete;
+	live: defaultRecordBarLive;
 }
 
 historySend: SendButton {
@@ -1577,6 +1677,9 @@ historyDiscardRichDraftButton: IconButton(historyAiComposeButton) {
 	rippleAreaSize: 34px;
 	icon: icon {{ "chat/input_discard-26x26", historyComposeIconFg }};
 	iconOver: icon {{ "chat/input_discard-26x26", historyComposeIconFgOver }};
+}
+historyAiComposeTooltip: ImportantTooltip(historyRecordTooltip) {
+	arrowSkipMin: 11px;
 }
 historyAiComposeTooltipSkip: 8px;
 importantTooltipHide: IconButton(defaultIconButton) {

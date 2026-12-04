@@ -325,7 +325,7 @@ void ChooseJoinAsProcess::start(
 			_request->changingJoinAsFrom = changingJoinAsFrom;
 			return;
 		}
-		session->api().request(_request->id).cancel();
+		_request->peer->session().api().request(_request->id).cancel();
 		_request = nullptr;
 	}
 
@@ -343,6 +343,10 @@ void ChooseJoinAsProcess::start(
 			ScheduleGroupCallBox,
 			JoinInfo{ .peer = peer, .joinAs = peer },
 			[=, createRequest = std::move(createRequest)](JoinInfo info) {
+				if (const auto was = _request.get()) {
+					was->peer->session().api().request(
+						was->id).cancel();
+				}
 				createRequest();
 				finish(info);
 			});
@@ -356,7 +360,39 @@ void ChooseJoinAsProcess::start(
 		_request = nullptr;
 	}, _request->lifetime);
 
-	requestList();
+	const auto call = peer->groupCall();
+	const auto joining = (context == Context::Join)
+		|| (context == Context::JoinWithConfirm);
+	if (joining && call && !call->loaded() && !call->rtmp()) {
+		requestCall(call);
+	} else {
+		requestList();
+	}
+}
+
+void ChooseJoinAsProcess::requestCall(not_null<Data::GroupCall*> call) {
+	const auto peer = _request->peer;
+	const auto id = call->id();
+	const auto limit = 5;
+	_request->id = peer->session().api().request(MTPphone_GetGroupCall(
+		call->input(),
+		MTP_int(limit)
+	)).done([=](const MTPphone_GroupCall &result) {
+		const auto guard = base::make_weak(&_request->guard);
+		const auto now = peer->groupCall();
+		if (now && now->id() == id && !now->loaded()) {
+			now->processFullCall(result);
+			if (!guard) {
+				return;
+			}
+		}
+		const auto ready = peer->groupCall();
+		if (ready && ready->id() == id && ready->loaded()) {
+			requestList();
+		} else {
+			_request = nullptr;
+		}
+	}).fail([=] { _request = nullptr; }).send();
 }
 
 void ChooseJoinAsProcess::requestList() {
@@ -381,17 +417,10 @@ void ChooseJoinAsProcess::requestList() {
 			return list;
 		});
 		processList(std::move(list));
-	}).fail([=] {
-		auto info = JoinInfo{
-			.peer = _request->peer,
-			.joinAs = _request->peer->session().user(),
-		};
-		if (_request->context == Context::CreateScheduled) {
-			showScheduleBox(std::move(info));
-		} else {
-			finish(std::move(info));
-		}
-	}).send();
+	}).fail(crl::guard(&_request->guard, [=](const MTP::Error &error) {
+		const auto request = base::take(_request);
+		MTP::ShowErrorFallback(request->show, error);
+	})).send();
 }
 
 void ChooseJoinAsProcess::finish(JoinInfo info) {

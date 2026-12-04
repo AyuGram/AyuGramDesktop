@@ -303,9 +303,10 @@ public:
 	[[nodiscard]] std::shared_ptr<const Iv::RichPage> shownRichMessage() const;
 	void setText(const TextWithTags &text);
 	void selectAllFieldText();
-	void clear(bool keepReply = false);
+	void clear(bool keepReply = false, const TextWithTags *sent = nullptr);
 	void hidePanelsAnimated();
 	void clearListenState();
+	void discardVoiceRecognition();
 
 	void clearChosenStarsForMessage();
 	[[nodiscard]] int chosenStarsForMessage() const;
@@ -614,7 +615,6 @@ private:
 
 	std::unique_ptr<InlineBots::Layout::Widget> _inlineResults;
 	std::unique_ptr<ChatHelpers::TabbedPanel> _tabbedPanel;
-	std::unique_ptr<Ui::DropdownMenu> _attachBotsMenu;
 	std::unique_ptr<ChatHelpers::FieldAutocomplete> _autocomplete;
 	std::unique_ptr<Ui::Emoji::SuggestionsController> _emojiSuggestions;
 
@@ -624,6 +624,7 @@ private:
 	std::unique_ptr<Controls::AiTooltipManager> _aiTooltipManager;
 	std::unique_ptr<Controls::AiTooltipManager> _sendAsFileTooltipManager;
 	std::unique_ptr<Controls::StashHintManager> _stashHintManager;
+	std::unique_ptr<Ui::DropdownMenu> _attachBotsMenu;
 	std::shared_ptr<Ui::ChatStyle> _chatStyle;
 
 	const Fn<SendMenu::Details()> _sendMenuDetails;

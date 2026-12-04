@@ -16,6 +16,7 @@ LAYOUT = json.loads(CATALOG.read_bytes())["layout"]
 MAX_COLUMNS = LAYOUT["columns"]
 TAB_WIDTH = LAYOUT["tab_width"]
 CPP = closing_parenthesis.CPP
+ARG_CHAIN_MESSAGE = "Align multiline QString .arg links, one per line."
 CALL_MESSAGE = ("Put each argument of the multiline call on its own line"
     " after the opening parenthesis.")
 CLOSE_ARGUMENT_MESSAGE = "Keep the closing parenthesis with the final argument."
@@ -28,10 +29,47 @@ SUM_MESSAGE = "Start each continuation term on its own line with + or -."
 LOGICAL_MESSAGE = "Start the continuation with {operator} and its right operand."
 ASSIGNMENT_MESSAGE = "Start the continuation with = and its right operand."
 EMPTY_MARKED_MESSAGE = "Use tr::marked() to create empty TextWithEntities."
+PAINTER_QUALITY_MESSAGE = (
+    'Replace the manual high-quality render hints with a named guard: include'
+    ' "ui/painter.h" and declare auto hq = PainterHighQualityEnabler(p); using your'
+    ' QPainter reference (dereference a pointer). Keep the guard alive for all'
+    ' drawing that needs the hints. It enables Antialiasing, SmoothPixmapTransform'
+    ' and TextAntialiasing and restores the previous hints when the scope ends.')
+CONVERT_SCALE_MESSAGE = (
+    "ConvertScale() with an integer literal hardcodes a UI dimension in C++."
+    " Add a named pixel value to the .style file that owns the widget, for"
+    " example sharePreviewInset: 8px;. Name it for its purpose, include the"
+    " generated style header,"
+    " and replace style::ConvertScale(8) with st::sharePreviewInset."
+    " The style system scales pixel values automatically."
+    " If the call supplies a separate scale, preserve that behavior explicitly."
+    " For a negative offset, define the positive size and negate it in C++.")
+INTEGER_LITERAL = re.compile(
+    rb"[+-]?(?:0[xX][0-9a-fA-F](?:'?[0-9a-fA-F])*"
+    rb"|0[bB][01](?:'?[01])*|[0-9](?:'?[0-9])*)"
+    rb"(?:[uU](?:ll|LL|[lLzZ])?|(?:ll|LL|[lLzZ])[uU]?)?")
+DROP_SHADOW_MESSAGE = (
+    'QGraphicsDropShadowEffect is forbidden in Telegram Desktop application code.'
+    ' Use Ui::BoxShadow for a cached rounded box shadow or Ui::Shadow::paint for'
+    ' style-provided shadow assets (ui/widgets/shadow.h). For a custom silhouette,'
+    ' blur its mask with Images::BlurLargeImage (ui/image/image_prepare.h) when'
+    ' its geometry changes and reuse the result while painting.')
+NATIVE_TOOLTIP_MESSAGE = (
+    'Telegram Desktop forbids native Qt setToolTip() calls in application code.'
+    ' Use the project tooltip class Ui::Tooltip from "ui/widgets/tooltip.h".'
+    ' For a Ui::RpWidget, install Ui::InstallTooltip(widget, callback) once'
+    ' during setup and return the current QString from the callback on hover.'
+    ' See Telegram/lib_ui/ui/widgets/tooltip.cpp for the implementation.')
 INCLUDE_ORDER_MESSAGE = "Sort the include block with the Python formatter."
 INLINE_METHOD_MESSAGE = "Define the method outside the class body."
+BRACED_ARGUMENT_MESSAGE = ("Indent the multiline braced argument one tab per level"
+    " and align each closing brace with its opening line.")
+SINGLE_INITIALIZER_MESSAGE = "Separate the braces from the multiline designated initializer entry."
 INITIALIZER_ENTRY_MESSAGE = "Put each entry of the multiline initializer on its own line."
 TERNARY_BRACE_MESSAGE = "Align the closing brace with the ternary branch marker."
+NEW_EXPRESSION_MESSAGE = (
+    'Raw new is forbidden. For a UI child, use '
+    'Ui::CreateChild<Type>(parent, args...) from "ui/qt_object_factory.h".')
 SUM_OPERATORS = ("+", "-")
 LOGICAL_OPERATORS = ("&&", "||")
 
@@ -302,18 +340,93 @@ def inline_method_error(node, added_lines, line_at):
     return None
 
 
+def braced_argument_indent_edits(node, source, line_starts, line_at):
+    def value_of(initializer):
+        parent = initializer.parent
+        return parent if parent and parent.type == "compound_literal_expression" else initializer
+
+    argument = value_of(node)
+    context = argument.parent
+    if context is None or node.has_error:
+        return []
+    owner = context
+    while owner is not None and owner.type == "initializer_pair":
+        initializer = owner.parent
+        if initializer is None or initializer.type != "initializer_list":
+            return []
+        owner = value_of(initializer).parent
+    if owner is None or owner.type != "argument_list":
+        return []
+
+    first = line_at(argument.start_byte)
+    opening = line_at(node.start_byte)
+    last = line_at(node.end_byte - 1)
+    if opening == last:
+        return []
+
+    context_line = line_at(context.start_byte)
+    context_start = line_starts[context_line - 1]
+    context_indent = re.compile(rb"[ \t]*").match(source, context_start).group()
+    brace_indent = context_indent + (b"\t" if first != context_line else b"")
+    edits = []
+
+    def set_indent(offset, expected):
+        start = line_starts[line_at(offset) - 1]
+        actual = source[start:offset]
+        if not actual.strip() and actual != expected:
+            edits.append((start, offset, expected))
+            return actual
+        return None
+
+    if first != context_line:
+        if source[line_starts[first - 1]:argument.start_byte].strip():
+            return []
+        set_indent(argument.start_byte, brace_indent)
+    entry_indent = brace_indent + b"\t"
+    for child in node.named_children:
+        if child.is_extra:
+            continue
+        line = line_at(child.start_byte)
+        if line == opening:
+            continue
+        old_indent = set_indent(child.start_byte, entry_indent)
+        if old_indent is None or re.search(
+                rb'R"|/\*|\\\r?\n|(?m:^[ \t]*#)', child.text):
+            continue
+        for continuation in range(line + 1, line_at(child.end_byte - 1) + 1):
+            start = line_starts[continuation - 1]
+            end = source.find(b"\n", start)
+            raw = source[start:end if end != -1 else len(source)]
+            if not raw.strip() or not raw.startswith(old_indent):
+                continue
+            if fits_width(entry_indent + raw[len(old_indent):]):
+                edits.append((start, start + len(old_indent), entry_indent))
+    set_indent(node.end_byte - 1, brace_indent)
+    return edits
+
+
 def initializer_layout_errors(node, source, line_starts, added_lines, line_at):
     if node.has_error:
         return
     first, last = line_at(node.start_byte), line_at(node.end_byte - 1)
     if first == last:
         return
+    for start, _, _ in braced_argument_indent_edits(node, source, line_starts, line_at):
+        yield line_at(start), BRACED_ARGUMENT_MESSAGE
     entries = [child for child in node.named_children if not child.is_extra]
+    if len(entries) == 1 and entries[0].type == "initializer_pair":
+        entry = entries[0]
+        if line_at(entry.start_byte) == first:
+            yield first, SINGLE_INITIALIZER_MESSAGE
+        if line_at(entry.end_byte - 1) == last:
+            yield last, SINGLE_INITIALIZER_MESSAGE
     parent = node.parent
-    call = parent.parent if parent is not None and parent.type == "argument_list" else None
-    callee = call.child_by_field_name("function") if call is not None else None
+    is_argument = parent is not None and parent.type == "argument_list"
+    declarator = (parent.child_by_field_name("declarator")
+        if parent is not None and parent.type == "init_declarator" else None)
     if (entries and all(entry.type == "initializer_pair" for entry in entries)
-            or callee is not None and callee.text in (b"std::min", b"std::max")):
+            or declarator is not None and declarator.type == "array_declarator"
+            or is_argument):
         for previous, entry in zip(entries, entries[1:]):
             line = line_at(entry.start_byte)
             if line == line_at(previous.end_byte - 1) and line in added_lines:
@@ -614,6 +727,64 @@ def member_call_layout(node, source, line_starts, line_at):
     return first, arrow, edit
 
 
+def single_line_call_edit(node, source, line_starts, line_at):
+    parent = node.parent
+    if (binary_operator(parent, ("|",)) is not None
+            or parent is not None and parent.type == "field_expression"):
+        return None
+    arguments = node.child_by_field_name("arguments")
+    if arguments is None or arguments.has_error:
+        return None
+    opening, closing = arguments.start_byte, arguments.end_byte - 1
+    first, last = line_at(opening), line_at(closing)
+    if first == last or line_at(node.start_byte) != first:
+        return None
+    values = arguments.named_children
+    if not values:
+        return None
+    previous = opening + 1
+    for index, value in enumerate(values):
+        gap = source[previous:value.start_byte].strip()
+        if (gap != (b"," if index else b"") or value.is_extra
+                or line_at(value.start_byte) != line_at(value.end_byte - 1)):
+            return None
+        previous = value.end_byte
+    if source[previous:closing].strip():
+        return None
+    end = line_starts[last] if last < len(line_starts) else len(source)
+    joined = b", ".join(value.text for value in values)
+    if fits_width(source[line_starts[first - 1]:opening + 1] + joined + source[closing:end]):
+        return opening + 1, closing, joined
+    return None
+
+
+def join_short_argument_lists(source):
+    parser = Parser(CPP)
+    while True:
+        starts = starts_of_lines(source)
+        line_at = lambda offset: bisect_right(starts, offset)
+        edits = []
+        for node in changed_nodes(parser.parse(source).root_node, range(1, len(starts) + 1), line_at):
+            if node.type != "call_expression":
+                continue
+            args = node.child_by_field_name("arguments")
+            if args is not None and args.named_child_count > 1:
+                edit = single_line_call_edit(node, source, starts, line_at)
+                if edit is not None:
+                    edits.append(edit)
+        if not edits:
+            return source
+        # Calls that share a physical line must be remeasured after a join.
+        separate = []
+        last = 0
+        for edit in sorted(edits):
+            first = line_at(edit[0])
+            if first > last:
+                separate.append(edit)
+                last = line_at(edit[1])
+        source = apply_layout_edits(source, separate)
+
+
 def layout_join(node, source, line_starts, line_at):
     if node.type == "lambda_expression":
         parameter = lambda_parameter_join(node, source, line_starts, line_at)
@@ -629,13 +800,258 @@ def layout_join(node, source, line_starts, line_at):
     return None
 
 
-def layout_errors(source, added_lines, path=""):
+def manual_painter_quality(node):
+    function = node.child_by_field_name("function")
+    field = function.child_by_field_name("field") if function else None
+    if field is None or field.text != b"setRenderHints" or node.has_error:
+        return False
+    args = [arg for arg in node.child_by_field_name("arguments").named_children
+        if not arg.is_extra]
+    if len(args) != 1 and not (len(args) == 2 and args[1].type == "true"):
+        return False
+    pending = [args[0]]
+    hints = set()
+    while pending:
+        term = pending.pop()
+        if term.type == "parenthesized_expression":
+            pending.extend(child for child in term.named_children if not child.is_extra)
+        elif term.type == "binary_expression" and term.child_by_field_name("operator").type == "|":
+            pending.extend((term.child_by_field_name("left"), term.child_by_field_name("right")))
+        elif term.type == "qualified_identifier":
+            scope = term.child_by_field_name("scope")
+            if scope is None or scope.text != b"QPainter":
+                return False
+            hints.add(term.child_by_field_name("name").text)
+        else:
+            return False
+    required = {b"Antialiasing", b"SmoothPixmapTransform"}
+    return required <= hints <= required | {b"TextAntialiasing"}
+
+
+QT_STYLE_ALIASES = {
+    b"CursorShape": "cursor", b"Alignment": "align",
+    b"ArrowCursor": "cur_default", b"PointingHandCursor": "cur_pointer",
+    b"IBeamCursor": "cur_text", b"CrossCursor": "cur_cross",
+    b"SizeVerCursor": "cur_sizever", b"SizeHorCursor": "cur_sizehor",
+    b"SizeBDiagCursor": "cur_sizebdiag", b"SizeFDiagCursor": "cur_sizefdiag",
+    b"SizeAllCursor": "cur_sizeall", b"AlignCenter": "al_center",
+    b"AlignJustify": "al_justify",
+}
+ALIGN_HORIZONTAL = {
+    b"AlignLeft": "left", b"AlignLeading": "left", b"AlignHCenter": "",
+    b"AlignRight": "right", b"AlignTrailing": "right",
+}
+ALIGN_VERTICAL = {b"AlignTop": "top", b"AlignVCenter": "", b"AlignBottom": "bottom"}
+
+
+def qt_style_name(node):
+    if node.type != "qualified_identifier":
+        return None
+    scope = node.child_by_field_name("scope")
+    name = node.child_by_field_name("name")
+    if scope is None:
+        return qt_style_name(name) if name else None
+    if scope.text != b"Qt" or name is None:
+        return None
+    if name.type == "qualified_identifier":
+        enum = name.child_by_field_name("scope")
+        if enum is None or enum.text not in (b"AlignmentFlag", b"CursorShape"):
+            return None
+        name = name.child_by_field_name("name")
+    return name.text if name else None
+
+
+def bitwise_or(node):
+    return (node.type == "binary_expression"
+        and node.child_by_field_name("operator").type == "|")
+
+
+def alignment_pair(node, added_lines, line_at):
+    pending = [node]
+    horizontal, vertical, changed = [], [], []
+    while pending:
+        term = pending.pop()
+        if bitwise_or(term):
+            operator = term.child_by_field_name("operator")
+            if line_at(operator.start_byte) in added_lines:
+                changed.append(line_at(operator.start_byte))
+            pending.extend((term.child_by_field_name("left"), term.child_by_field_name("right")))
+        elif term.type == "parenthesized_expression":
+            pending.extend(child for child in term.named_children if not child.is_extra)
+        else:
+            name = qt_style_name(term)
+            if name in ALIGN_HORIZONTAL:
+                horizontal.append(ALIGN_HORIZONTAL[name])
+            elif name in ALIGN_VERTICAL:
+                vertical.append(ALIGN_VERTICAL[name])
+            else:
+                continue
+            changed.extend(line for line in range(line_at(term.start_byte),
+                line_at(term.end_byte - 1) + 1) if line in added_lines)
+    if changed and len(horizontal) == len(vertical) == 1:
+        return min(changed), "al_" + ((vertical[0] + horizontal[0]) or "center")
+    return None
+
+
+def is_native_tooltip_call(node):
+    name = node.child_by_field_name("function")
+    if name is not None and name.type == "field_expression":
+        name = name.child_by_field_name("field")
+    while name is not None and name.type == "qualified_identifier":
+        name = name.child_by_field_name("name")
+    return name is not None and name.text == b"setToolTip"
+
+
+def convert_scale_integer(node):
+    function = node.child_by_field_name("function")
+    if function is not None and function.type == "qualified_identifier":
+        scope = function.child_by_field_name("scope")
+        if scope is None:
+            function = function.child_by_field_name("name")
+            scope = function.child_by_field_name("scope") if function else None
+        if scope is None or scope.text != b"style":
+            return False
+        function = function.child_by_field_name("name")
+    if function is None or function.type != "identifier" or function.text != b"ConvertScale":
+        return False
+    arguments = node.child_by_field_name("arguments")
+    if arguments is None:
+        return False
+    argument = next((child for child in arguments.named_children if not child.is_extra), None)
+    while argument is not None and argument.type in ("parenthesized_expression", "unary_expression"):
+        if argument.type == "unary_expression":
+            operator = argument.child_by_field_name("operator")
+            if operator is None or operator.type not in ("+", "-"):
+                return False
+        argument = next((child for child in argument.named_children if not child.is_extra), None)
+    return (argument is not None and argument.type == "number_literal"
+        and INTEGER_LITERAL.fullmatch(argument.text) is not None)
+
+
+def qstring_arg(node):
+    if node is None or node.type != "call_expression" or node.has_error:
+        return None
+    function = node.child_by_field_name("function")
+    if function is None or function.type != "field_expression":
+        return None
+    field = function.child_by_field_name("field")
+    operator = function.child_by_field_name("operator")
+    if field is None or field.text != b"arg" or operator is None or operator.type != ".":
+        return None
+    return function.child_by_field_name("argument"), operator
+
+def fits_single_line_arg(args, source):
+    if args is None or args.named_child_count != 1 or b"\n" not in args.text:
+        return False
+    argument = args.named_children[0]
+    return (not argument.is_extra and b"\n" not in argument.text
+        and not source[args.start_byte + 1:argument.start_byte].strip()
+        and not source[argument.end_byte:args.end_byte - 1].strip())
+
+def qstring_chain_edit(node, source, starts, line_at):
+    if node.type != "call_expression" or qstring_arg(node) is None:
+        return None
+    if node.parent is not None and node.parent.type == "field_expression":
+        return None
+    links = []
+    receiver = node
+    while link := qstring_arg(receiver):
+        base, dot = link
+        links.append((base.end_byte, dot.start_byte, receiver))
+        receiver = base
+    value = receiver
+    if value.type == "parenthesized_expression" or (
+            value.type == "call_expression"
+            and value.child_by_field_name("function").text in (
+                b"QString", b"QStringLiteral", b"qsl")):
+        if value.type == "call_expression":
+            value = value.child_by_field_name("arguments")
+        children = [child for child in value.named_children if not child.is_extra]
+        if len(children) != 1:
+            return None
+        value = children[0]
+    if value.type not in ("concatenated_string", "string_literal",
+                          "raw_string_literal", "user_defined_literal"):
+        return None
+    start, stop = receiver.end_byte, node.end_byte
+    if line_at(receiver.start_byte) == line_at(stop - 1):
+        return None
+    head_line = starts[line_at(receiver.start_byte) - 1]
+    indent = re.match(rb"[ \t]*", source[head_line:receiver.start_byte])[0] + b"\t"
+    newline = b"\r\n" if b"\r\n" in node.text else b"\n"
+    last_receiver_line = source[starts[line_at(start - 1) - 1]:start]
+    result = []
+    for index, (left, dot, call) in enumerate(reversed(links)):
+        gap = source[left:dot]
+        if gap.strip() or gap.count(b"\n") > 1:
+            return None
+        preserve_inline = index == 0 and b"\n" not in gap and (
+            last_receiver_line.strip() == b")"
+            or (len(links) == 1 and line_at(receiver.start_byte) == line_at(start - 1)))
+        prefix = gap if preserve_inline else newline + indent
+        spelling = source[dot:call.end_byte]
+        args = call.child_by_field_name("arguments")
+        if not preserve_inline and fits_single_line_arg(args, source):
+            argument = args.named_children[0]
+            spelling = source[dot:args.start_byte + 1] + argument.text + b")"
+            last = index == len(links) - 1
+            tail_end = (starts + [len(source)])[line_at(call.end_byte - 1)]
+            tail = source[call.end_byte:tail_end] if last else b""
+            if not fits_width(indent + spelling + tail):
+                spelling = source[dot:call.end_byte]
+        result.append(prefix + spelling)
+    replacement = b"".join(result)
+    return (start, stop, replacement) if replacement != source[start:stop] else None
+
+
+def layout_errors(source, added_lines, path="", deletion_lines=()):
+    file = Path(path)
+    application = file.parts[:2] == ("Telegram", "SourceFiles")
+    check_tooltips = (application
+        and "linux" not in file.parts[2:-1]
+        and "linux" not in file.stem.split("_"))
     line_starts = starts_of_lines(source)
 
     def line_at(offset):
         return bisect_right(line_starts, offset)
 
     tree = Parser(CPP).parse(source)
+    touched = sorted(set(added_lines).union(deletion_lines))
+    boundary_lines = set(touched)
+    candidates = sorted(boundary_lines.union(line + 1 for line in touched))
+    for node in changed_nodes(tree.root_node, candidates, line_at):
+        if node.type != "function_definition":
+            continue
+        while node.parent.type == "template_declaration":
+            node = node.parent
+        previous = node.prev_named_sibling
+        if previous is not None and previous.type == "comment":
+            if previous.start_point.row == previous.end_point.row:
+                before = previous.prev_named_sibling
+                if before and before.end_point.row == previous.start_point.row:
+                    previous = before
+        if previous is None or previous.type not in (
+                "declaration", "alias_declaration", "type_definition",
+                "using_declaration", "static_assert_declaration"):
+            continue
+        first = line_at(node.start_byte)
+        last = line_at(previous.end_byte - 1)
+        if first <= last + 1 and (first in boundary_lines or last in boundary_lines):
+            yield first, "Add an empty line between the declaration and the function definition."
+    for node in changed_nodes(tree.root_node, touched, line_at):
+        if node.type != "class_specifier":
+            continue
+        body = node.child_by_field_name("body")
+        if body is None or not any(child.type == "access_specifier"
+                for child in body.named_children):
+            continue
+        closer = body.children[-1]
+        if closer.type != "}" or closer.is_missing:
+            continue
+        line = line_at(closer.start_byte)
+        if (line <= 1 or source[line_starts[line - 2]:line_starts[line - 1]].strip()
+                or source[line_starts[line - 1]:closer.start_byte].strip()):
+            yield line, "Add an empty line before the closing brace of the class."
     for first, last, formatted in include_edits(
             source, tree.root_node, path, line_starts, line_at):
         change = bisect_left(added_lines, line_at(first))
@@ -647,7 +1063,27 @@ def layout_errors(source, added_lines, path=""):
     findings = closing_parenthesis.inspect(source, LAYOUT, tree.root_node)
     for finding in closing_parenthesis.select(findings, ((line, line) for line in added_lines)):
         yield finding.last_line, CLOSE_ARGUMENT_MESSAGE
+    added_set = set(added_lines)
     for node in changed_nodes(tree.root_node, added_lines, line_at):
+        if application and node.type == "qualified_identifier" and node.parent.type != "qualified_identifier":
+            alias = QT_STYLE_ALIASES.get(qt_style_name(node))
+            if alias:
+                yield line_at(node.start_byte), f"Use style::{alias} instead of the Qt spelling."
+        if application and bitwise_or(node):
+            parent = node.parent
+            while parent.type == "parenthesized_expression":
+                parent = parent.parent
+            if not bitwise_or(parent):
+                pair = alignment_pair(node, added_set, line_at)
+                if pair:
+                    line, alias = pair
+                    yield line, f"Use style::{alias} for this pair of Qt alignment flags."
+        if application and (node.type in ("type_identifier", "identifier")
+                and node.text == b"QGraphicsDropShadowEffect"
+                or node.type == "preproc_include" and re.fullmatch(
+                    rb'[<"](?:QtWidgets/)?QGraphicsDropShadowEffect[>"]',
+                    node.child_by_field_name("path").text)):
+            yield line_at(node.start_byte), DROP_SHADOW_MESSAGE
         if node.type in ("call_expression", "compound_literal_expression"):
             name = empty_marked_temporary(node)
             if name is not None:
@@ -660,13 +1096,24 @@ def layout_errors(source, added_lines, path=""):
             if change < len(added_lines) and added_lines[change] <= last:
                 yield first, message
         if node.type == "call_expression":
+            if qstring_chain_edit(node, source, line_starts, line_at) is not None:
+                yield line_at(node.start_byte), ARG_CHAIN_MESSAGE
+            compact = single_line_call_edit(node, source, line_starts, line_at)
+            if compact is not None:
+                yield line_at(node.start_byte), "Keep the call on one line when it fits."
+            if application and convert_scale_integer(node):
+                yield line_at(node.start_byte), CONVERT_SCALE_MESSAGE
+            if check_tooltips and is_native_tooltip_call(node):
+                yield line_at(node.start_byte), NATIVE_TOOLTIP_MESSAGE
+            if manual_painter_quality(node):
+                yield line_at(node.start_byte), PAINTER_QUALITY_MESSAGE
             split = member_call_layout(node, source, line_starts, line_at)
             if split is not None:
                 first, arrow, _ = split
                 change = bisect_left(added_lines, first)
                 if change < len(added_lines) and added_lines[change] <= arrow:
                     yield first, MEMBER_CALL_MESSAGE
-            error = call_layout_error(node, source, line_starts, line_at)
+            error = None if compact else call_layout_error(node, source, line_starts, line_at)
             if error is not None:
                 yield error
         elif node.type in ("init_declarator", "assignment_expression"):
@@ -693,6 +1140,35 @@ def layout_errors(source, added_lines, path=""):
                 error = packed_logical_term(node, source, added_lines, line_at)
                 if error is not None:
                     yield error
+        elif node.type == "new_expression":
+            yield line_at(node.start_byte), NEW_EXPRESSION_MESSAGE
+
+
+def format_braced_argument_indentation(source, added_lines, *, keep_width=False):
+    added_lines = sorted(set(added_lines))
+    parser = Parser(CPP)
+    while True:
+        starts = starts_of_lines(source)
+        ends = starts[1:] + [len(source)]
+
+        def line_at(offset):
+            return bisect_right(starts, offset)
+
+        edits = []
+        covered_until = -1
+        for node in changed_nodes(parser.parse(source).root_node, added_lines, line_at):
+            if node.type != "initializer_list" or node.start_byte < covered_until:
+                continue
+            fixes = braced_argument_indent_edits(node, source, starts, line_at)
+            if keep_width and any(not fits_width(indent + source[stop:ends[line_at(stop) - 1]])
+                                  for _, stop, indent in fixes):
+                continue
+            if fixes:
+                edits.extend(fixes)
+                covered_until = node.end_byte
+        if not edits:
+            return source
+        source = apply_layout_edits(source, edits)
 
 
 def apply_layout_edits(source, edits):
@@ -727,6 +1203,25 @@ def join_short_layouts(source):
     return apply_layout_edits(source, edits)
 
 
+def format_qstring_arg_chains(source):
+    starts = starts_of_lines(source)
+
+    def line_at(offset):
+        return bisect_right(starts, offset)
+
+    root = Parser(CPP).parse(source).root_node
+    edits = []
+    for node in changed_nodes(root, range(1, len(starts) + 1), line_at):
+        edit = qstring_chain_edit(node, source, starts, line_at)
+        if edit is not None:
+            edits.append(edit)
+    distinct = []
+    for edit in sorted(edits, key=lambda edit: (edit[0], -edit[1])):
+        if not distinct or edit[0] >= distinct[-1][1]:
+            distinct.append(edit)
+    return apply_layout_edits(source, distinct)
+
+
 def main():
     parser = argparse.ArgumentParser(description="Fix supported C++ line layouts.")
     mode = parser.add_mutually_exclusive_group(required=True)
@@ -740,6 +1235,10 @@ def main():
             joined = join_short_layouts(formatted)
             formatted = closing_parenthesis.apply(joined,
                 closing_parenthesis.inspect(joined, LAYOUT))
+            formatted = format_braced_argument_indentation(
+                formatted, range(1, len(starts_of_lines(formatted)) + 1),
+                keep_width=True)
+            formatted = join_short_argument_lists(format_qstring_arg_chains(formatted))
         if formatted != source:
             path.write_bytes(formatted)
 

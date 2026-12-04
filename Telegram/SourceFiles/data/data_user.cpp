@@ -143,6 +143,14 @@ Dialogs::EntryState BotInfo::inlineReturnTo() const {
 	return _inlineReturnThread ? _inlineReturnTo : Dialogs::EntryState();
 }
 
+rpl::producer<> BotInfo::profileWidgetDataChanges() const {
+	return _profileWidgetDataChanges.events();
+}
+
+void BotInfo::notifyProfileWidgetDataChanged() {
+	_profileWidgetDataChanges.fire({});
+}
+
 Data::LastseenStatus LastseenFromMTP(
 		const MTPUserStatus &status,
 		Data::LastseenStatus currentStatus) {
@@ -344,6 +352,44 @@ void UserData::setStarRefProgram(StarRefProgram program) {
 		session().changes().peerUpdated(
 			this,
 			Data::PeerUpdate::Flag::StarRefProgram);
+	}
+}
+
+const BotProfileWidget *UserData::botProfileWidget() const {
+	return botInfo ? botInfo->profileWidget.get() : nullptr;
+}
+
+void UserData::setBotProfileWidget(std::optional<BotProfileWidget> widget) {
+	const auto info = botInfo.get();
+	if (!info) {
+		return;
+	} else if (isInaccessible()) {
+		widget = std::nullopt;
+	}
+	auto &current = info->profileWidget;
+	const auto dataOnly = widget
+		&& current
+		&& widget->sameDefinition(*current);
+	if (dataOnly) {
+		widget->revision = current->revision;
+	} else if (widget) {
+		widget->revision = ++info->profileWidgetRevision;
+	}
+	if ((!widget && !current)
+		|| (widget && current && *widget == *current)) {
+		return;
+	}
+	if (!widget) {
+		current = nullptr;
+	} else if (current) {
+		*current = std::move(*widget);
+	} else {
+		current = std::make_unique<BotProfileWidget>(std::move(*widget));
+	}
+	if (dataOnly) {
+		info->notifyProfileWidgetDataChanged();
+	} else {
+		session().changes().peerUpdated(this, UpdateFlag::BotProfileWidget);
 	}
 }
 
@@ -600,6 +646,7 @@ void UserData::setAccessHash(uint64 accessHash) {
 		_accessHash = 0;
 		_flags.add(Flag::Deleted);
 		invalidateEmptyUserpic();
+		setBotProfileWidget(std::nullopt);
 	} else {
 		_accessHash = accessHash;
 	}
@@ -627,6 +674,9 @@ void UserData::setFlags(UserDataFlags which) {
 		}
 	}
 	_flags.set((flags() & Flag::Self) | (which & ~Flag::Self));
+	if ((diff & Flag::Deleted) && isInaccessible()) {
+		setBotProfileWidget(std::nullopt);
+	}
 	if (diff & Flag::Forum) {
 		if (const auto history = this->owner().historyLoaded(this)) {
 			if (diff & Flag::Forum) {
@@ -976,6 +1026,8 @@ void ApplyUserUpdate(
 		info->canManageEmojiStatus = update.is_bot_can_manage_emoji_status();
 		user->setStarRefProgram(
 			Data::ParseStarRefProgram(update.vstarref_program()));
+		user->setBotProfileWidget(
+			Data::ParseBotProfileWidget(update.vbot_profile_widget()));
 	}
 	if (const auto pinned = update.vpinned_msg_id()) {
 		SetTopPinnedMessageId(user, pinned->v);
@@ -1200,6 +1252,25 @@ StarRefProgram ParseStarRefProgram(const MTPStarRefProgram *program) {
 		data.vdaily_revenue_per_user());
 	result.endDate = data.vend_date().value_or_empty();
 	return result;
+}
+
+std::optional<BotProfileWidget> ParseBotProfileWidget(
+		const MTPBotProfileWidget *widget) {
+	if (!widget) {
+		return std::nullopt;
+	}
+	const auto &data = widget->data();
+	const auto chat = data.vchat_data();
+	const auto shared = data.vpublic_data();
+	const auto hash = data.vpublic_data_hash();
+	return BotProfileWidget{
+		.payload = data.vpayload().v,
+		.chatData = chat ? std::make_optional(chat->v) : std::nullopt,
+		.publicData = shared ? std::make_optional(shared->v) : std::nullopt,
+		.publicDataHash = hash ? std::make_optional(hash->v) : std::nullopt,
+		.canQuery = data.is_can_query(),
+		.backgroundQuery = data.is_background_query(),
+	};
 }
 
 Ui::BotVerifyDetails ParseBotVerifyDetails(const MTPBotVerification *info) {

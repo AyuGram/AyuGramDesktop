@@ -65,6 +65,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_forum.h"
 #include "data/data_forum_topic.h"
 #include "data/data_histories.h"
+#include "data/data_media_types.h"
 #include "data/data_peer_values.h"
 #include "data/data_poll.h"
 #include "data/data_saved_messages.h"
@@ -128,6 +129,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "wallet/wallet_panel.h"
 #include "window/window_columns.h"
 #include "window/window_controller.h"
+#include "window/window_peer_menu_contact.h"
 #include "window/window_separate_id.h"
 #include "window/window_session_controller.h"
 
@@ -142,7 +144,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_wallet.h"
 #include "styles/style_window.h" // st::windowMinWidth
 
-#include <QAction>
 #include <QtWidgets/QApplication>
 
 // AyuGram includes
@@ -243,13 +244,14 @@ base::options::toggle ViewProfileInChatsListContextMenu({
 	.description = "Add \"View Profile\" to context menu in chat list",
 });
 
-void SetActionText(not_null<QAction*> action, rpl::producer<QString> &&text) {
-	const auto lifetime = Ui::CreateChild<rpl::lifetime>(action.get());
+void SetActionText(
+		not_null<Ui::Menu::ItemBase*> action,
+		rpl::producer<QString> &&text) {
 	std::move(
 		text
 	) | rpl::on_next([=](const QString &actionText) {
 		action->setText(actionText);
-	}, *lifetime);
+	}, action->lifetime());
 }
 
 void PeerMenuAddMuteSubmenuAction(
@@ -295,7 +297,8 @@ public:
 	Filler(
 		not_null<SessionController*> controller,
 		Dialogs::EntryState request,
-		const PeerMenuCallback &addAction);
+		const PeerMenuCallback &addAction,
+		Fn<void()> restartBot);
 	void fill();
 
 private:
@@ -311,6 +314,7 @@ private:
 	void fillArchiveActions();
 	void fillSavedSublistActions();
 	void fillContextMenuActions();
+	void fillSearchResultMenuActions();
 	void fillMonoforumPeerActions();
 
 	void addHidePromotion();
@@ -376,6 +380,7 @@ private:
 	Data::Folder *_folder = nullptr;
 	Data::SavedSublist *_sublist = nullptr;
 	const PeerMenuCallback &_addAction;
+	Fn<void()> _restartBot;
 
 };
 
@@ -511,7 +516,8 @@ void TogglePinnedThread(
 Filler::Filler(
 	not_null<SessionController*> controller,
 	Dialogs::EntryState request,
-	const PeerMenuCallback &addAction)
+	const PeerMenuCallback &addAction,
+	Fn<void()> restartBot)
 : _controller(controller)
 , _request(request)
 , _thread(request.key.thread())
@@ -519,7 +525,8 @@ Filler::Filler(
 , _peer(request.key.peer())
 , _folder(request.key.folder())
 , _sublist(request.key.sublist())
-, _addAction(addAction) {
+, _addAction(addAction)
+, _restartBot(std::move(restartBot)) {
 }
 
 void Filler::addHidePromotion() {
@@ -970,6 +977,9 @@ void Filler::addBlockUser() {
 		return;
 	}
 	const auto window = _controller;
+	const auto restartBot = _restartBot;
+	const auto bound = user->isBlocked();
+	const auto stale = std::make_shared<bool>(false);
 	const auto blockText = [](not_null<UserData*> user) {
 		return user->isBlocked()
 			? ((user->isBot() && !user->isSupport())
@@ -981,8 +991,11 @@ void Filler::addBlockUser() {
 	};
 	const auto blockAction = _addAction(blockText(user), [=] {
 		const auto show = window->uiShow();
-		if (show->showFrozenError()) {
+		if (show->showFrozenError()
+			|| (restartBot && (*stale || (bound != user->isBlocked())))) {
 			return;
+		} else if (user->isBlocked() && restartBot) {
+			restartBot();
 		} else if (user->isBlocked()) {
 			PeerMenuUnblockUserWithBotRestart(show, user);
 		} else if (user->isBot()) {
@@ -1004,7 +1017,11 @@ void Filler::addBlockUser() {
 	auto actionText = _peer->session().changes().peerUpdates(
 		_peer,
 		Data::PeerUpdate::Flag::IsBlocked
-	) | rpl::map([=] { return blockText(user); });
+	) | rpl::map([=] {
+		*stale = *stale || (bound != user->isBlocked());
+		blockAction->setEnabled(!restartBot || !*stale);
+		return blockText(user);
+	});
 	SetActionText(blockAction, std::move(actionText));
 
 	if (user->blockStatus() == UserData::BlockStatus::Unknown) {
@@ -1755,6 +1772,7 @@ void Filler::fill() {
 	case Section::WelcomeMessages: fillWelcomeMessagesActions(); break;
 	case Section::ContextMenu:
 	case Section::SubsectionTabsMenu: fillContextMenuActions(); break;
+	case Section::SearchResultMenu: fillSearchResultMenuActions(); break;
 	case Section::SavedSublist: fillMonoforumPeerActions(); break;
 	default: Unexpected("_request.section in Filler::fill.");
 	}
@@ -1816,18 +1834,16 @@ void Filler::addViewAsMessages() {
 		auto owned = base::make_unique_q<Ui::Menu::Action>(
 			popupMenu->menu(),
 			popupMenu->menu()->st(),
-			Ui::Menu::CreateAction(
-				popupMenu->menu(),
-				tr::lng_forum_view_as_messages(tr::now),
-				[=, weak = base::make_weak(popupMenu)] {
-					if (filterOutChatPreview()) {
-					} else {
-						open();
-						if (const auto strong = weak.get()) {
-							strong->hideMenu(false);
-						}
+			tr::lng_forum_view_as_messages(tr::now),
+			[=, weak = base::make_weak(popupMenu)] {
+				if (filterOutChatPreview()) {
+				} else {
+					open();
+					if (const auto strong = weak.get()) {
+						strong->hideMenu(false);
 					}
-				}),
+				}
+			},
 			&st::menuIconAsMessages,
 			&st::menuIconAsMessages);
 		owned->setPreventClose(true);
@@ -1970,6 +1986,21 @@ void Filler::fillContextMenuActions() {
 	addDeleteChat();
 	addLeaveChat();
 	addDeleteTopic();
+}
+
+void Filler::fillSearchResultMenuActions() {
+	const auto history = _request.key.history();
+	const auto channel = history ? history->peer->asChannel() : nullptr;
+	if (!history
+		|| (channel && !channel->amIn() && !history->inChatList())) {
+		return;
+	} else if (!history->folderKnown()) {
+		history->owner().histories().requestDialogEntry(history);
+		return;
+	}
+	addToggleArchive();
+	addToggleMuteSubmenu(false);
+	addToggleFolder();
 }
 
 void Filler::fillHistoryActions() {
@@ -2189,38 +2220,41 @@ void Filler::addToggleFee() {
 			removeFee);
 	}, feeRemoved ? &st::menuIconEarn : &st::menuIconCancelFee);
 	_addAction({ .isSeparator = true });
-	_addAction({ .make = [=](not_null<Ui::PopupMenu*> menuParent) {
-		const auto actionParent = menuParent->menu();
-		const auto text = feeRemoved
-			? tr::lng_context_fee_free(
-				tr::now,
-				lt_name,
-				TextWithEntities{ user->shortName() },
-				tr::marked)
-			: tr::lng_context_fee_now(
-				tr::now,
-				lt_name,
-				TextWithEntities{ user->shortName() },
-				lt_amount,
-				tr::marked().append(
-					st::starIconEmojiMiniFont
-				).append(Lang::FormatCountDecimal(
-					user->owner().commonStarsPerMessage(parent)
-				)),
-				tr::marked);
-		const auto action = Ui::CreateChild<QAction>(actionParent);
-		action->setDisabled(true);
-		auto result = base::make_unique_q<Ui::Menu::Action>(
-			actionParent,
-			st::windowFeeItem,
-			action,
-			nullptr,
-			nullptr);
-		result->setMarkedText(text, QString(), Core::TextContext({
-			.session = &user->session(),
-		}));
-		return result;
-	} });
+	_addAction({
+		.make = [=](not_null<Ui::PopupMenu*> menuParent) {
+			const auto actionParent = menuParent->menu();
+			const auto text = feeRemoved
+				? tr::lng_context_fee_free(
+					tr::now,
+					lt_name,
+					TextWithEntities{ user->shortName() },
+					tr::marked)
+				: tr::lng_context_fee_now(
+					tr::now,
+					lt_name,
+					TextWithEntities{ user->shortName() },
+					lt_amount,
+					tr::marked().append(
+						st::starIconEmojiMiniFont
+					).append(
+						Lang::FormatCountDecimal(
+							user->owner().commonStarsPerMessage(parent))),
+					tr::marked);
+			auto result = base::make_unique_q<Ui::Menu::Action>(
+				actionParent,
+				st::windowFeeItem,
+				QString(),
+				nullptr,
+				nullptr,
+				nullptr);
+			result->setEnabled(false);
+			const auto context = Core::TextContext({
+				.session = &user->session(),
+			});
+			result->setMarkedText(text, QString(), context);
+			return result;
+		},
+	});
 }
 
 void Filler::addSetPersonalChannel() {
@@ -2361,110 +2395,6 @@ void PeerMenuDeleteTopic(
 		not_null<Window::SessionNavigation*> navigation,
 		not_null<Data::ForumTopic*> topic) {
 	PeerMenuDeleteTopic(navigation, topic->peer(), topic->rootId());
-}
-
-void PeerMenuShareContactBox(
-		not_null<Window::SessionNavigation*> navigation,
-		not_null<UserData*> user) {
-	if (navigation->showFrozenError()) {
-		return;
-	}
-	// There is no async to make weak from controller.
-	const auto weak = std::make_shared<base::weak_qptr<Ui::BoxContent>>();
-	auto callback = [=](not_null<Data::Thread*> thread) {
-		const auto peer = thread->peer();
-		if (!Data::CanSend(thread, ChatRestriction::SendOther)) {
-			navigation->parentController()->show(
-				Ui::MakeInformBox(tr::lng_forward_share_cant()));
-			return;
-		} else if (peer->isSelf()) {
-			auto action = Api::SendAction(thread);
-			action.clearDraft = false;
-			user->session().api().shareContact(user, action);
-			navigation->showToast(tr::lng_share_done(tr::now));
-			if (auto strong = *weak) {
-				strong->closeBox();
-			}
-			return;
-		}
-		const auto title = thread->asTopic()
-			? thread->asTopic()->title()
-			: peer->name();
-		auto recipient = peer->isUser()
-			? title
-			: ('\xAB' + title + '\xBB');
-		struct State {
-			base::weak_ptr<Data::Thread> weak;
-			Fn<void(Api::SendOptions)> share;
-			SendPaymentHelper sendPayment;
-		};
-		const auto state = std::make_shared<State>();
-		state->weak = thread;
-		state->share = [=, weakState = std::weak_ptr(state)](
-				Api::SendOptions options) {
-			const auto state = weakState.lock();
-			if (!state) {
-				return;
-			}
-			const auto strong = state->weak.get();
-			if (!strong) {
-				state->share = nullptr;
-				return;
-			}
-
-			auto action = Api::SendAction(strong, options);
-			action.clearDraft = false;
-
-			const auto withPaymentApproved = [=](int stars) {
-				if (const auto onstack = state->share) {
-					auto copy = options;
-					copy.starsApproved = stars;
-					onstack(copy);
-				}
-			};
-			const auto checked = state->sendPayment.check(
-				navigation,
-				peer,
-				action.options,
-				1,
-				withPaymentApproved);
-			if (!checked) {
-				return;
-			}
-			navigation->showThread(
-				strong,
-				ShowAtTheEndMsgId,
-				Window::SectionShow::Way::ClearStack);
-			strong->session().api().shareContact(user, action);
-			state->share = nullptr;
-		};
-
-		navigation->parentController()->show(
-			Ui::MakeConfirmBox({
-				.text = tr::lng_forward_share_contact(
-					tr::now,
-					lt_recipient,
-					recipient),
-				.confirmed = [state](Fn<void()> &&close) {
-					state->share({});
-					close();
-				},
-				.confirmText = tr::lng_forward_send(),
-			}));
-	};
-	*weak = navigation->parentController()->show(
-		Box<PeerListBox>(
-			std::make_unique<ChooseRecipientBoxController>(
-				ChooseRecipientArgs{
-					.session = &navigation->session(),
-					.callback = std::move(callback),
-					.moneyRestrictionError = WriteMoneyRestrictionError,
-				}),
-			[](not_null<PeerListBox*> box) {
-				box->addButton(tr::lng_cancel(), [=] {
-					box->closeBox();
-				});
-			}));
 }
 
 void PeerMenuCreatePoll(
@@ -2895,9 +2825,13 @@ void PeerMenuBlockUserBox(
 
 void PeerMenuUnblockUserWithBotRestart(
 		std::shared_ptr<Ui::Show> show,
-		not_null<UserData*> user) {
+		not_null<UserData*> user,
+		Fn<void(bool)> restart) {
 	user->session().api().blockedPeers().unblock(user, [=](bool success) {
-		if (success && user->isBot() && !user->isSupport()) {
+		const auto bot = success && user->isBot() && !user->isSupport();
+		if (restart) {
+			restart(bot);
+		} else if (bot) {
 			user->session().api().sendBotStart(show, user);
 		}
 	});
@@ -3779,13 +3713,13 @@ base::weak_qptr<Ui::BoxContent> ShowForwardMessagesBox(
 				auto item = base::make_unique_q<Menu::ItemWithCheck>(
 					state->menu->menu(),
 					st::popupMenuWithIcons.menu,
-					Ui::CreateChild<QAction>(state->menu->menu().get()),
+					QString(),
+					nullptr,
 					nullptr,
 					nullptr);
 				std::move(
 					text
-				) | rpl::on_next([action = item->action()](
-						QString text) {
+				) | rpl::on_next([action = item.get()](QString text) {
 					action->setText(text);
 				}, item->lifetime());
 				item->init(checked);
@@ -4445,8 +4379,9 @@ Fn<void()> DeleteSublistHandler(
 void FillDialogsEntryMenu(
 		not_null<SessionController*> controller,
 		Dialogs::EntryState request,
-		const PeerMenuCallback &callback) {
-	Filler(controller, request, callback).fill();
+		const PeerMenuCallback &callback,
+		Fn<void()> restartBot) {
+	Filler(controller, request, callback, std::move(restartBot)).fill();
 }
 
 bool FillVideoChatMenu(

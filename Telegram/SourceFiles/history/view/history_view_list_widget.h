@@ -31,6 +31,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 struct ClickHandlerContext;
 struct HistorySelectedTextParts;
 
+namespace Api {
+struct ReadMetricTag;
+} // namespace Api
+
 namespace Main {
 class Session;
 } // namespace Main
@@ -205,6 +209,7 @@ public:
 	virtual History *listTranslateHistory() = 0;
 	virtual void listAddTranslatedItems(
 		not_null<TranslateTracker*> tracker) = 0;
+	virtual Api::ReadMetricTag listReadMetricTag(not_null<HistoryItem*> item);
 
 	// Methods that use Window::SessionController by default.
 	virtual not_null<Window::SessionController*> listWindow() = 0;
@@ -386,6 +391,11 @@ public:
 		Data::MessagePosition position,
 		const Window::SectionShow &params,
 		Fn<void(bool found)> done = nullptr);
+	void showAtPositionKept(
+		Data::MessagePosition position,
+		const Window::SectionShow &params,
+		Fn<void(bool found)> done);
+	[[nodiscard]] bool keepsPosition() const;
 	void refreshViewer();
 	void overrideInitialScroll(Fn<bool()> callback);
 
@@ -437,15 +447,17 @@ public:
 	[[nodiscard]] bool insertAfter(
 		not_null<HistoryItem*> after,
 		not_null<HistoryItem*> item);
-	[[nodiscard]] bool insideJumpToEndInsteadOfToUnread() const;
 	void scrollToCurrentVoiceMessage(FullMsgId fromId, FullMsgId toId);
 	[[nodiscard]] bool isEmpty() const;
 
 	[[nodiscard]] bool markingContentsRead() const;
 	[[nodiscard]] bool markingMessagesRead() const;
+	[[nodiscard]] bool countingReads() const;
 	void showFinished();
 	void checkActivation();
+	void refreshReadMetricTags();
 	void clearUnreadBar();
+	void checkUnreadBarCreation(bool markLastAsRead = false);
 
 	[[nodiscard]] bool hasCopyRestriction(HistoryItem *item = nullptr) const;
 	[[nodiscard]] bool hasCopyMediaRestriction(
@@ -463,7 +475,9 @@ public:
 		QPoint position,
 		int delta) const;
 	[[nodiscard]] bool hasVisibleSimilarChannels() const;
-	[[nodiscard]] bool unreadBarBelowVisibleBottom() const;
+	[[nodiscard]] bool unreadBelowVisibleBottom(
+		not_null<History*> history,
+		MsgId readTill) const;
 	bool consumeScrollAction(
 		QPoint delta,
 		Qt::ScrollPhase phase,
@@ -495,6 +509,7 @@ public:
 		FullReplyTo to,
 		bool forceAnotherChat = false);
 	[[nodiscard]] rpl::producer<FullMsgId> showMessageRequested() const;
+	[[nodiscard]] rpl::producer<FullMsgId> explicitNavigations() const;
 	void setInsertTextCallback(Fn<void(QString)> callback);
 	void insertTextAtCursor(const QString &text);
 	void replyNextMessage(FullMsgId fullId, bool next = true);
@@ -573,6 +588,8 @@ public:
 	QString elementAuthorRank(not_null<const Element*> view) override;
 	bool elementHideTopicButton(not_null<const Element*> view) override;
 	GramReadLine *elementGramReadLine() override;
+	Api::ReadMetricTag elementReadMetricTag(
+		not_null<HistoryItem*> item) override;
 
 	void collapseGapsUpdated();
 	[[nodiscard]] auto collapseGaps() const
@@ -688,6 +705,13 @@ private:
 			return !(*this == other);
 		}
 	};
+	struct KeptPosition {
+		FullMsgId itemId;
+		int shift = 0;
+		bool bottom = false;
+		bool holding = false;
+		bool painted = false;
+	};
 	enum class Direction {
 		Up,
 		Down,
@@ -740,6 +764,12 @@ private:
 		Data::MessagePosition position,
 		const Window::SectionShow &params,
 		Fn<void(bool found)> done);
+	[[nodiscard]] Element *keptView() const;
+	[[nodiscard]] int keptRoom() const;
+	[[nodiscard]] std::optional<int> keptScrollTop() const;
+	bool applyKeptPosition();
+	void clearKeptPosition();
+	void markKeptPainted();
 
 	Ui::ChatPaintContext preparePaintContext(const QRect &clip) const;
 
@@ -912,7 +942,6 @@ private:
 	[[nodiscard]] RenderSelectionState computeRenderSelection(
 		not_null<const SelectedMap*> selected,
 		not_null<const Element*> view) const;
-	void checkUnreadBarCreation(bool markLastAsRead = false);
 	void applyUpdatedScrollState();
 	void scrollToAnimationCallback(FullMsgId attachToId, int relativeTo);
 	[[nodiscard]] bool scrollingToBottom() const;
@@ -1053,6 +1082,7 @@ private:
 	Ui::Animations::Simple _scrollToAnimation;
 	bool _scrollToBottomAnimation = false;
 	Fn<bool()> _overrideInitialScroll;
+	std::optional<KeptPosition> _kept;
 
 	bool _scrollInited = false;
 	bool _scrollDateShown = false;
@@ -1069,6 +1099,7 @@ private:
 	SingleQueuedInvokation _applyUpdatedScrollState;
 
 	MessagesBar _bar;
+	FullMsgId _barItemId;
 	rpl::variable<QString> _barText;
 
 	MouseAction _mouseAction = MouseAction::None;
@@ -1104,6 +1135,7 @@ private:
 	bool _firstContentShown = false;
 	bool _showFinished = false;
 	bool _resizePending = false;
+	bool _ownScroll = false;
 	std::optional<ElementChatMode> _overrideChatMode;
 
 	int _accessibilityFocusedIndex = -1;
@@ -1162,6 +1194,7 @@ private:
 	rpl::event_stream<FullMsgId> _requestedToEditMessage;
 	rpl::event_stream<ReplyToMessageRequest> _requestedToReplyToMessage;
 	rpl::event_stream<FullMsgId> _requestedToShowMessage;
+	rpl::event_stream<FullMsgId> _explicitNavigations;
 	Fn<void(QString)> _insertTextCallback;
 	rpl::event_stream<not_null<QKeyEvent*>> _scrollKeyEvents;
 

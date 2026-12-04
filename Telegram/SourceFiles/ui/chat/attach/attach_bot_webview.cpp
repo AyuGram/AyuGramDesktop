@@ -1325,6 +1325,12 @@ Panel::Panel(Args &&args)
 		requestClose();
 	}, _widget->lifetime());
 
+	Ui::Integration::Instance().forcePopupMenuHideRequests(
+	) | rpl::on_next([=] {
+		_closeRequested = true;
+		_widget->hideForStacking();
+	}, _widget->lifetime());
+
 	_widget->backRequests(
 	) | rpl::on_next([=] {
 		_lastUserInteraction = crl::now();
@@ -2334,7 +2340,7 @@ bool Panel::createWebview(const Webview::ThemeParams &params) {
 			invalidateExternalShellSession();
 		}
 		crl::on_main(this, [=] {
-			if (!_webview || &_webview->window != raw) {
+			if (!_webview || &_webview->window != raw || _closeRequested) {
 				return;
 			}
 			if (_externalShell) {
@@ -3886,7 +3892,7 @@ void Panel::invoiceClosed(const QString &slug, const QString &status) {
 		{ u"slug"_q, slug },
 		{ u"status"_q, status },
 	});
-	if (_hiddenForPayment) {
+	if (_hiddenForPayment && !_closeRequested) {
 		_hiddenForPayment = false;
 		if (_externalShell) {
 			_webview->window.setVisible(true);

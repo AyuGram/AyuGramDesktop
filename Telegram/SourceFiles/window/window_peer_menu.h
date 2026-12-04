@@ -73,7 +73,8 @@ using PeerMenuCallback = Ui::Menu::MenuCallback;
 void FillDialogsEntryMenu(
 	not_null<SessionController*> controller,
 	Dialogs::EntryState request,
-	const PeerMenuCallback &addAction);
+	const PeerMenuCallback &addAction,
+	Fn<void()> restartBot = nullptr);
 bool FillVideoChatMenu(
 	not_null<SessionController*> controller,
 	Dialogs::EntryState request,
@@ -106,9 +107,6 @@ void PeerMenuExportTopic(
 	MsgId topicRootId);
 void PeerMenuDeleteContact(
 	not_null<Window::SessionController*> controller,
-	not_null<UserData*> user);
-void PeerMenuShareContactBox(
-	not_null<Window::SessionNavigation*> navigation,
 	not_null<UserData*> user);
 void PeerMenuAddChannelMembers(
 	not_null<Window::SessionNavigation*> navigation,
@@ -165,7 +163,8 @@ void PeerMenuBlockUserBox(
 	std::variant<v::null_t, ClearChat, ClearReply> suggestClear);
 void PeerMenuUnblockUserWithBotRestart(
 	std::shared_ptr<Ui::Show> show,
-	not_null<UserData*> user);
+	not_null<UserData*> user,
+	Fn<void(bool)> restart = nullptr);
 
 void BlockSenderFromRepliesBox(
 	not_null<Ui::GenericBox*> box,

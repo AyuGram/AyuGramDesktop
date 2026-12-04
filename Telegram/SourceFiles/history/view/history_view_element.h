@@ -26,6 +26,10 @@ struct PreparedServiceText;
 struct HistoryMessageReplyMarkup;
 class ReplyKeyboard;
 
+namespace Api {
+struct ReadMetricTag;
+} // namespace Api
+
 namespace Data {
 class Thread;
 struct Reaction;
@@ -173,6 +177,8 @@ public:
 	virtual QString elementAuthorRank(not_null<const Element*> view) = 0;
 	virtual bool elementHideTopicButton(not_null<const Element*> view) = 0;
 	virtual GramReadLine *elementGramReadLine() = 0;
+	virtual Api::ReadMetricTag elementReadMetricTag(
+		not_null<HistoryItem*> item);
 
 	virtual ~ElementDelegate() {
 	}
@@ -276,6 +282,13 @@ TextSelection UnshiftItemSelection(
 TextSelection ShiftItemSelection(
 	TextSelection selection,
 	const Ui::Text::String &byText);
+[[nodiscard]] std::pair<int64, int64> ApplyModificationsFrom(
+	int64 from,
+	int64 to,
+	const Ui::Text::String &text);
+[[nodiscard]] TextSelection ApplyModificationsFrom(
+	TextSelection result,
+	const Ui::Text::String &text);
 
 QString DateTooltipText(not_null<Element*> view);
 

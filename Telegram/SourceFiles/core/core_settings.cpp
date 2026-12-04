@@ -411,13 +411,16 @@ QByteArray Settings::serialize() const {
 		+ sizeof(qint32) // _mediaGridZoomStep
 		+ sizeof(qint32) // _pullToNextChannel
 		+ sizeof(qint32) // _chatFiltersTabsMode
-		+ sizeof(qint32)		+ sizeof(qint32)		+ ranges::accumulate(
+		+ sizeof(qint32)
+		+ sizeof(qint32)
+		+ ranges::accumulate(
 			skipTranslationLanguageCodes,
 			0,
 			[](int sum, const QString &code) {
 				return sum + Serialize::stringSize(code);
 			})
-		+ Serialize::stringSize(translateToCode);
+		+ Serialize::stringSize(translateToCode)
+		+ sizeof(qint32); // _sendSilentByDefault
 
 	auto result = QByteArray();
 	result.reserve(size);
@@ -603,7 +606,7 @@ QByteArray Settings::serialize() const {
 		for (const auto &code : skipTranslationLanguageCodes) {
 			stream << code;
 		}
-		stream << translateToCode;
+		stream << translateToCode << qint32(_sendSilentByDefault ? 1 : 0);
 	}
 
 	Ensures(result.size() == size);
@@ -750,6 +753,7 @@ void Settings::addFromSerialized(
 		: 0;
 	qint32 usePlatformTranslation = _usePlatformTranslation ? 1 : 0;
 	qint32 systemTextReplace = _systemTextReplace.current() ? 1 : 0;
+	auto sendSilentByDefault = qint32(0);
 	qint32 languageCodesFormat = 0;
 	QStringList skipTranslationLanguageCodes;
 	QString translateToCode;
@@ -1185,6 +1189,10 @@ void Settings::addFromSerialized(
 				}
 			}
 		}
+		if (languageCodesFormat == kLanguageCodesFormat
+			&& !tailStream.atEnd()) {
+			tailStream >> sendSilentByDefault;
+		}
 	}
 	if (stream.status() != QDataStream::Ok) {
 		LOG(("App Error: "
@@ -1495,6 +1503,7 @@ void Settings::addFromSerialized(
 	_chatFiltersHorizontal = (chatFiltersHorizontal == 1);
 	_quickDialogAction = Dialogs::Ui::QuickDialogAction(quickDialogAction);
 	_notificationsVolume = notificationsVolume;
+	_sendSilentByDefault = (sendSilentByDefault == 1);
 }
 
 void Settings::clearPref(std::string_view key) {
@@ -1888,6 +1897,7 @@ void Settings::resetOnLastLogout() {
 	_lastSeenWarningSeen = false;
 	_sendFilesWay = Ui::SendFilesWay();
 	//_sendSubmitWay = Ui::InputSubmitSettings::Enter;
+	_sendSilentByDefault = false;
 	_soundOverrides = {};
 
 	_noWarningExtensions.clear();

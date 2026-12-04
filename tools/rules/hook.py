@@ -22,6 +22,7 @@ CPP_TOKEN = re.compile(
     r'|"(?:[^"\\\r\n]|\\(?:\r\n|[\s\S]))*"'
     r"|'(?:[^'\\\r\n]|\\(?:\r\n|[\s\S]))*')"
     r"|\b\d[\w.]*(?:'[\w.]+)*")
+QRECT_METHOD = re.compile(r"\b(?:bottomLeft|bottomRight|center|topRight)\b")
 
 
 def clang_source(path):
@@ -176,7 +177,7 @@ def staged_changes():
         "--src-prefix=a/", "--dst-prefix=b/", "--ignore-submodules=all",
     ], text=True)
     path, number, added, dropped, in_hunk = "", 0, {}, set(), False
-    clang_file, clang_deletions = False, {}
+    deletion_lines = {}
     for line in diff.split("\n"):
         if line.startswith("diff --git "):
             path, in_hunk = "", False
@@ -185,13 +186,12 @@ def staged_changes():
             if name.startswith('"'):
                 name = os.fsdecode(ast.literal_eval("b" + name))
             path = name[2:] if name.startswith("b/") else ""
-            clang_file = clang_source(path)
         elif line.startswith("@@"):
             in_hunk = True
             start, count = re.search(r"\+(\d+)(?:,(\d+))?", line).groups()
             number = int(start) - 1
-            if clang_file and count == "0":
-                clang_deletions.setdefault(path, set()).update(
+            if product_source(path) and count == "0":
+                deletion_lines.setdefault(path, set()).update(
                     (max(1, int(start)), int(start) + 1))
         elif in_hunk and line.startswith("-"):
             dropped.add(comment_text(line[1:]))
@@ -201,14 +201,16 @@ def staged_changes():
             number += 1
             if product_source(path):
                 added.setdefault(path, []).append((number, line[1:]))
-    return added, dropped, clang_deletions
+    return added, dropped, deletion_lines
 
 
 def staged():
     try:
-        added, dropped, clang_deletions = staged_changes()
+        added, dropped, deletion_lines = staged_changes()
     except subprocess.CalledProcessError as error:
         return error.returncode
+    for path in deletion_lines:
+        added.setdefault(path, [])
     if added:
         try:
             from cpp_layout import MAX_COLUMNS, TAB_WIDTH, layout_errors, line_width
@@ -219,6 +221,7 @@ def staged():
             return 1
     plain, bad = 0, 0
     clang_sources = {}
+    geometry_sources = {}
     for path, lines in added.items():
         blob = subprocess.run(["git", "show", ":" + path], stdout=subprocess.PIPE)
         if blob.returncode:
@@ -226,10 +229,15 @@ def staged():
         syntax, code = lexical_views(blob.stdout.decode("utf-8", "surrogateescape"))
         code_lines = code.split("\n")
         added_lines = [number for number, _ in lines]
+        if path.startswith("Telegram/SourceFiles/"):
+            candidates = {number for number in added_lines
+                if QRECT_METHOD.search(code_lines[number - 1])}
+            if candidates:
+                geometry_sources[path] = (candidates, blob.stdout)
+        deleted = deletion_lines.get(path, ())
         if clang_source(path):
-            clang_sources[path] = (
-                set(added_lines).union(clang_deletions.pop(path, ())), blob.stdout)
-        for number, message in sorted(set(layout_errors(blob.stdout, added_lines, path))):
+            clang_sources[path] = (set(added_lines).union(deleted), blob.stdout)
+        for number, message in sorted(set(layout_errors(blob.stdout, added_lines, path, deleted))):
             print(f"{path}:{number}: {message}", file=sys.stderr)
             bad += 1
         for number, line in lines:
@@ -262,10 +270,8 @@ def staged():
         bad += 1
     if bad:
         return 1
-    for path, lines in clang_deletions.items():
-        clang_sources[path] = (lines, None)
     from clang_style import check_staged
-    return check_staged(clang_sources)
+    return check_staged(clang_sources, geometry_sources)
 
 
 def main():

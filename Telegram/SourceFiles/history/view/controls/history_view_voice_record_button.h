@@ -25,6 +25,9 @@ class Blobs;
 
 namespace HistoryView::Controls {
 
+[[nodiscard]] std::unique_ptr<Ui::Paint::Blobs> MakeVoiceRecordBlobs(
+	float maxLevel);
+
 class VoiceRecordButton final : public Ui::AbstractButton {
 public:
 	VoiceRecordButton(
@@ -43,6 +46,7 @@ public:
 	void requestPaintColor(float64 progress);
 	void requestPaintProgress(float64 progress);
 	void requestPaintLevel(quint16 level);
+	[[nodiscard]] float64 currentLevel() const;
 
 	[[nodiscard]] rpl::producer<bool> actives() const;
 	[[nodiscard]] rpl::producer<> clicks() const;

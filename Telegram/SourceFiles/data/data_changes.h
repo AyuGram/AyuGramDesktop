@@ -127,9 +127,11 @@ struct PeerUpdate {
 		MainProfileTab      = (1ULL << 57),
 		WalletCard          = (1ULL << 58),
 		BarSettings         = (1ULL << 59),
+		SpamMark            = (1ULL << 60),
+		BotProfileWidget    = (1ULL << 61),
 
 		// For iteration
-		LastUsedBit         = (1ULL << 59),
+		LastUsedBit         = (1ULL << 61),
 	};
 	using Flags = base::flags<Flag>;
 	friend inline constexpr auto is_flag_type(Flag) { return true; }

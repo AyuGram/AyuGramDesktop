@@ -50,6 +50,17 @@ struct BotVerifyDetails {
 	Text::CustomEmojiFactory factory,
 	Fn<void()> repaint);
 
+enum class TextBadgeType : uchar {
+	Scam,
+	Fake,
+	Direct,
+	Spam,
+};
+
+[[nodiscard]] std::optional<TextBadgeType> WarningBadgeType(
+	not_null<PeerData*> peer,
+	bool spam);
+
 class PeerBadge {
 public:
 	PeerBadge();
@@ -72,6 +83,7 @@ public:
 		bool prioritizeVerification = false;
 		bool bothVerifyAndStatus = false;
 		bool paused = false;
+		bool spam = false;
 	};
 	int drawGetWidth(Painter &p, Descriptor &&descriptor);
 	[[nodiscard]] QRect emojiStatusRect() const;
@@ -99,7 +111,10 @@ private:
 	struct EmojiStatus;
 	struct BotVerifiedData;
 
-	int drawTextBadge(Painter &p, const Descriptor &descriptor);
+	int drawTextBadge(
+		Painter &p,
+		const Descriptor &descriptor,
+		TextBadgeType type);
 	int drawVerifyCheck(Painter &p, const Descriptor &descriptor);
 	int drawPremiumEmojiStatus(Painter &p, const Descriptor &descriptor);
 	int drawPremiumStar(Painter &p, const Descriptor &descriptor);
@@ -112,12 +127,6 @@ private:
 	std::unique_ptr<EmojiStatus> _exteraCustomStatus;
 	mutable std::unique_ptr<BotVerifiedData> _botVerifiedData;
 
-};
-
-enum class TextBadgeType : uchar {
-	Scam,
-	Fake,
-	Direct,
 };
 
 QSize TextBadgeSize(TextBadgeType type);

@@ -75,6 +75,7 @@ struct TrackState;
 } // namespace Media::Player
 
 namespace Media::Streaming {
+enum class FrameSeek;
 struct Information;
 struct Update;
 struct FrameWithInfo;
@@ -87,6 +88,8 @@ struct ContentLayout;
 } // namespace Media::Stories
 
 namespace Media::View {
+
+class RecognitionTranslation;
 
 class VideoStream;
 class PlaybackSponsored;
@@ -132,6 +135,9 @@ public:
 	void notifyFileDialogShown(bool shown);
 
 	void clearSession();
+
+	[[nodiscard]] ShownMediaState shownMedia() const;
+	[[nodiscard]] rpl::producer<ShownMediaState> shownMediaChanges() const;
 
 	// ClickHandlerHost interface
 	void clickHandlerActiveChanged(const ClickHandlerPtr &p, bool active) override;
@@ -277,6 +283,8 @@ private:
 	void playbackResumeOnCall();
 	void playbackPauseMusic();
 	void switchToPip();
+	void pipClosing();
+	[[nodiscard]] ShownMediaState computeShownMedia() const;
 	[[nodiscard]] int topNotchSkip() const;
 	[[nodiscard]] std::shared_ptr<ChatHelpers::Show> uiShow();
 
@@ -315,6 +323,10 @@ private:
 	void showMediaOverview();
 	void copyMedia();
 	void recognize();
+	void translateRecognition(std::vector<RecognitionSpan> spans);
+	[[nodiscard]] RecognitionSelection &activeRecognition();
+	[[nodiscard]] RecognitionPosition recognitionPositionAt(QPoint position);
+	[[nodiscard]] bool recognitionInteractive() const;
 	void draw();
 	void receiveMouse();
 	void showAttachedStickers();
@@ -431,7 +443,9 @@ private:
 	void markTimedMediaRead();
 	void checkSingleViewMediaBurn();
 
-	void fillContextMenuActions(const Ui::Menu::MenuCallback &addAction);
+	void fillContextMenuActions(
+		const Ui::Menu::MenuCallback &addAction,
+		std::optional<QPoint> position = std::nullopt);
 
 	void resizeCenteredControls();
 	void resizeContentByScreenSize();
@@ -439,10 +453,12 @@ private:
 
 	void displayPhoto(
 		not_null<PhotoData*> photo,
-		anim::activation activation = anim::activation::normal);
+		anim::activation activation = anim::activation::normal,
+		bool screenshotProtected = false);
 	void displayDocument(
 		DocumentData *document,
 		anim::activation activation = anim::activation::normal,
+		bool screenshotProtected = false,
 		const Data::CloudTheme &cloud = Data::CloudTheme(),
 		const StartStreaming &startStreaming = StartStreaming());
 	void displayVideoStream(
@@ -465,7 +481,14 @@ private:
 	void seekRelativeTime(crl::time time);
 	void restartAtProgress(float64 progress);
 	void restartAtSeekPosition(crl::time position);
+	void startStreamingAt(crl::time position);
+	void startStreamingAt(
+		crl::time position,
+		Streaming::FrameSeek frameSeek,
+		std::optional<int64> videoSeekPts);
+	void cancelPendingFrameSteps();
 	void flushPendingFrameStep();
+	[[nodiscard]] bool streamedDocumentLoadFailed() const;
 
 	void refreshClipControllerGeometry();
 	void refreshCaptionGeometry();
@@ -633,11 +656,15 @@ private:
 
 	Window::SessionController *findWindow(bool switchTo = true) const;
 
-	void refreshScreenshotProtection();
+	void refreshScreenshotProtection(bool carry);
 	[[nodiscard]] bool contentNeedsScreenshotProtection() const;
+	void applyScreenshotProtection();
+	void destroyProtectedWindow();
+	void replaceProtectedWindow();
 
 	bool _opengl = false;
 	bool _screenshotProtected = false;
+	bool _retireProtectedWindow = false;
 	const std::unique_ptr<Ui::GL::Window> _wrap;
 	const not_null<Ui::RpWindow*> _window;
 	const std::unique_ptr<Platform::OverlayWidgetHelper> _helper;
@@ -750,6 +777,8 @@ private:
 	std::unique_ptr<QObject> _applicationEventFilter;
 
 	std::unique_ptr<Streamed> _streamed;
+	ShownMedia _pipShown;
+	rpl::variable<ShownMediaState> _shownMedia;
 	std::unique_ptr<PipWrap> _pip;
 	QImage _streamedQualityChangeFrame;
 	crl::time _streamedPosition = 0;
@@ -888,7 +917,7 @@ private:
 	Ui::Animations::Simple _speedBoostAnimation;
 	base::Timer _speedBoostHoldTimer;
 	base::Timer _frameStepThrottle;
-	int _frameStepPending = 0;
+	std::optional<Streaming::FrameSeek> _frameStepPending;
 	Ui::Animations::Basic _speedBoostTicker;
 	float64 _speedBoostPhase = 0.;
 	crl::time _speedBoostLastFrame = 0;
@@ -913,6 +942,7 @@ private:
 	bool _showRecognitionResults = false;
 	Ui::Animations::Simple _recognitionAnimation;
 	RecognitionSelection _recognition;
+	std::unique_ptr<RecognitionTranslation> _translation;
 
 	bool _themePreviewShown = false;
 	uint64 _themePreviewId = 0;

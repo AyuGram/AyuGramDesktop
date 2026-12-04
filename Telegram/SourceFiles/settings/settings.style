@@ -125,6 +125,30 @@ settingsIconChatAutomation: icon {
 	{ "chat/ai_star1-20x20", menuIconColor, point(2px, 2px) },
 	{ "chat/ai_star2-20x20", menuIconColor, point(2px, 2px) },
 };
+settingsIconDictation: icon {{ "voice_lock/input_mic_s", menuIconColor }};
+settingsDictationArt: icon {{ "chat/input_record_filled", windowFgActive }};
+settingsDictationHeaderHeight: 168px;
+settingsDictationHeaderFont: font(20px);
+settingsDictationHeaderBlobSize: 160px;
+settingsDictationHeaderBarWidth: 3.;
+settingsDictationHeaderBarStep: 6.;
+settingsDictationHeaderBarMinHeight: 5.;
+settingsDictationHeaderBarMaxHeight: 38.;
+settingsDictationHeaderBarsFade: 43.;
+settingsDictationHeaderBreakDistance: 86.;
+settingsDictationHeaderGravityPull: 16.;
+settingsDictationHeaderGravityReach: 32.;
+settingsDictationHeaderDustTarget: 30.;
+settingsDictationHeaderDustFadeStart: 44.;
+settingsDictationHeaderDustFadeEnd: 34.;
+settingsDictationHeaderDustArriving: 48.;
+settingsDictationHeaderGrainCell: 1.4;
+settingsDictationHeaderTextStart: 30.;
+settingsDictationHeaderSparkRadiusMin: 56.;
+settingsDictationHeaderSparkRadiusMax: 96.;
+settingsDictationHeaderSparkEnd: 36.;
+settingsDictationHeaderStarOuterMin: 2.8;
+settingsDictationHeaderStarOuterMax: 5.6;
 
 settingsStoriesIconOrder: icon {{ "settings/premium/stories_order", premiumButtonBg1 }};
 settingsStoriesIconStealth: icon {{ "menu/stealth", premiumButtonBg1 }};
@@ -183,6 +207,8 @@ settingsNavigationBandSkip: 4px;
 settingsSendType: settingsCheckbox;
 settingsSendTypePadding: margins(22px, 5px, 10px, 5px);
 settingsSendTypeSkip: 5px;
+settingsSendKeyPadding: margins(22px, 5px, 64px, 5px);
+settingsSilentSendTooltipWidth: 220px;
 
 settingsBackgroundThumb: 76px;
 settingsThumbSkip: 16px;

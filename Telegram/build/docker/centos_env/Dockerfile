@@ -5,7 +5,9 @@ SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
 
 ENV LANG=C.UTF-8
 ENV TOOLSET=gcc-toolset-15
-ENV PATH=/opt/rh/$TOOLSET/root/usr/bin:$PATH
+ENV RUSTUP_HOME=/opt/rust/rustup
+ENV CARGO_HOME=/opt/rust/cargo
+ENV PATH=$CARGO_HOME/bin:/opt/rh/$TOOLSET/root/usr/bin:$PATH
 ENV LIBRARY_PATH=/opt/rh/$TOOLSET/root/usr/lib64:/opt/rh/$TOOLSET/root/usr/lib:/usr/local/lib64:/usr/local/lib:/lib64:/lib:/usr/lib64:/usr/lib
 ENV LD_LIBRARY_PATH=$LIBRARY_PATH
 ENV PKG_CONFIG_PATH=/opt/rh/$TOOLSET/root/usr/lib64/pkgconfig:/opt/rh/$TOOLSET/root/usr/lib/pkgconfig:/usr/local/lib64/pkgconfig:/usr/local/lib/pkgconfig:/usr/local/share/pkgconfig
@@ -80,6 +82,14 @@ ENV CCACHE_MAXSIZE=20G
 ENV CMAKE_GENERATOR=Ninja
 ENV CMAKE_BUILD_TYPE=None
 ENV CMAKE_BUILD_PARALLEL_LEVEL='{{ JOBS }}'
+
+ENV CARGO_BUILD_JOBS='{{ JOBS or "default" }}'
+ENV CARGO_PROFILE_RELEASE_DEBUG='{% if DEBUG %}full{% else %}none{% endif %}'
+ENV CARGO_PROFILE_RELEASE_OPT_LEVEL='{% if MINSIZE %}z{% else %}3{% endif %}'
+ENV CARGO_PROFILE_RELEASE_LTO='{% if LTO %}thin{% else %}off{% endif %}'
+ENV CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1
+ENV CARGO_PROFILE_RELEASE_PANIC=unwind
+ENV RUSTFLAGS='{% if DEBUG %}-Cllvm-args=-dwarf64{% endif %}'
 
 ENV SOURCE_DATE_EPOCH=1
 
@@ -185,7 +195,7 @@ RUN <<EOF
 git init patches
 cd patches
 git remote add origin https://github.com/desktop-app/patches.git
-git fetch --depth=1 origin b6ab1d68dcb0ddff1f03628c110efc24db123c87
+git fetch --depth=1 origin cb0462cbe5e54f7db94d91a5986ecd32ce65943b
 git reset --hard FETCH_HEAD
 rm -rf .git
 EOF
@@ -274,13 +284,15 @@ EOF
 
 FROM builder AS opus
 RUN --mount=type=cache,target=/var/cache/ccache <<EOF
-git clone -b v1.5.2 --depth=1 https://github.com/xiph/opus.git
-cd opus
-cmake -B build .
+curl -sSL -o opus.tar.gz https://downloads.xiph.org/releases/opus/opus-1.6.1.tar.gz
+echo "6ffcb593207be92584df15b32466ed64bbec99109f007c82205f0194572411a1  opus.tar.gz" | sha256sum -c -
+tar -xzf opus.tar.gz
+cd opus-1.6.1
+CFLAGS="$CFLAGS -DUSE_WEIGHTS_FILE" cmake -B build . -DOPUS_DRED=ON
 cmake --build build
 DESTDIR=/usr/src/opus-cache cmake --install build
 cd ..
-rm -rf opus
+rm -rf opus.tar.gz opus-1.6.1
 EOF
 
 FROM patches AS dav1d
@@ -974,7 +986,7 @@ RUN --mount=type=cache,target=/var/cache/ccache <<EOF
 git init tg_owt
 cd tg_owt
 git remote add origin https://github.com/desktop-app/tg_owt.git
-git fetch --depth=1 origin a9d098a8f126dff818889d56f4241d7d2aaac9c1
+git fetch --depth=1 origin a9aea5d1b0bb02a9646941906d671186e9b8bace
 git reset --hard FETCH_HEAD
 git submodule update --init --recursive --depth=1
 cmake -B build . -DTG_OWT_DLOPEN_PIPEWIRE=ON
@@ -1004,21 +1016,17 @@ EOF
 
 FROM builder AS rust
 RUN <<EOF
-export RUSTUP_HOME=/opt/rust/rustup
-export CARGO_HOME=/opt/rust/cargo
 wget -O rustup-init.sh https://sh.rustup.rs
 sh rustup-init.sh -y --no-modify-path --profile minimal --default-toolchain 1.96.1
 rm rustup-init.sh
+strip --strip-debug $(rustc --print target-libdir)/*.rlib
 EOF
 
 FROM patches AS tdesktop_rust
 COPY --link --from=rust /opt/rust /opt/rust
-RUN <<EOF
-export RUSTUP_HOME=/opt/rust/rustup
-export CARGO_HOME=/usr/src/cargo
-export CARGO_BUILD_JOBS={{ JOBS or "default" }}
-export PATH=/opt/rust/cargo/bin:$PATH
+RUN --mount=type=cache,target=/opt/rust/cargo/registry --mount=type=cache,target=/var/cache/tdesktop_rust,sharing=locked <<EOF
 export DESTDIR=/usr/src/tdesktop_rust-cache
+export CARGO_TARGET_DIR=/var/cache/tdesktop_rust
 git init tlottie
 cd tlottie
 git remote add origin https://github.com/dkaraush/tlottie.git
@@ -1032,29 +1040,44 @@ git fetch --depth=1 origin e59e0d89d7ee90c388bf36e3334c5b276f396697
 git reset --hard FETCH_HEAD
 git apply ../patches/wallet-engine.patch
 cd ..
+git init tinyasr
+cd tinyasr
+git remote add origin https://github.com/dkaraush/tinyasr.git
+git sparse-checkout set --cone include src
+git fetch --depth=1 --filter=blob:none origin e034289132667fa8e87dd8d474a4dc59d447b2dc
+git checkout FETCH_HEAD
+cd ..
+git init tinylid
+cd tinylid
+git remote add origin https://github.com/dkaraush/tinylid.git
+git fetch --depth=1 origin dc720ee2289ff0cbf5959a888294be1b928ac072
+git reset --hard FETCH_HEAD
+cd ..
 # One archive for every Rust library. Each staticlib carries its own copy of
 # the Rust standard library, so separate builds define the runtime symbols
 # that must stay global twice and the linker refuses the binary.
 cargo new --lib --vcs none tdesktop_rust
 cd tdesktop_rust
-printf 'pub use ::tlottie;\npub use ::wallet_engine;\n' > src/lib.rs
+printf 'pub use ::tlottie;\npub use ::wallet_engine;\npub use ::tinyasr;\npub use ::tinylid;\n' > src/lib.rs
 cargo add --path ../tlottie --features c-api
 cargo add --path ../wallet-engine
+cargo add --path ../tinyasr --features c-api
+cargo add --path ../tinylid --features c-api
 cargo rustc --lib --release \
 	--crate-type staticlib --crate-type cdylib \
-	--config "profile.release.opt-level={% if MINSIZE %}'z'{% else %}3{% endif %}" \
-	--config "profile.release.lto='{% if LTO %}thin{% else %}off{% endif %}'" \
-	--config "profile.release.codegen-units=1" \
-	--config "profile.release.panic='unwind'" \
+	--config "profile.release.package.tinyasr.opt-level=3" \
+	--config "profile.release.package.tinylid.opt-level=3" \
 	-- --print native-static-libs
-mkdir -p $DESTDIR/usr/local/lib64 $DESTDIR/usr/local/include/tlottie $DESTDIR/usr/local/include/wallet_engine
-objcopy --strip-debug target/release/libtdesktop_rust.a $DESTDIR/usr/local/lib64/libtdesktop_rust.a
+mkdir -p $DESTDIR/usr/local/lib64 $DESTDIR/usr/local/include/tlottie $DESTDIR/usr/local/include/wallet_engine $DESTDIR/usr/local/include/tinyasr $DESTDIR/usr/local/include/tinylid
+cp $CARGO_TARGET_DIR/release/libtdesktop_rust.a $DESTDIR/usr/local/lib64/libtdesktop_rust.a
 cp ../tlottie/include/tlottie.h $DESTDIR/usr/local/include/tlottie/tlottie.h
+cp ../tinyasr/include/tinyasr.h $DESTDIR/usr/local/include/tinyasr/tinyasr.h
+cp ../tinylid/include/tinylid.h $DESTDIR/usr/local/include/tinylid/tinylid.h
 cargo run --manifest-path ../wallet-engine/bindgen/cpp/bindgen/Cargo.toml --locked -- \
 	--library --out-dir $DESTDIR/usr/local/include/wallet_engine \
-	target/release/libtdesktop_rust.so
+	$CARGO_TARGET_DIR/release/libtdesktop_rust.so
 cd ..
-rm -rf tlottie wallet-engine tdesktop_rust cargo
+rm -rf tlottie wallet-engine tinyasr tinylid tdesktop_rust
 EOF
 
 FROM builder
@@ -1106,8 +1129,7 @@ patch -p1 -d /usr/lib64/gobject-introspection -i $PWD/patches/gobject-introspect
 rm -rf patches
 EOF
 
-ENV RUSTUP_HOME=/opt/rust/rustup
-ENV PATH=/opt/rust/cargo/bin:$PATH
+ENV CARGO_HOME=/usr/src/tdesktop/.cargo
 ENV CCACHE_DISABLE=true
 WORKDIR /usr/src/tdesktop
 USER user

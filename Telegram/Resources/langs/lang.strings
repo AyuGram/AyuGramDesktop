@@ -10,6 +10,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 "lng_menu_contacts" = "Contacts";
 "lng_menu_calls" = "Calls";
+"lng_menu_news" = "News";
 "lng_menu_settings" = "Settings";
 "lng_menu_about" = "About";
 "lng_menu_update" = "Update";
@@ -198,6 +199,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_scam_badge" = "SCAM";
 "lng_fake_badge" = "FAKE";
 "lng_direct_badge" = "DIRECT";
+"lng_spam_badge" = "SPAM";
 
 "lng_remember" = "Remember this choice";
 
@@ -730,6 +732,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_settings_send_enter" = "Send with Enter";
 "lng_settings_send_ctrlenter" = "Send with Ctrl+Enter";
 "lng_settings_send_cmdenter" = "Send with Cmd+Enter";
+"lng_settings_send_silent_on" = "Messages are sent without sound by default.";
+"lng_settings_send_silent_off" = "Click the bell to send messages without sound by default.";
 "lng_settings_chat_quick_action_reply" = "Reply with double click";
 "lng_settings_chat_quick_action_react" = "Send reaction with double click";
 "lng_settings_chat_corner_reply" = "Reply button on messages";
@@ -1919,6 +1923,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_profile_action_short_discuss" = "Discuss";
 "lng_profile_action_short_gift" = "Gift";
 "lng_profile_action_short_join" = "Join";
+"lng_profile_action_short_add_to_news" = "Add to News";
 "lng_profile_action_short_report" = "Report";
 "lng_profile_action_short_leave" = "Leave";
 "lng_profile_action_short_more" = "More";
@@ -5060,9 +5065,13 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_new_contact_add_name" = "Add {user} to contacts";
 "lng_new_contact_add_done" = "{user} is now in your contacts";
 "lng_new_contact_unarchive" = "Unarchive";
+"lng_new_contact_not_spam" = "Not spam";
+"lng_new_contact_not_spam_title" = "Noted!";
+"lng_new_contact_not_spam_text" = "The chat was moved to your main list.";
 "lng_new_contact_from_request_channel" = "{user} is an admin of {name}, a channel you requested to join.";
 "lng_new_contact_from_request_group" = "{user} is an admin of {name}, a group you requested to join.";
 "lng_new_contact_bot_invited_owner" = "{user} invited you to this bot owned by {owner}.";
+"lng_new_contact_spam_about" = "This message was automatically marked as spam.";
 "lng_new_contact_about_status" = "This account uses {emoji} as a custom status next to its\nname. Such emoji statuses are available to all\nsubscribers of {link}.";
 "lng_new_contact_about_status_link" = "Telegram Premium";
 "lng_new_contact_not_contact" = "Not a contact";
@@ -5199,6 +5208,37 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_restart_button" = "Restart";
 "lng_channel_mute" = "Mute";
 "lng_channel_unmute" = "Unmute";
+"lng_channel_add_to_news" = "Add to News";
+"lng_channel_added_to_news" = "Added to News";
+"lng_channel_added_to_chats" = "Added to Chats";
+"lng_channel_add_to_chats" = "Add to Chats";
+"lng_channel_remove_from_news" = "Remove from News";
+"lng_channel_remove_from_chats" = "Remove from Chats";
+"lng_channel_notify" = "Notify";
+"lng_channel_do_not_notify" = "Do Not Notify";
+"lng_channel_remove_from_news_sure" = "Removing this private channel from News will make you lose access to its posts.";
+"lng_news_title" = "News";
+"lng_news_empty" = "No posts from your channels yet.";
+"lng_news_now" = "now";
+"lng_news_for_you" = "For You";
+"lng_news_added" = "Added";
+"lng_news_for_you_empty" = "No recommended posts yet.";
+"lng_news_search_empty" = "No posts found.";
+"lng_news_interests" = "Interests";
+"lng_news_interests_heading" = "What are you interested in?";
+"lng_news_interests_load_error" = "Couldn't load interests.";
+"lng_news_interests_save_error" = "Couldn't save your interests.";
+"lng_news_interests_save" = "Save Interests";
+"lng_news_interests_saved" = "Interests saved.";
+"lng_news_rate_interesting" = "Interesting";
+"lng_news_rate_not_interested" = "Not interested";
+"lng_news_rated_interesting" = "You'll see more posts like this.";
+"lng_news_hidden_title" = "Post hidden. Tell us more?";
+"lng_news_hidden_undo" = "Undo";
+"lng_news_hidden_from_channel" = "Don't show posts from {channel}";
+"lng_news_hidden_like_this" = "Don't show posts like this";
+"lng_news_hidden_fewer" = "You'll see fewer posts like this";
+"lng_news_hidden_no_channel" = "You won't see posts from \"{channel}\"";
 "lng_saved_messages" = "Saved Messages";
 "lng_saved_short" = "Save";
 "lng_saved_forward_here" = "Forward messages here for quick access";
@@ -5544,6 +5584,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_context_copy_email" = "Copy Email Address";
 "lng_context_copy_hashtag" = "Copy Hashtag";
 "lng_context_copy_mention" = "Copy Username";
+"lng_context_copy_wallet_address" = "Copy Wallet Address";
 "lng_context_copy_filename" = "Copy Filename";
 "lng_context_save_image" = "Save As...";
 "lng_context_copy_image" = "Copy Image";
@@ -5812,6 +5853,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_send_media_invalid_files" = "Sorry, no valid files found.";
 "lng_send_image" = "Send an image";
 "lng_send_file" = "Send as a file";
+"lng_send_as_voice_message" = "Send as Voice Message";
+"lng_send_voice_file_failed" = "This file could not be sent as a voice message.";
 "lng_send_video" = "Send a video file";
 
 "lng_forward_choose" = "Forward to…";
@@ -6137,6 +6180,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_sr_chat_verified" = "Verified";
 "lng_sr_chat_scam" = "Scam";
 "lng_sr_chat_fake" = "Fake";
+"lng_sr_chat_spam" = "Spam";
 "lng_sr_chat_pinned" = "Pinned";
 "lng_sr_chat_unread#one" = "{count} new message";
 "lng_sr_chat_unread#other" = "{count} new messages";
@@ -8249,6 +8293,15 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_sponsored_revenued_footer_bot_description" = "Anyone can create an ad to display in this bot — with minimal budgets. Check out the **Telegram Ad Platform** for details. {link}";
 "lng_sponsored_revenued_footer_search_description" = "Anyone can create an ad to display in search results for any query. Check out the **Telegram Ad Platform** for details. {link}";
 "lng_sponsored_top_bar_hide" = "remove";
+"lng_sponsored_ads_title" = "Telegram Ads";
+"lng_sponsored_ads_private_title" = "Private";
+"lng_sponsored_ads_private_about" = "Your messages and contact lists are never used for ads. See our {link}.";
+"lng_sponsored_ads_private_link" = "Privacy Policy";
+"lng_sponsored_ads_powerful_title" = "Powerful";
+"lng_sponsored_ads_powerful_about" = "Reach relevant audiences based on channel topics and public search terms.";
+"lng_sponsored_ads_launch_title" = "Easy to Launch";
+"lng_sponsored_ads_launch_about" = "Anyone can launch ads — even with minimal budgets.";
+"lng_sponsored_ads_launch_button" = "Launch your Ad";
 
 "lng_telegram_features_url" = "https://t.me/TelegramTips";
 
@@ -8675,6 +8728,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_iv_click_to_view" = "Click to View";
 "lng_iv_share" = "Share";
 "lng_iv_join_channel" = "Join";
+"lng_iv_add_to_news" = "Add to News";
 "lng_iv_window_title" = "Instant View";
 "lng_iv_wrong_layout" = "Wrong layout?";
 "lng_iv_not_supported" = "This link appears to be invalid.";
@@ -8783,6 +8837,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_contact_details_url" = "URL";
 "lng_contact_details_note" = "Note";
 "lng_contact_details_birthday" = "Birthday";
+"lng_contact_details_nickname" = "Nickname";
+"lng_contact_details_jobtitle" = "Job title";
+"lng_contact_details_role" = "Role";
+"lng_contact_details_messenger" = "Instant messaging";
+"lng_contact_details_social" = "Social profile";
 "lng_contact_details_organization" = "Organization";
 
 "lng_frozen_bar_title" = "Your account is frozen!";
@@ -8830,6 +8889,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_sr_verified_badge" = "Verified";
 "lng_sr_bot_verified_badge" = "Verified Bot";
 "lng_sr_profile_menu" = "Profile menu";
+"lng_sr_news_menu" = "News menu";
+"lng_sr_news_expand" = "Expand all posts";
+"lng_sr_news_collapse" = "Collapse all posts";
 "lng_sr_close_panel" = "Close panel";
 
 "lng_ai_compose_title" = "AI Editor";
@@ -8967,6 +9029,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_wallet_row_onchain_offer_cancelled" = "Offer cancelled";
 "lng_wallet_row_onchain_offer_declined" = "Offer declined";
 "lng_wallet_row_onchain_offer_expired" = "Offer expired";
+"lng_wallet_row_staking_deposit" = "staking deposit";
+"lng_wallet_row_staking_withdrawal" = "staking withdrawal";
+"lng_wallet_row_staking_request" = "withdrawal waiting for round end";
 "lng_wallet_row_items#one" = "{count} item";
 "lng_wallet_row_items#other" = "{count} items";
 "lng_wallet_rows_title" = "Transactions";
@@ -9034,6 +9099,59 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_wallet_details_onchain_seller" = "Seller";
 "lng_wallet_details_onchain_buyer" = "Buyer";
 "lng_wallet_details_fee_unknown" = "Lookup failed";
+"lng_wallet_details_reason" = "Reason";
+"lng_wallet_staking_title" = "Gram Staking";
+"lng_wallet_staking_deposit" = "Staking Deposit";
+"lng_wallet_staking_withdrawal" = "Staking Withdrawal";
+"lng_wallet_staking_request" = "Withdrawal Request";
+"lng_wallet_staking_request_status" = "Waiting for the end of the round";
+"lng_wallet_staking_pending" = "{amount} unlocks in {time}";
+"lng_wallet_staking_pending_status" = "Unlocks in {time}";
+"lng_wallet_staking_earn" = "Earn {rate}% per year";
+"lng_wallet_staking_withdraw_any" = "Withdraw any time";
+"lng_wallet_staking_staked" = "{amount} staked";
+"lng_wallet_staking_yearly" = "+{rate}% ({amount}) per year";
+"lng_wallet_staking_about_earn_title" = "Earn";
+"lng_wallet_staking_about_earn_text" = "Get {rate}% per year on staked Grams. Rewards arrive every 18 hours.";
+"lng_wallet_staking_about_withdraw_title" = "Withdraw";
+"lng_wallet_staking_about_withdraw_text" = "Unstake any time. Grams return instantly or, at the latest, when the round ends.";
+"lng_wallet_staking_understood" = "Understood";
+"lng_wallet_staking_your_stake" = "Your Stake";
+"lng_wallet_staking_staked_label" = "Staked";
+"lng_wallet_staking_rate" = "Rate";
+"lng_wallet_staking_rate_value" = "{rate}% per year";
+"lng_wallet_staking_error_stake_small" = "This amount is too small to stake.";
+"lng_wallet_staking_error_unstake_small" = "This amount is too small to unstake.";
+"lng_wallet_staking_error_nothing" = "You have no Grams staked.";
+"lng_wallet_staking_error_closed" = "The staking pool is not accepting new deposits right now.";
+"lng_wallet_staking_error_halted" = "The staking pool is paused right now.";
+"lng_wallet_staking_error_unreachable" = "The staking pool is not responding. Please try again later.";
+"lng_wallet_staking_error_creating" = "Your wallet is still being created. Please try again later.";
+"lng_wallet_staking_error_disabled" = "Staking is not available for this account.";
+"lng_wallet_staking_stake_title" = "Stake Grams";
+"lng_wallet_staking_unstake_title" = "Unstake Grams";
+"lng_wallet_staking_earn_amount" = "~{amount}";
+"lng_wallet_staking_earn_text" = "you'll earn per year at {rate}%. Withdraw any time.";
+"lng_wallet_staking_return_now_title" = "Returned instantly";
+"lng_wallet_staking_return_now_text" = "Unstaked Grams come back to your wallet right away.";
+"lng_wallet_staking_return_parts" = "Returned in 2 parts";
+"lng_wallet_staking_return_part_now" = "{amount} now";
+"lng_wallet_staking_return_part_later" = "{amount} in {time}";
+"lng_wallet_staking_stake_all" = "Stake All";
+"lng_wallet_staking_unstake_all" = "Unstake All";
+"lng_wallet_staking_staked_amount" = "Staked: {amount} Grams";
+"lng_wallet_staking_error_over_staked" = "You don't have that many Grams staked.";
+"lng_wallet_staking_gas_amount" = "About {amount} will be staked. 1 Gram covers the gas, and what it doesn't use comes back.";
+"lng_wallet_staking_gas_minimum" = "Stake more than 1 Gram. 1 Gram covers the gas, and what it doesn't use comes back.";
+"lng_wallet_staking_gas_all" = "A small reserve stays in your wallet. 1 Gram covers the gas, and what it doesn't use comes back.";
+"lng_wallet_staking_stake" = "Stake";
+"lng_wallet_staking_unstake" = "Unstake";
+"lng_wallet_staking_stake_amount" = "Stake {amount}";
+"lng_wallet_staking_unstake_amount" = "Unstake {amount}";
+"lng_wallet_staking_stake_button" = "Stake Grams";
+"lng_wallet_staking_stake_more" = "Stake More";
+"lng_wallet_staking_remaining" = "{link} and earn {amount} per year.";
+"lng_wallet_staking_remaining_link" = "Stake your remaining Grams";
 "lng_wallet_comment_decryption_failed" = "This comment couldn't be decrypted.";
 "lng_wallet_comment_key_mismatch" = "This comment was encrypted for a different wallet key and can't be decrypted on this device.";
 "lng_wallet_send_title" = "Send Grams";
@@ -9475,6 +9593,44 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_story_preparing_video" = "Preparing video...";
 "lng_story_music_add_to_saved" = "Add to Saved Messages";
 "lng_story_music_add_to_profile" = "Add to Profile";
+
+"lng_settings_title_chat_icon" = "Show chat icon";
+
+"lng_dictation_language_variant" = "{language} ({variant})";
+"lng_dictation_variant_latin_russian" = "Latin with Russian Words";
+"lng_settings_transcription" = "Transcription";
+"lng_settings_dictation" = "Dictation";
+"lng_dictation_about" = "Speak a voice message and send it as text.";
+"lng_dictation_private_title" = "100% Private";
+"lng_dictation_private_text" = "Everything is processed on this device.";
+"lng_dictation_learn_more" = "Learn More {emoji}";
+"lng_dictation_live_text" = "Transcribe while recording";
+"lng_dictation_live_text_about" = "Lets you send text instead of a voice message.";
+"lng_dictation_languages" = "Supported languages";
+"lng_dictation_auto_detect" = "Auto-Detect";
+"lng_dictation_variants" = "{language} variants";
+"lng_dictation_delete_all" = "Delete all languages";
+"lng_dictation_delete_sure" = "Delete the downloaded speech models? They download again when you need them.";
+"lng_dictation_voice_title" = "Voice message transcription";
+"lng_dictation_voice_on_device" = "On device";
+"lng_dictation_voice_cloud" = "Cloud-based";
+"lng_dictation_voice_about" = "Cloud-based transcription (Premium only) is more accurate and supports more languages.";
+"lng_dictation_no_words" = "No words recognized.";
+"lng_dictation_info_title" = "Private by Design";
+"lng_dictation_info_text" = "Voice messages turn into text right here, on your device.";
+"lng_dictation_info_private_title" = "Fully Private";
+"lng_dictation_info_private_text" = "Transcription is done on your device. Only an AI rewrite you choose, like Enhance, sends the text to Telegram.";
+"lng_dictation_info_models_title" = "Models by Telegram";
+"lng_dictation_info_models_text" = "Custom speech-to-text AI models trained in-house by Telegram.";
+"lng_dictation_info_compact_title" = "Compact Languages";
+"lng_dictation_info_compact_text" = "Only 30 MB per language group. Keep only the ones you need.";
+"lng_dictation_info_sample" = "Hey! Running ten minutes late, see you at the café near the station";
+"lng_dictation_listening" = "Listening…";
+"lng_dictation_detecting" = "Detecting…";
+"lng_dictation_enhance" = "Enhance";
+"lng_dictation_enhancing" = "Enhancing…";
+"lng_dictation_all_styles" = "All Styles";
+"lng_dictation_original" = "Restore Original";
 
 // Keys finished
 

@@ -303,6 +303,23 @@ walletRowAddressChipInset: 4px;
 walletRowAddressChipSkip: 3px;
 walletRowAddressChipRadius: 4px;
 
+walletStakingCardTextLeft: 56px;
+walletStakingIconSize: 36px;
+walletStakingIconLeft: 10px;
+walletStakingIcon: icon{{ "menu/stats", historyPeerUserpicFg }};
+walletUnstakeIcon: icon{{ "menu/timer", historyPeerUserpicFg }};
+walletStakingCardTitle: FlatLabel(walletRowTitleLabel) {
+	minWidth: 80px;
+}
+walletStakingCardText: FlatLabel(walletRowDateLabel) {
+	minWidth: 80px;
+	palette: TextPalette(defaultTextPalette) {
+		linkFg: boxTextFgGood;
+	}
+}
+walletStakingEarnIcon: icon{{ "menu/unique", windowBoldFg }};
+walletStakingWithdrawIcon: icon{{ "menu/import_theme", windowBoldFg }};
+
 walletDetailsBox: Box(giveawayGiftCodeBox) {
 	bg: windowBgOver;
 	buttonPadding: margins(24px, 11px, 24px, 22px);
@@ -310,6 +327,27 @@ walletDetailsBox: Box(giveawayGiftCodeBox) {
 walletReceiveBox: Box(giveawayGiftCodeBox) {
 	buttonPadding: margins(0px, 0px, 0px, 0px);
 	buttonHeight: 0px;
+}
+walletStakeBox: Box(walletDetailsBox) {
+	buttonPadding: margins(0px, 0px, 0px, 0px);
+	buttonHeight: 0px;
+}
+walletStakeActionsBox: Box(walletDetailsBox) {
+	buttonWide: false;
+}
+walletStakeMoreButton: RoundButton(giveawayGiftCodeBoxButton) {
+	icon: icon{{ "settings/plus", activeButtonFg }};
+	iconOver: icon{{ "settings/plus", activeButtonFgOver }};
+	iconPosition: point(-10px, 9px);
+}
+walletStakeUnstakeButton: RoundButton(walletStakeMoreButton) {
+	textBg: attentionButtonFg;
+	textBgOver: attentionButtonFgOver;
+	ripple: RippleAnimation(defaultRippleAnimation) {
+		color: attentionButtonBgRipple;
+	}
+	icon: icon{{ "settings/minus", activeButtonFg }};
+	iconOver: icon{{ "settings/minus", activeButtonFgOver }};
 }
 walletPillBox: Box(giveawayGiftCodeBox) {
 	button: RoundButton(giveawayGiftCodeBoxButton) {

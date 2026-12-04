@@ -351,10 +351,8 @@ void FileLoader::cancel(FailureReason fail) {
 
 	_cancelled = true;
 	_finished = true;
-	if (_fileIsOpen) {
-		_file.close();
-		_fileIsOpen = false;
-		_file.remove();
+	if (base::take(_fileIsOpen)) {
+		Platform::File::CloseAndRemoveIfUnmoved(_file);
 	}
 	_data = QByteArray();
 
@@ -454,11 +452,17 @@ bool FileLoader::finalizeResult() {
 			return false;
 		}
 	}
+	if (_fileIsOpen && !_file.flush()) {
+		cancel(FailureReason::FileWriteFailure);
+		return false;
+	}
 
 	_finished = true;
-	if (_fileIsOpen) {
+	if (base::take(_fileIsOpen)) {
+		if (!Platform::File::IsUnmoved(_file)) {
+			_filename = QString();
+		}
 		_file.close();
-		_fileIsOpen = false;
 		Platform::File::PostprocessDownloaded(
 			QFileInfo(_file).absoluteFilePath());
 	}

@@ -406,6 +406,9 @@ SendFilesLimits DefaultLimitsForPeer(not_null<PeerData*> peer) {
 		| allowByRestriction(Restriction::SendPhotos, Flag::Photos)
 		| allowByRestriction(Restriction::SendVideos, Flag::Videos)
 		| allowByRestriction(Restriction::SendMusic, Flag::Music)
+		| allowByRestriction(
+			Restriction::SendVoiceMessages,
+			Flag::Voice)
 		| allowByRestriction(Restriction::SendFiles, Flag::Files)
 		| allowByRestriction(Restriction::SendStickers, Flag::Stickers)
 		| allowByRestriction(Restriction::SendGifs, Flag::Gifs)
@@ -963,6 +966,13 @@ void SendFilesBox::prepare() {
 			&& !text.empty()) {
 			_cancelled2Callback(std::move(text));
 		}
+	}, lifetime());
+
+	Core::App().passcodeLockChanges(
+	) | rpl::filter([=](bool locked) {
+		return locked && !_confirmed && !_stashed && !_textTaken;
+	}) | rpl::on_next([=] {
+		stash();
 	}, lifetime());
 
 	Shortcuts::Requests(
@@ -1939,6 +1949,32 @@ void SendFilesBox::pushBlock(int from, int till) {
 		state->menu->addAction(tr::lng_attach_replace(tr::now), [=] {
 			replaceAttachment(fileIndex);
 		}, &st::menuIconReplace);
+		const auto onlyOne = (_limits & SendFilesAllow::OnlyOne);
+		const auto allowsSingleVoice = !onlyOne
+			|| (_list.files.size() == 1 && !_preparing);
+		using Restriction = ChatRestriction;
+		const auto canEnableVoice = (_limits & SendFilesAllow::Voice)
+			&& allowsSingleVoice
+			&& !Data::RestrictionError(
+				_toPeer,
+				Restriction::SendVoiceMessages);
+		const auto canToggleVoice = file.canSendAsVoice()
+			&& (file.sendAsVoice || canEnableVoice);
+		if (canToggleVoice) {
+			const auto wasVoice = file.sendAsVoice;
+			const auto toggle = [=] {
+				refreshAllAfterChanges(fileIndex, [&] {
+					auto &item = _list.files[fileIndex];
+					item.sendAsVoice = !wasVoice;
+				});
+			};
+			Menu::AddCheckedAction(
+				state->menu.get(),
+				tr::lng_send_as_voice_message(tr::now),
+				toggle,
+				&st::menuIconSoundOn,
+				wasVoice);
+		}
 		const auto compressed = _sendWay.current().sendImagesAsPhotos();
 		const auto canOpenPhotoEditor = compressed
 			&& (file.type == Ui::PreparedFile::Type::Photo);
@@ -2099,6 +2135,8 @@ void SendFilesBox::pushBlock(int from, int till) {
 		}
 		const auto canEditCover = file.isVideoFile()
 			&& (_toPeer->isBroadcast()
+				|| _toPeer->isMegagroup()
+				|| _toPeer->isChat()
 				|| _toPeer->isSelf()
 				|| _toPeer->isBot());
 		if (canEditCover) {
@@ -2941,6 +2979,19 @@ void SendFilesBox::send(
 	}
 
 	const auto way = _sendWay.current();
+	if (ranges::any_of(_list.files, &Ui::PreparedFile::sendAsVoice)) {
+		if ((_limits & SendFilesAllow::OnlyOne)
+			&& !_list.canBeSentInSlowmode()) {
+			showToast(tr::lng_slowmode_no_many(tr::now));
+			return;
+		}
+		if (const auto error = Data::RestrictionError(
+				_toPeer,
+				ChatRestriction::SendVoiceMessages)) {
+			Data::ShowSendErrorToast(_show, _toPeer, error);
+			return;
+		}
+	}
 
 	for (auto &item : _list.files) {
 		item.spoiler = false;

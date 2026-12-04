@@ -318,6 +318,11 @@ int LogicalHeight(double css, int scale) {
 	return int(std::ceil(css * scale / 100.));
 }
 
+int PageLogicalHeight(double css, int scale) {
+	const auto hundredths = int64(std::llround(css * 100.));
+	return int((hundredths * scale + 9999) / 10000);
+}
+
 void DropChannel(std::shared_ptr<twidget::SandboxHostedChannel> channel) {
 	if (channel) {
 		crl::async([channel = std::move(channel)]() mutable {
@@ -1227,6 +1232,7 @@ RendererCore::RequestHandler RendererCore::hostRequestHandler() const {
 			.data = request.data,
 			.respond = std::move(respond),
 			.wallet = request.wallet,
+			.background = request.background,
 		});
 	};
 }
@@ -1291,7 +1297,10 @@ bool RendererCore::acceptsInput() const {
 		&& !_detached
 		&& !_frozen
 		&& !_stopped
-		&& _hasContent;
+		&& _hasContent
+		&& (_drawnSerial
+			? (_drawnSerial == _sizeSerial)
+			: _frame.isNull());
 }
 
 void RendererCore::pointerEnter() {
@@ -1461,6 +1470,9 @@ void RendererCore::setSize(RendererSize size) {
 	if (_sizeSerial && (_size == size)) {
 		return;
 	}
+	if (pressed() || _input.fingerPressed || _menu) {
+		resetInput();
+	}
 	_size = size;
 	work([size, serial = ++_sizeSerial](RendererWork &work) {
 		work.setSize(size, serial);
@@ -1505,25 +1517,31 @@ bool RendererCore::stopFatal() const {
 	return _stopFatal;
 }
 
-QImage RendererCore::frame(QSize cardArea) {
+QImage RendererCore::frame(QSize cardArea, bool *current) {
 	const auto held = !_frame.isNull()
 		&& (_frameSerial == _sizeSerial)
 		&& (_frameArea == cardArea)
-		&& (_frame.devicePixelRatio() == style::DevicePixelRatio());
+		&& (_frameRatio == style::DevicePixelRatio());
 	const auto outdated = _pictures->takeOutdated();
 	if (base::take(_refresh) || outdated || !held) {
-		work([](RendererWork &work) {
-			work.demand();
-		});
+		requestFrame();
 	}
-	if (!held) {
-		return QImage();
-	} else if (base::take(_undrawn)) {
+	if (!_frame.isNull()) {
+		_drawnSerial = _frameSerial;
+	}
+	if (held && base::take(_undrawn)) {
 		work([](RendererWork &work) {
 			work.drawn();
 		});
 	}
+	if (current) {
+		*current = held;
+	}
 	return _frame;
+}
+
+void RendererCore::requestFrame() {
+	work([](RendererWork &work) { work.demand(); });
 }
 
 int64 RendererCore::frameBytes() const {
@@ -1634,6 +1652,11 @@ void RendererCore::apply(RendererAnswer &&answer) {
 	if (auto layout = _pictures->take(post, _sizeSerial, _epoch)) {
 		changes |= applyLayout(std::move(*layout));
 	}
+	if (_pictures->adopted()) {
+		work([](RendererWork &work) {
+			work.demand();
+		});
+	}
 	if (answer.stop && !_stopped) {
 		_stopped = true;
 		_stopReason = std::move(answer.stop->reason);
@@ -1683,6 +1706,7 @@ RendererCore::Changes RendererCore::applyLayout(RendererLayout &&layout) {
 		_pixels->dequeue();
 	}
 	_frameArea = layout.area;
+	_frameRatio = layout.ratio;
 	_frameSerial = layout.serial;
 	_undrawn = true;
 	return result;

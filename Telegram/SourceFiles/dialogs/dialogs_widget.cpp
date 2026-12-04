@@ -2730,6 +2730,10 @@ Data::Forum *Widget::openedForum() const {
 	return _openedForum;
 }
 
+void Widget::checkActivation() {
+	_inner->checkActivation();
+}
+
 void Widget::jumpToTop(bool belowPinned) {
 	if (session().supportMode()) {
 		return;

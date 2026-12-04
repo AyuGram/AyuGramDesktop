@@ -76,6 +76,7 @@ namespace Window {
 class SessionController;
 template <typename Inner>
 class TopBarWrapWidget;
+class AbstractSectionWidget;
 class SectionMemento;
 class SectionWidget;
 class SlideAnimation;
@@ -83,6 +84,7 @@ class ConnectionState;
 struct SectionSlideParams;
 struct SectionShow;
 enum class Column;
+enum class SlideDirection;
 class HistoryHider;
 struct SeparateId;
 struct SavedChat;
@@ -216,6 +218,11 @@ public:
 		not_null<const HistoryItem*> item,
 		const SectionShow &params);
 	void showForum(not_null<Data::Forum*> forum, const SectionShow &params);
+	void showFirstSection(
+		std::shared_ptr<Window::SectionMemento> memento,
+		anim::type animated);
+	void closeFirstSection(anim::type animated);
+	[[nodiscard]] Window::SectionWidget *firstSection() const;
 
 	bool notify_switchInlineBotButtonReceived(const QString &query, UserData *samePeerBot, MsgId samePeerReplyTo);
 
@@ -249,6 +256,10 @@ private:
 	void updateControlsGeometry();
 	void updateMainSectionShown();
 	void updateDialogsWidthAnimated();
+	[[nodiscard]] Window::AbstractSectionWidget *firstColumn() const;
+	void showFirstColumn(
+		Window::SlideDirection direction,
+		const Window::SectionSlideParams &params);
 	void updateThirdColumnToCurrentChat(
 		Dialogs::Key key,
 		bool canWrite);
@@ -277,6 +288,9 @@ private:
 	void showNewSection(
 		std::shared_ptr<Window::SectionMemento> memento,
 		const SectionShow &params);
+	[[nodiscard]] bool animatesNewSection(
+		const SectionShow &params,
+		bool third) const;
 	void destroyThirdSection();
 
 	Window::SectionSlideParams prepareThirdSectionAnimation(Window::SectionWidget *section);
@@ -351,6 +365,7 @@ private:
 
 	const base::unique_qptr<Dialogs::Widget> _dialogs;
 	const base::unique_qptr<HistoryWidget> _history;
+	object_ptr<Window::SectionWidget> _firstSection = { nullptr };
 	object_ptr<Window::SectionWidget> _mainSection = { nullptr };
 	object_ptr<Window::SectionWidget> _thirdSection = { nullptr };
 	std::shared_ptr<Window::SectionMemento> _thirdSectionFromStack;

@@ -89,7 +89,7 @@ void StartWithBox(
 		const auto top = box->addTopButton(st::infoTopBarMenu);
 		top->setClickedCallback([=] {
 			state->menu = base::make_unique_q<Ui::PopupMenu>(
-				top,
+				box,
 				st::popupMenuWithIcons);
 			state->menu->addAction(
 				tr::lng_group_invite_context_revoke(tr::now),
@@ -130,8 +130,7 @@ void StartRtmpProcess::start(
 			_request->done = std::move(done);
 			return;
 		}
-		session->api().request(_request->id).cancel();
-		_request = nullptr;
+		close();
 	}
 	_request = std::make_unique<RtmpRequest>(
 		RtmpRequest{
@@ -159,6 +158,9 @@ void StartRtmpProcess::close() {
 
 void StartRtmpProcess::requestUrl(bool revoke) {
 	const auto session = &_request->peer->session();
+	if (session->api().pending(_request->id)) {
+		return;
+	}
 	_request->id = session->api().request(MTPphone_GetGroupCallStreamRtmpUrl(
 		MTP_flags(0),
 		_request->peer->input(),
@@ -215,6 +217,8 @@ void StartRtmpProcess::createBox() {
 		_request->data.value());
 	object->boxClosing(
 	) | rpl::on_next([=] {
+		_request->peer->session().api().request(
+			_request->id).cancel();
 		_request = nullptr;
 	}, _request->lifetime);
 	_request->box = base::make_weak(object.data());

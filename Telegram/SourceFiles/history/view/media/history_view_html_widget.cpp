@@ -13,20 +13,20 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/view/history_view_element.h"
 #include "history/history.h"
 #include "history/history_item.h"
-#include "lang/lang_keys.h"
 #include "tgw/tgw_renderer.h"
 #include "tgw/tgw_runtime.h"
 #include "tgw/tgw_scroll.h"
+#include "tgw/tgw_stopped_badge.h"
 #include "ui/chat/chat_style.h"
 #include "ui/style/style_core_direction.h"
 #include "ui/style/style_core_scale.h"
-#include "ui/cached_round_corners.h"
 #include "ui/painter.h"
+#include "ui/round_rect.h"
+
+#include <QtGui/QGuiApplication>
 
 #include "styles/style_chat.h"
 #include "styles/style_tgw.h"
-
-#include <QtGui/QGuiApplication>
 
 namespace HistoryView {
 namespace {
@@ -50,6 +50,24 @@ constexpr auto kMaxSafeAreaCorner = 200;
 	return (device && device->devType() == QInternal::Widget)
 		? static_cast<QWidget*>(device)
 		: nullptr;
+}
+
+void PaintKeptFrame(
+		QPainter &p,
+		QRect card,
+		Ui::BubbleRounding rounding,
+		const QImage &frame) {
+	p.save();
+	auto hq = PainterHighQualityEnabler(p);
+	const auto clip = Ui::ComplexRoundedRectPath(
+		card,
+		Ui::BubbleCornerRadius(rounding.topLeft),
+		Ui::BubbleCornerRadius(rounding.topRight),
+		Ui::BubbleCornerRadius(rounding.bottomLeft),
+		Ui::BubbleCornerRadius(rounding.bottomRight));
+	p.setClipPath(clip, Qt::IntersectClip);
+	p.drawImage(card.topLeft(), frame);
+	p.restore();
 }
 
 [[nodiscard]] int CurrentModifiers() {
@@ -418,16 +436,20 @@ void HtmlWidget::draw(Painter &p, const PaintContext &context) const {
 		const auto square = infoHeight()
 			? RectParts(RectPart::FullBottom)
 			: RectParts();
+		const auto rounding = adjustedBubbleRounding(square);
 		_runtime->setCut(
-			MediaRoundingMask(adjustedBubbleRounding(square)),
+			MediaRoundingMask(rounding),
 			(_anchors.height <= 0));
 		if (const auto core = _runtime->core()) {
-			const auto frame = core->frame(card.size());
-			if (!frame.isNull()) {
+			auto current = false;
+			const auto frame = core->frame(card.size(), &current);
+			if (current) {
 				p.save();
 				p.setClipRect(card, Qt::IntersectClip);
 				p.drawImage(card.topLeft(), frame);
 				p.restore();
+			} else if (!frame.isNull()) {
+				PaintKeptFrame(p, card, rounding, frame);
 			}
 		}
 		_runtime->painted();
@@ -452,39 +474,14 @@ void HtmlWidget::drawStopped(
 		Painter &p,
 		const PaintContext &context,
 		QRect card) const {
-	const auto &font = st::msgDateFont;
-	const auto padding = st::msgDateImgPadding;
-	const auto skip = st::msgDateImgDelta;
-	const auto pillHeight = font->height + 2 * padding.y();
-	const auto top = card.y() + (card.height() - pillHeight) / 2;
-	const auto left = card.x() + skip;
-	const auto right = card.x() + card.width() - skip;
-	const auto available = right - left - 2 * padding.x();
-	if (available <= 0) {
-		return;
-	}
-	const auto label = font->elided(tr::lng_tgw_stopped(tr::now), available);
-	if (label.isEmpty()) {
-		return;
-	}
-	const auto labelWidth = std::min(font->width(label), available);
-	const auto pillWidth = labelWidth + 2 * padding.x();
-	const auto pill = QRect(
-		left + (right - left - pillWidth) / 2,
-		top,
-		pillWidth,
-		pillHeight);
 	const auto sti = context.imageStyle();
-	p.save();
-	p.setClipRect(card, Qt::IntersectClip);
-	Ui::FillRoundRect(p, pill, sti->msgDateImgBg, sti->msgDateImgBgCorners);
-	p.setFont(font);
-	p.setPen(context.st->msgDateImgFg());
-	p.drawText(
-		pill.x() + padding.x(),
-		pill.y() + padding.y() + font->ascent,
-		label);
-	p.restore();
+	Tgw::PaintStoppedBadge(
+		p,
+		card,
+		st::tgwStoppedBadge,
+		sti->msgDateImgBg,
+		sti->msgDateImgBgCorners,
+		context.st->msgDateImgFg());
 }
 
 TextState HtmlWidget::textState(

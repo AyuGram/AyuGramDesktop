@@ -102,6 +102,11 @@ const style::InfoTopBar &TopBarStyle(Wrap wrap) {
 	return true;
 }
 
+[[nodiscard]] bool NativeProfile(not_null<ContentMemento*> memento) {
+	const auto profile = dynamic_cast<Profile::Memento*>(memento.get());
+	return profile && profile->nativeProfile();
+}
+
 [[nodiscard]] Fn<Ui::StringWithNumbers(int)> SelectedTitleForMedia(
 		Section::MediaType type) {
 	return [type](int count) {
@@ -445,6 +450,15 @@ void WrapWidget::forceContentRepaint() {
 		_topBar->update();
 	}
 	_content->update();
+}
+
+void WrapWidget::refreshContent(not_null<ContentWidget*> expected) {
+	if (_mementoTaken || (_content.data() != expected)) {
+		return;
+	}
+	const auto memento = _content->createMemento();
+	memento->setInPlaceRefresh(true);
+	showNewContent(memento.get());
 }
 
 void WrapWidget::setupTop() {
@@ -845,6 +859,7 @@ void WrapWidget::showContent(object_ptr<ContentWidget> content) {
 		old.destroy();
 	}
 	_additionalScroll = 0;
+	_content->applyMaxVisibleHeight(_maxVisibleHeight);
 	_content->show();
 	finishShowContent();
 }
@@ -1013,12 +1028,10 @@ void WrapWidget::showFinishedHook() {
 			showTopBarMenu();
 			if (_topBarMenu) {
 				const auto menu = _topBarMenu->menu();
-				for (const auto &action : menu->actions()) {
+				for (const auto &action : menu->items()) {
 					const auto controlId = "highlight-control-id";
 					if (action->property(controlId).toString() == highlightId) {
-						if (const auto item = menu->itemForAction(action)) {
-							::Settings::HighlightWidget(item);
-						}
+						::Settings::HighlightWidget(action.get());
 						break;
 					}
 				}
@@ -1109,7 +1122,8 @@ bool WrapWidget::returnToFirstStackFrame(
 		&& first->topic() == memento->topic()
 		&& first->sublist() == memento->sublist()
 		&& first->section().type() == memento->section().type()
-		&& first->section().type() == Section::Type::Profile) {
+		&& first->section().type() == Section::Type::Profile
+		&& NativeProfile(first) == NativeProfile(memento)) {
 		_historyStack.resize(1);
 		_controller->showBackFromStack();
 		return true;

@@ -25,7 +25,9 @@ sandboxed widget helper is available here: <reason>`.
 Callers: `Test::AppendWidgetAttackAudit` in `test_widget_attacks.cpp`
 ([test_widget_attacks](test_widget_attacks.md)),
 `Test::AppendWidgetConformance` in `test_widget_conformance.cpp`, with its
-action stages in `test_widget_conformance_actions.cpp`
+action stages in `test_widget_conformance_actions.cpp` and its profile
+cases in `test_widget_conformance_profile.cpp`, whose records it registers
+under a bot's page key
 ([test_widget_conformance](test_widget_conformance.md)),
 `Test::AppendWidgetStress` in `test_widget_stress_live.cpp`
 ([test_widget_stress](test_widget_stress.md)), and
@@ -124,20 +126,33 @@ screen choice and stay-on-top hint.
 - **Card.** `ReadWidgetCard()` only reads: the `HtmlWidget` card rectangle,
   the runtime state, whether the interactive core is the current core,
   attached and accepting input, and whether the picture last delivered to
-  it (`RendererCore::_frame` with its `_frameArea`) has the current card
-  size (`frameAtCard`, which `WidgetCardReady()` needs). That is a held
-  picture, not a drawn one. A core's height and picture reach it later
-  than the request that made them, in the posted answer
-  `RendererCore::apply()` takes, and `RendererCore::frame()` draws the
-  held picture only while its size request serial (`_frameSerial`) is the
-  current one (`_sizeSerial`) and its pixel ratio the screen's. So
-  `frameAtCard` can be true while `frame()` returns nothing and the card
-  shows no picture: after a width change back to an earlier width (A, B,
-  A) or a scale-only change, whose older picture has an equal area, or a
-  pixel ratio change, until the current request's answer arrives. The
-  fixture checks neither condition; an overlay that needs the drawn
-  picture reads the two serials through the same private-member accessor
-  or records the draw.
+  it has the current card size (`frameAtCard`, which `WidgetCardReady()`
+  needs): the public `RendererCore::frameBytes()` above zero says a
+  picture is held, and the private `RendererCore::_frameArea`, read through
+  the file's private-member accessor, is the card area it was cut for.
+  That is a held picture, not a drawn one. A core's height and picture
+  reach it later than the request that made them, in the posted answer
+  `RendererCore::apply()` takes. `RendererCore::frame()` returns the held
+  picture also when it was laid out for an older size request, card area
+  or pixel ratio, and asks for the current one meanwhile; `HtmlWidget::draw`
+  draws such a kept picture at its own size from the card's top-left,
+  clipped to the bubble's corners. So `frameAtCard` reports the held
+  picture's area and `frameBytes()` its presence; the picture is current
+  only while its size request serial (`_frameSerial`) is the current one
+  (`_sizeSerial`), its area the card's and its pixel ratio the screen's.
+  A core holding a picture accepts input only once `frame()` returned a
+  picture of the current size request to a paint (`_drawnSerial`, the
+  serial of the last picture `frame()` returned, reaches `_sizeSerial`).
+  So after the first picture, a live core's takeover from a still one or
+  a size request, also a width change back to an earlier width (A, B, A)
+  or a scale-only change, whose older picture has an equal area,
+  `RendererCore::acceptsInput()` refuses input, `Runtime::interactive()`
+  returns none and the card is not ready until the card is painted
+  again; the fixture does not check the pixel ratio. Equal serials
+  establish that the current picture was adopted, not that it was drawn,
+  and `_drawnSerial` only that `frame()` returned it to a paint. Only
+  painted pixels establish what was shown: an overlay that needs the
+  drawn picture records the draw.
   `RevalidateWidgetCard()` reads the accepted show, list, view, core and
   geometry again right before a press; its first refusal names the show
   by the caller's `purpose` ("the click show refused: ...").
@@ -1037,10 +1052,11 @@ packs, the fixture and the seams they use need no change for it.
       it). A trim that drops writes the Debug line `Tgw: kept
       trim, unloaded pictures … of 50331648, dropped …, on screen …;
       queued … (peak …), pictures … (peak …).`
-    - *Cards with no picture.* A card whose picture was dropped, or that
-      changed width while not running, draws nothing on its card: the
-      bubble at its last height, as before its first picture, under the
-      stop pill when it stopped or failed. A kept document in the helper
+    - *Cards with no picture.* A card whose picture was dropped draws
+      nothing on its card: the bubble at its last height, as before its
+      first picture, under the stop pill when it stopped or failed. A card
+      that changed width while not running keeps drawing its held picture
+      at its own size from the card's top-left. A kept document in the helper
       reflows at a new width and paints a dropped picture again when the
       chat draws the card; without one (beyond the 8 routes, after the
       helper's exit or a crash) the card waits. Drawn on screen again, a
@@ -3586,9 +3602,12 @@ packs, the fixture and the seams they use need no change for it.
 | `InjectWidgetMessage` | Empty, `not injected: ...` (not registered, history gone or not at its bottom, list not shown, payload does not unpack) with nothing added, or `the injected message got id ..., not the armed ...`. |
 | `CheckWidgetMessage` | Fills `shape`; empty, or `no HtmlWidget view: ...` (not a local outgoing client-id message, not a `Tgw::WidgetMedia` of the bytes, `its media's flags, state or widget id are not the injected ones (the media has ...)` comparing `Tgw::WidgetMedia::fields()` with the record, absent and present-empty bytes and an absent and a zero id told apart, `it comes via bot <id or none>, not the injected <id or none>` comparing `HistoryItem::viaBot()` with `fields.viaBot`, no laid-out card of the list's own). `shape` includes the record's `flags=<copy\|query\|background or none> chat=<bytes or none> public=<bytes or none> widgetId=<id or none>`: sizes, never the state's contents (`chat=0` is present and empty). |
 | `RuntimeLogDecided` / `FinishRuntimeLog` | `log.source`: `requestLog`, `logText` (the runtime kept no callback), `logText-at-bound`, `unavailable`; `log.chars`, `log.pending`. |
+| `RequestRuntimeLog` / `RuntimeLogDecided` / `FinishRuntimeLog` with a runtime | The same for a runtime the caller resolved for the record's host, null for none; the fixture forms pass `FixtureOwnRuntime()` of the record's id. The conformance runner passes a profile run's page runtime ([test_widget_conformance_profile](test_widget_conformance_profile.md)). |
+| `PackWidgetPayload` | The HTML packed as the server packs a payload (zlib, best compression), empty when zlib refuses; `InjectWidgetMessage()` sends it, and the conformance runner's profile cases set it as a bot's profile widget. |
+| `WidgetFixtureNavigation` | The session controller the baseline captured, or null: the profile cases open and close a bot's profile through it; the fixture shows no section with it. |
 | `log.summary` | The raw `Tgw::Runtime::_summary` (the `Summarize()` text) with `log.summaryState` and `log.summaryWork`: the key of the host that summary was sampled from (`Tgw::Runtime::_summaryHost`, the `RendererCore::workId()` of that host's core), read with the text, whether or not the summary has a `Died: ` line; 0 and empty text without a summary. |
 | `RevalidateWidgetCard` | Empty, or what changed: show refused, list gone, no hover, view gone or another, card not ready, core, card or view geometry. |
-| `WidgetDesktopStop` | `RendererCore::stopReason()` verbatim, or empty: `core` 0, no own runtime or no current core, another core (the older still when the watched core stopped before its first delivered picture), a runtime not `Stopped` (a stop whose posted answer has not reached the chat yet; a stop off screen that `release()` already rearmed reads `Released`), a stop that is not fatal, or a final ordinary or stalled charge counted on the tap (`fatalFrozen` above 0). Empty is no desktop stop seen, never proof that the widget is alive. |
+| `WidgetDesktopStop` | `RendererCore::stopReason()` verbatim, or empty: `core` 0, no own runtime or no current core, another core (the older still when the watched core stopped before its first delivered picture), a runtime not `Stopped` (a stop whose posted answer has not reached the chat yet; a stop off screen that `release()` already rearmed reads `Released`), a stop that is not fatal, or a final ordinary or stalled charge counted on the tap (`fatalFrozen` above 0). Empty is no desktop stop seen, never proof that the widget is alive. The form with a runtime reads that runtime in place of the list's own runtime of an id. |
 | `FixtureBarrierDecided` | The removal wait: true once there is no tap, the tap finished (`WidgetTapFinished()` of [test_widget_ops](test_widget_ops.md#readings-and-refusals): every factory released, every wrapper destroyed and every hosted work selected for the runtime's accounting final), or `kWidgetBarrierBound` (10 s) passed since the removal. It does not say which. A caller tests `message.tap` first, since with no tap there is nothing to read: the conformance runner then counts its reading not final (`readingFinal` needs a tap), and the attack audit judges a default reading, balanced and empty, so that file did not run. With a tap it checks `WidgetTapFinished(ReadWidgetOps(*message.tap))`, a finished reading taken at or past the bound included; only when that is false has the barrier timed out with an incomplete reading, which proves no absence and which the caller reports with `WidgetTapCounts()` and stops before another injection. |
 | `WidgetTapCounts` | The counts `WidgetTapFinished()` compares, for a diagnostic: `factories 1 of 2 released, wrappers 1 of 1 destroyed, hosted works 0 of 1 final`. The packs' aborts and rows and the stress-kit runner's barrier write it. |
 | `WidgetLogSummaryOwn` | Whether `log`'s summary is the one of the host the request was made for (`Fresh` or `Final`, below): the only summary whose `Died: ` line and `summaryWork` may describe that host, so the only one a reader takes a cause from. |

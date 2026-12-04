@@ -530,7 +530,7 @@ if customRunCommand:
 stage('patches', """
     git clone https://github.com/desktop-app/patches.git
     cd patches
-    git checkout b6ab1d68dcb0ddff1f03628c110efc24db123c87
+    git checkout cb0462cbe5e54f7db94d91a5986ecd32ce65943b
 mac:
     sed -i '' "s/10.13/$MACOSX_DEPLOYMENT_TARGET/g" macos_meson_*.txt
     git clone https://github.com/desktop-app/qt6_highsierra_patches.git qt6_highsierra
@@ -763,19 +763,38 @@ mac:
 """)
 
 stage('opus', """
-    git clone -b v1.5.2 https://github.com/xiph/opus.git
+    mkdir opus
     cd opus
+    curl -fL -o opus.tar.gz https://downloads.xiph.org/releases/opus/opus-1.6.1.tar.gz
+win:
+    powershell -Command "if ((Get-FileHash opus.tar.gz -Algorithm SHA256).Hash -ne '6ffcb593207be92584df15b32466ed64bbec99109f007c82205f0194572411a1') { exit 1 }"
+mac:
+    echo "6ffcb593207be92584df15b32466ed64bbec99109f007c82205f0194572411a1  opus.tar.gz" | shasum -a 256 -c -
+common:
+    tar -xzf opus.tar.gz --strip-components=1
+    cmake -E rm opus.tar.gz
+win32_win64:
+    SET "CFLAGS=/DUSE_WEIGHTS_FILE"
+winarm:
+    # MSVC doesn't define __ARM_NEON, but the Opus DNN code requires it.
+    SET "CFLAGS=/DUSE_WEIGHTS_FILE /D__ARM_NEON"
 win:
     cmake -B out . ^
         -DCMAKE_INSTALL_PREFIX=%LIBS_DIR%/local ^
-        -DOPUS_STATIC_RUNTIME=ON
+        -DOPUS_STATIC_RUNTIME=ON ^
+winarm:
+        -DOPUS_PRESUME_NEON=ON ^
+win:
+        -DOPUS_DRED=ON
     cmake --build out --config Debug
     cmake --build out --config Release
     cmake --install out --config Release
 mac:
-    CFLAGS="$UNGUARDED" CPPFLAGS="$UNGUARDED" cmake -B build . \\
+    CFLAGS="$UNGUARDED -DUSE_WEIGHTS_FILE" CPPFLAGS="$UNGUARDED" cmake -B build . \\
         -D CMAKE_OSX_ARCHITECTURES="x86_64;arm64" \\
-        -D CMAKE_INSTALL_PREFIX:STRING=$USED_PREFIX
+        -D CMAKE_BUILD_TYPE=Release \\
+        -D CMAKE_INSTALL_PREFIX:STRING=$USED_PREFIX \\
+        -D OPUS_DRED=ON
     cmake --build build
     cmake --install build
 """)
@@ -1190,11 +1209,10 @@ stage('ffmpeg', """
     git clone -b release/8.1 https://github.com/FFmpeg/FFmpeg.git ffmpeg
     cd ffmpeg
     git checkout e22a4510c982b048945052bd6a503475014b7ba0
+depends:cache_keys/opus
 depends:patches/ffmpeg/*.patch
 win:
-    for %%i in (..\\patches\\ffmpeg\\*.patch) do (
-        git apply "%%i" || exit /b 1
-    )
+    for /f "delims=" %%i in ('dir /b /a-d /on ..\\patches\\ffmpeg\\*.patch') do (git apply "..\\patches\\ffmpeg\\%%i" || exit /b 1)
 mac:
     find ../patches/ffmpeg -type f -name '*.patch' -print0 | sort -z | xargs -0 git apply
 win:
@@ -1433,7 +1451,7 @@ stage('openal-soft', """
     git clone https://github.com/telegramdesktop/openal-soft.git
     cd openal-soft
 win:
-    git checkout 00cb9b649c
+    git checkout d9dc53ab10
     cmake -B build . ^
         -D LIBTYPE:STRING=STATIC ^
         -D FORCE_STATIC_VCRT=ON ^
@@ -1444,8 +1462,8 @@ win:
 release:
     cmake --build build --config RelWithDebInfo
 mac:
-    git checkout coreaudio_device_uid
-    CFLAGS=$UNGUARDED CPPFLAGS=$UNGUARDED cmake -B build . \\
+    git checkout 650b967eb5
+    CFLAGS=$UNGUARDED CPPFLAGS=$UNGUARDED CXXFLAGS=$UNGUARDED cmake -B build . \\
         -D CMAKE_BUILD_TYPE=RelWithDebInfo \\
         -D CMAKE_INSTALL_PREFIX:PATH=$USED_PREFIX \\
         -D ALSOFT_EXAMPLES=OFF \\
@@ -1773,8 +1791,9 @@ win:
 stage('tg_owt', """
     git clone https://github.com/desktop-app/tg_owt.git
     cd tg_owt
-    git checkout a9d098a8f126dff818889d56f4241d7d2aaac9c1
+    git checkout a9aea5d1b0bb02a9646941906d671186e9b8bace
     git submodule update --init --recursive
+depends:cache_keys/opus
 win:
     SET MOZJPEG_PATH=$LIBS_DIR/mozjpeg
     SET OPUS_PATH=$USED_PREFIX/include/opus
@@ -1952,46 +1971,73 @@ release:
 # that skips them and cannot rebuild tdesktop_rust. The version re-clones
 # them once over such a cache. The revisions are named here because the
 # umbrella stage has to see them, see there.
-tlottieRevision = '92df98dc20'
+# Both fetch the pin into an empty tree: the Windows batch finds git in the
+# current directory first, so no git may run inside an unpinned checkout.
+tlottieRevision = '92df98dc209bc39b1e567ec74a8c86a0af5239de'
 walletEngineRevision = 'e59e0d89d7ee90c388bf36e3334c5b276f396697'
 stage('tlottie', """
-version: 3
-    git clone https://github.com/dkaraush/tlottie.git
+version: 4
+    git init tlottie
     cd tlottie
-    git checkout """ + tlottieRevision + """
+    git remote add origin https://github.com/dkaraush/tlottie.git
+    git fetch --depth=1 origin """ + tlottieRevision + """
+    git checkout FETCH_HEAD
 """)
 
 stage('wallet-engine', """
-version: 3
+version: 4
 depends:patches/wallet-engine.patch
 win:
     SET "GIT_LFS_SKIP_SMUDGE=1"
 mac:
     export GIT_LFS_SKIP_SMUDGE=1
 win_mac:
-    git clone https://github.com/i582/wallet-engine.git
+    git init wallet-engine
     cd wallet-engine
-    git checkout """ + walletEngineRevision + """
+    git remote add origin https://github.com/i582/wallet-engine.git
+    git fetch --depth=1 origin """ + walletEngineRevision + """
+    git checkout FETCH_HEAD
     git apply ../patches/wallet-engine.patch
+""")
+
+tinyasrRevision = 'e034289132667fa8e87dd8d474a4dc59d447b2dc'
+tinylidRevision = 'dc720ee2289ff0cbf5959a888294be1b928ac072'
+stage('tinyasr', """
+    git init tinyasr
+    cd tinyasr
+    git remote add origin https://github.com/dkaraush/tinyasr.git
+    git sparse-checkout set --cone include src
+    git fetch --depth=1 --filter=blob:none origin """ + tinyasrRevision + """
+    git checkout FETCH_HEAD
+""")
+
+stage('tinylid', """
+    git init tinylid
+    cd tinylid
+    git remote add origin https://github.com/dkaraush/tinylid.git
+    git fetch --depth=1 origin """ + tinylidRevision + """
+    git checkout FETCH_HEAD
 """)
 
 # Every Rust library is built into one archive. A Rust staticlib carries its
 # own copy of the standard library, so building them separately defines the
 # runtime symbols that must stay global twice, which the linker refuses, and
 # duplicates the rest of std in the binary. The umbrella crate is generated
-# here rather than kept in a repository of its own: it is two dependency lines
-# and two re-exports, and the pinned revisions stay visible in the stages
-# above. The profile lives on the command line because a dependency's own
-# [profile] is ignored by cargo; lto and panic cannot be set per package, so
-# they are stated once, while opt-level keeps the level each library asked for.
-# The commands below never name the pinned revisions, they only point cargo
-# at the two checkouts, so nothing in this stage's key would change when one
+# here rather than kept in a repository of its own: it is a dependency line
+# and a re-export per library, and the pinned revisions stay visible in the
+# stages above. The profile lives on the command line because a dependency's
+# own [profile] is ignored by cargo; lto and panic cannot be set per package,
+# so they are stated once, while opt-level keeps the level each library asked
+# for. On macOS the proc macros stay unstripped: rustc's strip can misalign
+# their string table, which macOS 27 refuses to load when built with SDK 27 or
+# newer. The commands below never name the pinned revisions, they only point
+# cargo at the checkouts, so nothing in this stage's key would change when one
 # of them is repinned and a warm cache would keep the previous binding. The
 # revisions ride in the version for that, and the counter in front of them
 # flushes a cache whose generated source the CI prune had already deleted.
 # The wallet-engine patch rewrites those sources, so it is a dependency here.
 stage('tdesktop_rust', """
-version: 3.""" + tlottieRevision + '.' + walletEngineRevision + """
+version: 3.""" + tlottieRevision + '.' + walletEngineRevision + '.' + tinyasrRevision + '.' + tinylidRevision + """
 depends:patches/wallet-engine.patch
 win:
     SET "RUSTUP_HOME=%THIRDPARTY_DIR%\\rust\\rustup"
@@ -2014,8 +2060,12 @@ win:
     cd tdesktop_rust
     echo pub use ::tlottie;> src\\lib.rs
     echo pub use ::wallet_engine;>> src\\lib.rs
+    echo pub use ::tinyasr;>> src\\lib.rs
+    echo pub use ::tinylid;>> src\\lib.rs
     cargo add --path ..\\tlottie --features c-api
     cargo add --path ..\\wallet-engine
+    cargo add --path ..\\tinyasr --features c-api
+    cargo add --path ..\\tinylid --features c-api
     cargo rustc --lib --release ^
         --crate-type staticlib --crate-type cdylib ^
         %RUST_BUILD_STD% ^
@@ -2025,11 +2075,15 @@ win:
         --config "profile.release.codegen-units=1" ^
         --config "profile.release.panic='unwind'" ^
         --config "profile.release.package.tlottie.opt-level=3" ^
+        --config "profile.release.package.tinyasr.opt-level=3" ^
+        --config "profile.release.package.tinylid.opt-level=3" ^
         --config "target.%RUST_TARGET%.rustflags=['-C','target-feature=+crt-static']" ^
         -- --print native-static-libs
-    mkdir out\\lib out\\include out\\include\\tlottie out\\include\\wallet_engine out\\src out\\src\\wallet_engine
+    mkdir out\\lib out\\include out\\include\\tlottie out\\include\\wallet_engine out\\include\\tinyasr out\\include\\tinylid out\\src out\\src\\wallet_engine
     copy target\\%RUST_TARGET%\\release\\tdesktop_rust.lib out\\lib\\tdesktop_rust.lib
     copy ..\\tlottie\\include\\tlottie.h out\\include\\tlottie\\tlottie.h
+    copy ..\\tinyasr\\include\\tinyasr.h out\\include\\tinyasr\\tinyasr.h
+    copy ..\\tinylid\\include\\tinylid.h out\\include\\tinylid\\tinylid.h
     cargo run --manifest-path ..\\wallet-engine\\bindgen\\cpp\\bindgen\\Cargo.toml --locked -- ^
         --library --out-dir out\\include\\wallet_engine ^
         target\\%RUST_TARGET%\\release\\tdesktop_rust.dll
@@ -2041,9 +2095,11 @@ mac:
     export PATH=$CARGO_HOME/bin:$PATH
     cargo new --lib --vcs none tdesktop_rust
     cd tdesktop_rust
-    printf 'pub use ::tlottie;\\npub use ::wallet_engine;\\n' > src/lib.rs
+    printf 'pub use ::tlottie;\\npub use ::wallet_engine;\\npub use ::tinyasr;\\npub use ::tinylid;\\n' > src/lib.rs
     cargo add --path ../tlottie --features c-api
     cargo add --path ../wallet-engine
+    cargo add --path ../tinyasr --features c-api
+    cargo add --path ../tinylid --features c-api
     buildOneArch() {
         cargo rustc --lib --release \\
             --crate-type staticlib --crate-type cdylib \\
@@ -2053,13 +2109,18 @@ mac:
             --config "profile.release.codegen-units=1" \\
             --config "profile.release.panic='unwind'" \\
             --config "profile.release.package.tlottie.opt-level=3" \\
+            --config "profile.release.package.tinyasr.opt-level=3" \\
+            --config "profile.release.package.tinylid.opt-level=3" \\
+            --config "profile.release.build-override.strip=false" \\
             -- --print native-static-libs
     }
     buildOneArch aarch64-apple-darwin
     buildOneArch x86_64-apple-darwin
-    mkdir -p $USED_PREFIX/lib $USED_PREFIX/include/tlottie $USED_PREFIX/include/wallet_engine $USED_PREFIX/src/wallet_engine
+    mkdir -p $USED_PREFIX/lib $USED_PREFIX/include/tlottie $USED_PREFIX/include/wallet_engine $USED_PREFIX/include/tinyasr $USED_PREFIX/include/tinylid $USED_PREFIX/src/wallet_engine
     lipo -create target/aarch64-apple-darwin/release/libtdesktop_rust.a target/x86_64-apple-darwin/release/libtdesktop_rust.a -output $USED_PREFIX/lib/libtdesktop_rust.a
     cp ../tlottie/include/tlottie.h $USED_PREFIX/include/tlottie/tlottie.h
+    cp ../tinyasr/include/tinyasr.h $USED_PREFIX/include/tinyasr/tinyasr.h
+    cp ../tinylid/include/tinylid.h $USED_PREFIX/include/tinylid/tinylid.h
     cargo run --manifest-path ../wallet-engine/bindgen/cpp/bindgen/Cargo.toml --locked -- \\
         --library --out-dir $USED_PREFIX/include/wallet_engine \\
         target/aarch64-apple-darwin/release/libtdesktop_rust.dylib

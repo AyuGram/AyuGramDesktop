@@ -58,6 +58,7 @@ class SessionController;
 class PeerData;
 struct ClickHandlerContext {
 	FullMsgId itemId;
+	FullMsgId exactItemId;
 	// Is filled from sections.
 	Fn<HistoryView::ElementDelegate*()> elementDelegate;
 	base::weak_ptr<Window::SessionController> sessionWindow;
@@ -282,6 +283,8 @@ public:
 	explicit TonAddressClickHandler(QString address);
 
 	void onClick(ClickContext context) const override;
+	QString copyToClipboardText() const override;
+	QString copyToClipboardContextItemText() const override;
 	TextEntity getTextEntity() const override;
 
 private:
