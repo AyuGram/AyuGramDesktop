@@ -11,6 +11,24 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 namespace Media::View {
 
+struct RecognitionId {
+	uint64 sessionUniqueId = 0;
+	PhotoId photoId = 0;
+	DocumentId documentId = 0;
+
+	friend inline auto operator<=>(RecognitionId, RecognitionId) = default;
+};
+
+using RecognitionResult = Platform::TextRecognition::Result;
+using RecognitionCacheMap = base::flat_map<RecognitionId, RecognitionResult>;
+
+[[nodiscard]] RecognitionCacheMap *RecognitionCache();
+[[nodiscard]] RecognitionResult ScaleRecognitionResult(
+	RecognitionResult result,
+	QSize size);
+[[nodiscard]] QString RecognizedText(
+	const Platform::TextRecognition::Result &result);
+
 struct RecognitionPosition {
 	int item = -1;
 	int character = 0;
@@ -33,7 +51,8 @@ public:
 
 	void setSources(
 		not_null<const Result*> result,
-		not_null<const QImage*> image);
+		not_null<const QImage*> image,
+		Fn<int(int, qreal)> cursorAt = nullptr);
 
 	[[nodiscard]] RecognitionPosition positionAt(
 		QPoint position,
@@ -66,6 +85,7 @@ private:
 	[[nodiscard]] const std::vector<int> &charBounds(int index) const;
 	[[nodiscard]] std::vector<int> inkBounds(QRect line, int length) const;
 
+	Fn<int(int, qreal)> _cursorAt;
 	const Result *_result = nullptr;
 	const QImage *_image = nullptr;
 	RecognitionPosition _anchor;

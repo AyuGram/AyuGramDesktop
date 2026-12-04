@@ -48,9 +48,6 @@ public:
 		const QString &phone,
 		not_null<Window::SessionController*> controller);
 
-	bool isEnabled() const override;
-	not_null<QAction*> action() const override;
-
 	void handleKeyPress(not_null<QKeyEvent*> e) override;
 
 	[[nodiscard]] QString firstName() const;
@@ -66,7 +63,6 @@ private:
 	void prepare();
 	void paint(Painter &p);
 
-	const not_null<QAction*> _dummyAction;
 	const style::Menu &_st;
 	rpl::variable<PeerData*> _peer;
 	rpl::variable<bool> _loaded;
@@ -88,7 +84,6 @@ ResolvePhoneAction::ResolvePhoneAction(
 	const QString &phone,
 	not_null<Window::SessionController*> controller)
 : ItemBase(parent, st.menu)
-, _dummyAction(Ui::CreateChild<QAction>(parent))
 , _st(st.menu)
 , _api(&controller->session().mtp())
 , _height(rect::m::sum::v(st::groupCallJoinAsPadding)
@@ -286,14 +281,6 @@ void ResolvePhoneAction::prepare() {
 			- padding.right();
 		update();
 	}, lifetime());
-}
-
-bool ResolvePhoneAction::isEnabled() const {
-	return true;
-}
-
-not_null<QAction*> ResolvePhoneAction::action() const {
-	return _dummyAction;
 }
 
 QPoint ResolvePhoneAction::prepareRippleStartPosition() const {

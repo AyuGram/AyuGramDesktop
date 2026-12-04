@@ -11,23 +11,24 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/random.h"
 #include "base/unixtime.h"
 #include "chat_helpers/compose/compose_show.h"
+#include "data/stickers/data_stickers.h"
+#include "data/stickers/data_stickers_set.h"
 #include "data/data_document.h"
 #include "data/data_file_origin.h"
 #include "data/data_session.h"
-#include "data/stickers/data_stickers.h"
-#include "data/stickers/data_stickers_set.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "menu/menu_action_with_thumbnail.h"
 #include "storage/file_upload.h"
 #include "storage/localimageloader.h"
-#include "styles/style_menu_icons.h"
-#include "styles/style_widgets.h"
+#include "ui/widgets/menu/menu_add_action_callback.h"
+#include "ui/widgets/popup_menu.h"
 #include "ui/dynamic_thumbnails.h"
 #include "ui/rect.h"
-#include "ui/widgets/menu/menu_add_action_callback.h"
-#include "ui/widgets/menu/menu_common.h"
-#include "ui/widgets/popup_menu.h"
+
+#include "styles/style_boxes.h"
+#include "styles/style_menu_icons.h"
+#include "styles/style_widgets.h"
 
 namespace Api {
 namespace {
@@ -184,7 +185,7 @@ void FillChooseOwnedSetMenu(
 			? tr::lng_attach_failed(tr::now)
 			: err);
 	};
-	EnumerateOwnedSets(session, type, [&](not_null<Data::StickersSet*> set) {
+	const auto addSet = [&](not_null<Data::StickersSet*> set) {
 		const auto identifier = set->identifier();
 		const auto coverDocument = set->lookupThumbnailDocument();
 		auto thumbnail = coverDocument
@@ -220,18 +221,16 @@ void FillChooseOwnedSetMenu(
 				}),
 				crl::guard(session, failToast));
 		});
-		const auto rawAction = Ui::Menu::CreateAction(
-			menu.get(),
-			set->title,
-			handler);
 		auto item = base::make_unique_q<Menu::ActionWithThumbnail>(
 			menu->menu(),
 			menu->menu()->st(),
-			rawAction,
+			set->title,
+			handler,
 			std::move(thumbnail),
 			st::menuIconStickerAdd.width());
 		menu->addAction(std::move(item));
-	});
+	};
+	EnumerateOwnedSets(session, type, addSet);
 }
 
 } // namespace
@@ -320,7 +319,7 @@ void AddAddToStickerSetAction(
 		.fillSubmenu = [show, document](not_null<Ui::PopupMenu*> submenu) {
 			FillChooseStickerSetMenu(submenu, show, document);
 		},
-		.submenuSt = &st::popupMenuWithIcons,
+		.submenuSt = &st::ownedStickerSetsMenu,
 	});
 }
 
@@ -338,7 +337,7 @@ void AddAddToEmojiSetAction(
 		.fillSubmenu = [show, document](not_null<Ui::PopupMenu*> submenu) {
 			FillChooseEmojiSetMenu(submenu, show, document);
 		},
-		.submenuSt = &st::popupMenuWithIcons,
+		.submenuSt = &st::ownedStickerSetsMenu,
 	});
 }
 

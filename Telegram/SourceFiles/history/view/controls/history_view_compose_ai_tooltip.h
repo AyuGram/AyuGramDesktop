@@ -23,18 +23,18 @@ public:
 		not_null<QWidget*> parent,
 		not_null<Ui::RpWidget*> button,
 		rpl::producer<TextWithEntities> text,
-		base::const_string prefKey,
-		Fn<int()> widthProvider);
+		base::const_string prefKey);
 
 	void hideAndRemember();
 	void updateVisibility(bool buttonShown);
 	void updateGeometry();
 	void raise();
+	void hideFast();
+	void showFinished();
 
 private:
 	const not_null<Ui::RpWidget*> _button;
 	const base::const_string _prefKey;
-	const Fn<int()> _widthProvider;
 	base::unique_qptr<Ui::ImportantTooltip> _tooltip;
 	bool _shown = false;
 

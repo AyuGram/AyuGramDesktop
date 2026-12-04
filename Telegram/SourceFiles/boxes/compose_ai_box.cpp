@@ -10,11 +10,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_compose_with_ai.h"
 #include "apiwrap.h"
 #include "boxes/create_ai_tone_box.h"
-#include "core/shortcuts.h"
-#include "menu/menu_check_item.h"
-#include "settings/sections/settings_shortcuts.h"
-#include "ui/widgets/checkbox.h"
-#include "window/window_session_controller.h"
 #include "boxes/premium_preview_box.h"
 #include "boxes/share_box.h"
 #include "chat_helpers/compose/compose_show.h"
@@ -22,14 +17,15 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/application.h"
 #include "core/click_handler_types.h"
 #include "core/core_settings.h"
+#include "core/shortcuts.h"
 #include "core/ui_integration.h"
+#include "data/stickers/data_custom_emoji.h"
 #include "data/data_ai_compose_tones.h"
 #include "data/data_document.h"
 #include "data/data_file_origin.h"
 #include "data/data_msg_id.h"
 #include "data/data_session.h"
 #include "data/data_user.h"
-#include "data/stickers/data_custom_emoji.h"
 #include "info/channel_statistics/boosts/giveaway/boost_badge.h" // InfiniteRadialAnimationWidget.
 #include "iv/markdown/iv_markdown_article.h"
 #include "iv/markdown/iv_markdown_article_scroll_forwarder.h"
@@ -42,7 +38,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/session/session_show.h"
 #include "main/main_app_config.h"
 #include "main/main_session.h"
+#include "menu/menu_check_item.h"
 #include "settings/sections/settings_premium.h"
+#include "settings/sections/settings_shortcuts.h"
 #include "spellcheck/platform/platform_language.h"
 #include "ui/boxes/about_cocoon_box.h"
 #include "ui/boxes/choose_language_box.h"
@@ -53,23 +51,26 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/effects/ripple_animation.h"
 #include "ui/effects/skeleton_animation.h"
 #include "ui/layers/generic_box.h"
-#include "ui/painter.h"
-#include "ui/ui_utility.h"
 #include "ui/text/custom_emoji_helper.h"
 #include "ui/text/custom_emoji_text_badge.h"
 #include "ui/text/text_extended_data.h"
 #include "ui/text/text_utilities.h"
-#include "ui/vertical_list.h"
-#include "ui/wrap/slide_wrap.h"
-#include "ui/wrap/vertical_layout.h"
+#include "ui/widgets/fields/input_field.h"
+#include "ui/widgets/menu/menu_action.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/checkbox.h"
-#include "ui/widgets/fields/input_field.h"
+#include "ui/widgets/checkbox.h"
 #include "ui/widgets/labels.h"
-#include "ui/widgets/menu/menu_action.h"
 #include "ui/widgets/popup_menu.h"
 #include "ui/widgets/tooltip.h"
+#include "ui/wrap/slide_wrap.h"
+#include "ui/wrap/vertical_layout.h"
+#include "ui/painter.h"
+#include "ui/ui_utility.h"
+#include "ui/vertical_list.h"
 #include "window/themes/window_theme.h"
+#include "window/window_session_controller.h"
+
 #include "styles/style_basic.h"
 #include "styles/style_boxes.h"
 #include "styles/style_chat_helpers.h"
@@ -2050,30 +2051,10 @@ void ComposeAiContent::showError(const QString &error) {
 	updateTitles();
 	notifyReadyChanged();
 	refreshLayout();
-	if (error == u"AICOMPOSE_FLOOD_PREMIUM"_q) {
-		const auto show = Main::MakeSessionShow(
-			_box->uiShow(),
-			_session);
-		Settings::ShowPremiumPromoToast(
-			show,
-			ChatHelpers::ResolveWindowDefault(),
-			tr::lng_ai_compose_flood_text(
-				tr::now,
-				lt_link,
-				tr::link(tr::lng_ai_compose_flood_link(tr::now, tr::bold)),
-				tr::rich),
-			u"ai_compose"_q);
-		if (_premiumFlood) {
-			_premiumFlood();
-		}
-		return;
-	} else if (error == u"INPUT_TEXT_TOO_LONG"_q) {
-		_box->showToast(tr::lng_ai_compose_error_too_long(tr::now));
-		return;
+	ShowComposeAiError(Main::MakeSessionShow(_box->uiShow(), _session), error);
+	if (error == u"AICOMPOSE_FLOOD_PREMIUM"_q && _premiumFlood) {
+		_premiumFlood();
 	}
-	_box->showToast(error.isEmpty()
-		? tr::lng_ai_compose_error(tr::now)
-		: error);
 }
 
 void ComposeAiContent::notifyLoadingChanged() {
@@ -2320,11 +2301,11 @@ void ComposeAiBox(not_null<Ui::GenericBox*> box, ComposeAiBoxArgs &&args) {
 					auto item = base::make_unique_q<Menu::ItemWithCheck>(
 						(*contextMenu)->menu(),
 						st::popupMenuWithIcons.menu,
-						Ui::CreateChild<QAction>(
-							(*contextMenu)->menu().get()),
+						QString(),
+						nullptr,
 						nullptr,
 						nullptr);
-					item->action()->setText(label);
+					item->setText(label);
 					item->init(checked);
 					item->checkView()->checkedChanges(
 					) | rpl::on_next([=](bool toggled) {
@@ -2365,17 +2346,12 @@ void ComposeAiBox(not_null<Ui::GenericBox*> box, ComposeAiBoxArgs &&args) {
 			(*contextMenu)->addAction(base::make_unique_q<Ui::Menu::Action>(
 				(*contextMenu)->menu(),
 				st::menuWithIconsAttention,
-				Ui::Menu::CreateAction(
-					(*contextMenu)->menu().get(),
-					toneCopy.creator
-						? tr::lng_ai_compose_tone_delete(tr::now)
-						: tr::lng_ai_compose_tone_remove(tr::now),
-					[=] {
-						ConfirmDeleteAiTone(
-							box->uiShow(),
-							session,
-							toneCopy);
-					}),
+				toneCopy.creator
+					? tr::lng_ai_compose_tone_delete(tr::now)
+					: tr::lng_ai_compose_tone_remove(tr::now),
+				[=] {
+					ConfirmDeleteAiTone(box->uiShow(), session, toneCopy);
+				},
 				&st::menuIconDeleteAttention,
 				&st::menuIconDeleteAttention));
 			(*contextMenu)->popup(globalPos);
@@ -2610,6 +2586,28 @@ void ShowComposeAiBox(
 		std::shared_ptr<Ui::Show> show,
 		ComposeAiBoxArgs &&args) {
 	show->show(Box(ComposeAiBox, std::move(args)));
+}
+
+void ShowComposeAiError(
+		std::shared_ptr<Main::SessionShow> show,
+		const QString &error) {
+	if (error == u"AICOMPOSE_FLOOD_PREMIUM"_q) {
+		Settings::ShowPremiumPromoToast(
+			show,
+			ChatHelpers::ResolveWindowDefault(),
+			tr::lng_ai_compose_flood_text(
+				tr::now,
+				lt_link,
+				tr::link(tr::lng_ai_compose_flood_link(tr::now, tr::bold)),
+				tr::rich),
+			u"ai_compose"_q);
+	} else if (error == u"INPUT_TEXT_TOO_LONG"_q) {
+		show->showToast(tr::lng_ai_compose_error_too_long(tr::now));
+	} else {
+		show->showToast(error.isEmpty()
+			? tr::lng_ai_compose_error(tr::now)
+			: error);
+	}
 }
 
 } // namespace HistoryView::Controls

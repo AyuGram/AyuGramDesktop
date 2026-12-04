@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
+class QTouchEvent;
 class QWheelEvent;
 
 namespace Ui {
@@ -28,6 +29,13 @@ struct SwipeHandlerFinishData {
 	crl::time reachRatioDuration = 0;
 	bool keepRatioWithinRange = false;
 	bool provideReachOutRatio = false;
+	bool updateBeforeFinish = false;
+};
+
+struct SwipeHandoff {
+	Fn<bool()> owned;
+	Fn<bool(not_null<QTouchEvent*>)> swipe;
+	Fn<void()> lost;
 };
 
 using Scroll = std::variant<
@@ -41,6 +49,7 @@ struct SwipeHandlerArgs {
 	Fn<void(SwipeContextData)> update;
 	Fn<SwipeHandlerFinishData(SwipeHandlerInitData)> init;
 	rpl::producer<bool> dontStart = nullptr;
+	SwipeHandoff handoff;
 	Fn<bool(not_null<QWheelEvent*>)> skipWheelEvent;
 	rpl::lifetime *onLifetime = nullptr;
 };

@@ -7,12 +7,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
-#include "data/data_peer.h"
-#include "data/data_pts_waiter.h"
-#include "data/data_location.h"
 #include "data/data_chat_participant_status.h"
 #include "data/data_community.h"
+#include "data/data_location.h"
+#include "data/data_peer.h"
 #include "data/data_peer_bot_commands.h"
+#include "data/data_pts_waiter.h"
 #include "data/data_user_names.h"
 
 class ChannelData;
@@ -90,6 +90,7 @@ enum class ChannelDataFlag : uint64 {
 	Community = (1ULL << 46),
 	CommunityCollapsed = (1ULL << 47),
 	HasWelcomeMessages = (1ULL << 48),
+	InNews = (1ULL << 49),
 
 	AyuNoForwards = (1ULL << 63),
 };
@@ -261,6 +262,16 @@ public:
 	}
 	[[nodiscard]] bool amIn() const {
 		return !isForbidden() && !haveLeft() && !isCommunity();
+	}
+	[[nodiscard]] bool inNews() const {
+		return (flags() & Flag::InNews)
+			&& haveLeft()
+			&& isBroadcast()
+			&& !isForbidden()
+			&& !isCommunity();
+	}
+	[[nodiscard]] bool amParticipant() const {
+		return amIn() || inNews();
 	}
 	[[nodiscard]] bool addsSignature() const {
 		return flags() & Flag::Signatures;

@@ -9,8 +9,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "base/timer.h"
 #include "chat_helpers/compose/compose_show.h"
-#include "data/data_chat_participant_status.h"
-#include "data/data_report.h"
 #include "dialogs/dialogs_key.h"
 #include "mtproto/sender.h"
 #include "settings/settings_type.h"
@@ -30,6 +28,7 @@ enum class WindowLayout;
 namespace Data {
 struct StoriesContext;
 struct DrawToReplyRequest;
+struct ReportInput;
 class SavedMessages;
 enum class StorySourcesList : uchar;
 } // namespace Data
@@ -113,6 +112,7 @@ using GifPauseReasons = ChatHelpers::PauseReasons;
 
 class SectionMemento;
 class SectionWidget;
+class Columns;
 class Controller;
 class FiltersMenu;
 class ChatPreviewManager;
@@ -217,6 +217,8 @@ struct SectionShow {
 	bool dropSameFromStack = false;
 	bool allowDuplicateInStack = false;
 	bool slideFromBottom = false;
+	bool silentMissingMessage = false;
+	bool fromNews = false;
 	Origin origin;
 
 };
@@ -242,6 +244,7 @@ public:
 	virtual not_null<SessionController*> parentController() = 0;
 
 	void showPeerByLink(const PeerByLinkInfo &info);
+	void showPeerByLink(not_null<PeerData*> peer);
 
 	void showRepliesForMessage(
 		not_null<History*> history,
@@ -342,6 +345,10 @@ protected:
 	void fullInfoLoadedHook(not_null<PeerData*> peer);
 
 private:
+	void resolveContactToken(
+		const QString &token,
+		Fn<void(not_null<PeerData*>)> done);
+	void cancelContactTokenResolve();
 	void resolvePhone(
 		const QString &phone,
 		Fn<void(not_null<PeerData*>)> done);
@@ -370,9 +377,15 @@ private:
 	void showPeerByLinkResolved(
 		not_null<PeerData*> peer,
 		const PeerByLinkInfo &info);
+	void loadAndShowBotTopic(
+		not_null<History*> history,
+		MsgId rootId,
+		MsgId commentId,
+		const SectionShow &params);
 	void joinVoiceChatFromLink(
 		not_null<PeerData*> peer,
 		const PeerByLinkInfo &info);
+	void openBotMenuApp(not_null<UserData*> bot);
 
 	void applyBoost(
 		not_null<ChannelData*> channel,
@@ -387,11 +400,16 @@ private:
 	MTP::Sender _api;
 
 	mtpRequestId _resolveRequestId = 0;
+	mtpRequestId _contactTokenRequestId = 0;
+	QString _contactToken;
+	Fn<void(not_null<PeerData*>)> _contactTokenDone;
 	PeerData *_waitingDirectChannel = nullptr;
+	UserData *_waitingBotMenuApp = nullptr;
 
 	History *_showingRepliesHistory = nullptr;
 	MsgId _showingRepliesRootId = 0;
 	mtpRequestId _showingRepliesRequestId = 0;
+	int _botTopicLoads = 0;
 
 	ChannelData *_boostStateResolving = nullptr;
 	int _boostsToLift = 0;
@@ -422,6 +440,7 @@ public:
 	[[nodiscard]] rpl::producer<> imeCompositionStarts() const;
 	[[nodiscard]] not_null<MainWidget*> content() const;
 	[[nodiscard]] Adaptive &adaptive() const;
+	[[nodiscard]] Columns &columns() const;
 	[[nodiscard]] ChatHelpers::EmojiInteractions &emojiInteractions() const {
 		return *_emojiInteractions;
 	}
@@ -471,6 +490,9 @@ public:
 	void closeCommunity();
 	const rpl::variable<Data::CommunityInfo*> &openedCommunity() const;
 
+	void openNews();
+	void closeNews();
+
 	void setActiveChatEntry(Dialogs::RowDescriptor row);
 	void setActiveChatEntry(Dialogs::Key key);
 	Dialogs::RowDescriptor activeChatEntryCurrent() const;
@@ -483,8 +505,6 @@ public:
 
 	void setDialogsEntryState(Dialogs::EntryState state);
 	[[nodiscard]] Dialogs::EntryState dialogsEntryStateCurrent() const;
-	[[nodiscard]] auto dialogsEntryStateValue() const
-		-> rpl::producer<Dialogs::EntryState>;
 	bool switchInlineQuery(
 		Dialogs::EntryState to,
 		not_null<UserData*> bot,
@@ -600,7 +620,8 @@ public:
 		bool showInMediaView,
 		MessageContext message,
 		const Data::StoriesContext *stories = nullptr,
-		std::optional<TimeId> videoTimestampOverride = {});
+		std::optional<TimeId> videoTimestampOverride = {},
+		Fn<void()> opened = nullptr);
 	bool openSharedStory(HistoryItem *item);
 	bool openFakeItemStory(
 		FullMsgId fakeItemId,
@@ -759,6 +780,10 @@ public:
 private:
 	struct CachedThemeKey;
 	struct CachedTheme;
+	struct ChatEntryHistoryItem {
+		Dialogs::RowDescriptor row;
+		base::weak_ptr<Data::Thread> thread;
+	};
 
 	void init();
 	void setupShortcuts();
@@ -766,13 +791,14 @@ private:
 	void checkOpenedFilter();
 	void suggestArchiveAndMute();
 	void activateFirstChatsFilter();
+	void applyActiveChatsFilter(FilterId id);
 
 	int minimalThreeColumnWidth() const;
 	int countDialogsWidthFromRatio(int bodyWidth) const;
 	int countThirdColumnWidthFromRatio(int bodyWidth) const;
 	struct ShrinkResult {
-		int dialogsWidth;
-		int thirdWidth;
+		int dialogsWidth = 0;
+		int thirdWidth = 0;
 	};
 	ShrinkResult shrinkDialogsAndThirdColumns(
 		int dialogsWidth,
@@ -854,11 +880,14 @@ private:
 	rpl::lifetime _activeHistoryLifetime;
 	rpl::variable<bool> _mainSectionShown = false;
 	rpl::variable<bool> _chatsForceDisplayWide = false;
-	std::deque<Dialogs::RowDescriptor> _chatEntryHistory;
+	std::deque<ChatEntryHistoryItem> _chatEntryHistory;
 	int _chatEntryHistoryPosition = -1;
 	bool _filtersActivated = false;
+	bool _extendingForThirdSection = false;
 
 	rpl::variable<Dialogs::EntryState> _dialogsEntryState;
+	// A topic or sublist can be freed without a destroyed() event.
+	base::weak_ptr<Data::Thread> _dialogsEntryThread;
 
 	base::Timer _invitePeekTimer;
 

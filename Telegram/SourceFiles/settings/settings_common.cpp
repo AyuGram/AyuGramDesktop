@@ -13,19 +13,20 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "settings/settings_key_navigation.h"
 #include "ui/effects/animations.h"
 #include "ui/effects/premium_graphics.h"
-#include "ui/effects/premium_top_bar.h"
-#include "ui/painter.h"
-#include "ui/rect.h"
-#include "ui/search_field_controller.h"
+#include "ui/effects/premium_star_particles.h"
+#include "ui/text/text_entity.h"
+#include "ui/widgets/fields/input_field.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/checkbox.h"
 #include "ui/widgets/continuous_sliders.h"
 #include "ui/widgets/elastic_scroll.h"
-#include "ui/widgets/fields/input_field.h"
 #include "ui/widgets/labels.h"
 #include "ui/widgets/scroll_area.h"
 #include "ui/wrap/vertical_layout.h"
-#include "ui/text/text_entity.h"
+#include "ui/painter.h"
+#include "ui/rect.h"
+#include "ui/search_field_controller.h"
+
 #include "styles/style_edit_peer_members.h"
 #include "styles/style_info.h"
 #include "styles/style_menu_icons.h"
@@ -33,6 +34,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_widgets.h"
 
 #include <QAction>
+#include <QtSvg/QSvgRenderer>
 
 namespace Settings {
 namespace {
@@ -463,6 +465,7 @@ object_ptr<Button> CreateButtonWithIcon(
 		IconDescriptor &&descriptor) {
 	auto result = object_ptr<Button>(parent, std::move(text), st);
 	const auto button = result.data();
+	button->setAllowTextLines();
 	if (descriptor) {
 		AddButtonIcon(button, st, std::move(descriptor));
 	}
@@ -492,41 +495,68 @@ void CreateRightLabel(
 		button.get(),
 		st.rightLabel);
 	name->show();
+	const auto layout = [=, &st](const QString &buttonText) {
+		const auto full = button->width()
+			- st.padding.left()
+			- st.padding.right()
+			- st::settingsButtonRightSkip;
+		const auto textWidth = st.style.font->width(buttonText);
+		const auto natural = name->textMaxWidth();
+		auto widestWord = 0;
+		for (const auto &word : buttonText.split(' ', Qt::SkipEmptyParts)) {
+			widestWord = std::max(widestWord, st.style.font->width(word));
+		}
+
+		// WHY: the value is never cut for a long label: the label wraps
+		// instead (when the button allows it), keeping its widest word and
+		// a third of the row, or the value moves under it when even that fails.
+		const auto labelMin = std::max(widestWord, full / 3);
+		const auto sideBySide = (textWidth + natural <= full)
+			|| (natural <= full - labelMin);
+		name->resizeToNaturalWidth(sideBySide
+			? natural
+			: (full + st.padding.right()));
+		auto padding = st.padding;
+		if (sideBySide) {
+			padding.setRight(padding.right()
+				+ st::settingsButtonRightSkip
+				+ name->width());
+		} else {
+			padding.setBottom(padding.bottom() + name->height());
+		}
+		button->setPaddingOverride(padding);
+		const auto single = st.padding.top()
+			+ st.height
+			+ st.padding.bottom();
+		name->moveToRight(
+			st::settingsButtonRightSkip,
+			(sideBySide
+				? (st.padding.top() + (button->height() - single) / 2)
+				: (button->height() - st.padding.bottom() - name->height())));
+	};
 	if (v::text::is_plain(label)) {
 		rpl::combine(
-			button->widthValue(),
+			button->sizeValue(),
 			std::move(buttonText),
 			v::text::take_plain(std::move(label))
-		) | rpl::on_next([=, &st](
-				int width,
+		) | rpl::on_next([=](
+				QSize,
 				const QString &button,
 				const QString &text) {
-			const auto available = width
-				- st.padding.left()
-				- st.padding.right()
-				- st.style.font->width(button)
-				- st::settingsButtonRightSkip;
 			name->setText(text);
-			name->resizeToNaturalWidth(available);
-			name->moveToRight(st::settingsButtonRightSkip, st.padding.top());
+			layout(button);
 		}, name->lifetime());
 	} else if (v::text::is_marked(label)) {
 		rpl::combine(
-			button->widthValue(),
+			button->sizeValue(),
 			std::move(buttonText),
 			v::text::take_marked(std::move(label))
-		) | rpl::on_next([=, &st](
-				int width,
+		) | rpl::on_next([=](
+				QSize,
 				const QString &button,
 				const TextWithEntities &text) {
-			const auto available = width
-				- st.padding.left()
-				- st.padding.right()
-				- st.style.font->width(button)
-				- st::settingsButtonRightSkip;
 			name->setMarkedText(text, context);
-			name->resizeToNaturalWidth(available);
-			name->moveToRight(st::settingsButtonRightSkip, st.padding.top());
+			layout(button);
 		}, name->lifetime());
 	}
 	name->setAttribute(Qt::WA_TransparentForMouseEvents);
@@ -693,7 +723,11 @@ LottieIcon CreateLottieIcon(
 
 	}, raw->lifetime());
 
-	return { .widget = std::move(object), .animate = std::move(animate) };
+	return {
+		.widget = std::move(object),
+		.animate = std::move(animate),
+		.animating = [=] { return icon->animating(); },
+	};
 }
 
 SliderWithLabel MakeSliderWithLabel(
@@ -772,32 +806,8 @@ void AddPremiumStar(
 	const auto &buttonSt = button->st();
 	const auto fullHeight = buttonSt.height
 		+ rect::m::sum::v(buttonSt.padding);
-	using MiniStars = Ui::Premium::ColoredMiniStars;
-	const auto ministars = button->lifetime().make_state<MiniStars>(
-		ministarsContainer,
-		false);
-	ministars->setColorOverride(stops);
-
-	const auto isPausedValue
-		= button->lifetime().make_state<rpl::variable<bool>>(isPaused());
-	isPausedValue->value() | rpl::on_next([=](bool value) {
-		ministars->setPaused(value);
-	}, ministarsContainer->lifetime());
-
-	ministarsContainer->paintRequest(
-	) | rpl::on_next([=] {
-		(*isPausedValue) = isPaused();
-		auto p = QPainter(ministarsContainer);
-		{
-			constexpr auto kScale = 0.35;
-			const auto r = ministarsContainer->rect();
-			p.translate(r.center());
-			p.scale(kScale, kScale);
-			p.translate(-r.center());
-		}
-		// remove cringe stars animation
-		// ministars->paint(p);
-	}, ministarsContainer->lifetime());
+	// remove cringe stars animation
+	ministarsContainer->resize(fullHeight, fullHeight);
 
 	const auto badge = Ui::CreateChild<Ui::RpWidget>(button.get());
 
@@ -830,12 +840,10 @@ void AddPremiumStar(
 				+ (st::menuIconShop.width() - badge->width()) / 2,
 			(s.height() - badge->height()) / 2);
 		ministarsContainer->moveToLeft(
-			badge->x() - (fullHeight - badge->height()) / 2,
+			button->st().iconLeft
+				+ (st::menuIconShop.width() - fullHeight) / 2,
 			0);
 	}, badge->lifetime());
-
-	ministarsContainer->resize(fullHeight, fullHeight);
-	ministars->setCenter(ministarsContainer->rect());
 }
 
 SectionSearchRow CreateSectionSearchRow(

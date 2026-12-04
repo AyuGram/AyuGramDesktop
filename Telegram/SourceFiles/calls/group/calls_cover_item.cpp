@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "calls/group/calls_cover_item.h"
 
 #include "boxes/peers/prepare_short_info_box.h"
+
 #include "styles/style_calls.h"
 #include "styles/style_info.h"
 
@@ -28,7 +29,6 @@ CoverItem::CoverItem(
 	std::move(status),
 	std::move(userpic.value),
 	[] { return false; })
-, _dummyAction(new QAction(parent))
 , _st(st) {
 	setPointerCursor(false);
 
@@ -39,10 +39,6 @@ CoverItem::CoverItem(
 	_cover.widget()->move(0, 0);
 	_cover.moveRequests(
 	) | rpl::on_next(userpic.move, lifetime());
-}
-
-not_null<QAction*> CoverItem::action() const {
-	return _dummyAction;
 }
 
 bool CoverItem::isEnabled() const {
@@ -62,8 +58,7 @@ AboutItem::AboutItem(
 , _text(base::make_unique_q<Ui::FlatLabel>(
 	this,
 	rpl::single(std::move(about)),
-	st::groupCallMenuAbout))
-, _dummyAction(new QAction(parent)) {
+	st::groupCallMenuAbout)) {
 	setPointerCursor(false);
 
 	_text->setSelectable(true);
@@ -88,10 +83,6 @@ AboutItem::AboutItem(
 	fitToMenuWidth();
 	enableMouseSelecting();
 	enableMouseSelecting(_text.get());
-}
-
-not_null<QAction*> AboutItem::action() const {
-	return _dummyAction;
 }
 
 bool AboutItem::isEnabled() const {
