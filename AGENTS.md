@@ -20,13 +20,55 @@ L:\Telegram\ThirdParty\         # Build tools (NuGet, Python, etc.)
 
 Dependencies are located relative to the repository: `../Libraries`, `../win64/Libraries`, or `../ThirdParty`.
 
+## Dependency backports
+
+For explicitly requested dependency updates and backports, use the dependency
+repositories' `master` branches directly. Do not create `codex/*` or other topic
+branches in `Libraries/patches`, `Libraries/tg_owt`, or `Libraries/tg_angle`.
+The scheduled dependency monitor remains advisory and does not implement fixes.
+
+- Before editing each dependency repository, inspect its working tree and
+  current branch, fetch `origin`, and verify that the checkout is on `master`,
+  tracks `origin/master`, and is synchronized with the fetched remote branch.
+  Switch to `master` when necessary and fast-forward it when possible. Review
+  divergence before integrating it; preserve unrelated edits, untracked library
+  checkouts and local commits. Do not reset them away or publish unrelated local
+  commits implicitly.
+- Commit fixes to our copied dependencies, including WebRTC and ANGLE, directly
+  in `tg_owt` and `tg_angle`. For external dependencies such as Qt and FFmpeg,
+  commit patch files to `Libraries/patches` and apply them consistently through
+  the applicable prepare, Docker and Snap recipes. Keep intentional differences
+  between platform versions and do not add patch copies inside tdesktop.
+- Keep each independent fix in a separate commit and retain its upstream
+  provenance. Review applicability, prerequisites and patch interactions before
+  committing. Compare the fully patched source with the upstream maintenance
+  branch, including callers and ownership on each affected backend, as described
+  in `.agents/skills/dependency-watch/references/release-trust.md`. Respect the
+  requested validation scope; do not rebuild dependencies unless the user
+  explicitly requests it.
+- Push `master` to `origin/master` without force, fetch again and verify that
+  every new dependency commit is reachable from the published `origin/master`.
+  Only then update the applicable tdesktop revisions to those published SHAs.
+  If integration changes a SHA, update every recipe that consumed the old one.
+  A commit available only on a local or topic branch is not a finished update.
+
 ## Build Configuration
 
 ### Build Commands
 
+Every configure, build or compile an agent starts in this checkout, of `out/`
+or any other tree, runs the build-reservation wait on the line before it:
+`python3 .agents/skills/process-inbox/scripts/workspace.py build-wait` (with
+`python` where that is the host's Python 3). It returns at once, silently,
+when no build reservation is held on this host; otherwise it waits until the
+timing leg holding one (`.agents/shared/test-loop.md`) releases it or it
+expires, at most 20 minutes, and it always exits 0. Allow for that in a
+foreground command's timeout, or run the guarded sequence in the background.
+
 **From repository root, run:**
 
 ```bash
+python3 .agents/skills/process-inbox/scripts/workspace.py build-wait
 cmake --build out --config Debug --target Telegram
 ```
 
@@ -35,15 +77,74 @@ That's it. The `out/` directory is already configured. The executable will be at
 **From WSL, run through the Linux Docker build environment:**
 
 ```bash
+python3 .agents/skills/process-inbox/scripts/workspace.py build-wait
 Telegram/build/docker/centos_env/build_debug.sh
 ```
 
-**Important:** When running cmake from a shell that doesn't support `cd`, use quoted absolute paths:
-```bash
-cmake --build "l:\Telegram\tx64\out" --config Debug --target Telegram
+On a Windows machine the build reservation is the native Windows one. A WSL
+checkout exports `TDESKTOP_WINDOWS_BUILD_WAIT` once, in the startup file a
+login shell reads (for Bash, the first readable file of `~/.bash_profile`,
+`~/.bash_login`, `~/.profile`, in Bash's login order), as the absolute WSL
+path of an executable shim (the path alone, run without a shell) that `exec`s
+a native Windows Python with the absolute Windows path of a native checkout's
+`.agents\skills\process-inbox\scripts\workspace.py` and `build-wait`. When that
+checkout's sibling `ai-tdesktop` is not the one the timing campaigns use, the
+shim also sets the Windows `AI_TDESKTOP_ROOT` and passes it through `WSLENV`
+with `/w` (the commented line). `build-wait` in WSL runs the shim first, then
+its own check; when the setting is missing or unusable or the shim fails, it
+prints a diagnostic and goes on. From Windows, run the wait and the build
+through `wsl.exe --shell-type login`, as "## Working from Codex on Windows +
+WSL" shows; a plain `wsl.exe ... -- <command>` does not read that file.
+
+```sh
+#!/bin/sh
+# export AI_TDESKTOP_ROOT='WINDOWS_AI_TDESKTOP_ROOT' WSLENV="${WSLENV:+$WSLENV:}AI_TDESKTOP_ROOT/w"
+exec "/mnt/DRIVE/PYTHON_DIR/python.exe" 'WINDOWS_SOURCE_ROOT\.agents\skills\process-inbox\scripts\workspace.py' build-wait
 ```
 
-**Never build Release** - it's extremely heavy and not needed for testing changes.
+**Important:** On native Windows, when running cmake from a shell that doesn't
+support `cd`, use quoted absolute paths. Both `SOURCE_ROOT` are the same
+absolute checkout path:
+
+```powershell
+python "SOURCE_ROOT\.agents\skills\process-inbox\scripts\workspace.py" build-wait
+cmake --build "SOURCE_ROOT\out" --config Debug --target Telegram
+```
+
+**Test changes with Debug builds.** Build Release only to measure
+performance, and only without link-time optimization: `out/CMakeCache.txt`
+must read `DESKTOP_APP_ENABLE_LTO:BOOL=OFF` before the build, and nothing may
+configure it ON. Build it with:
+
+```bash
+python3 .agents/skills/process-inbox/scripts/workspace.py build-wait
+cmake --build out --config Release --target Telegram
+```
+
+The app lands in `out/Release`. To drive it with the `-testagent` harness,
+follow "Release builds with the harness" in
+`Telegram/SourceFiles/test/docs/launch.md`; on macOS reconfigure with
+`env -u QT cmake -S . -B out -DTDESKTOP_RELEASE_TEST_HARNESS=ON`, and switch it
+back OFF the same way when the measurement is done. A Release build never
+replaces the Debug build that proves a change compiles.
+
+**On macOS, never run an Xcode clean against `out/`** - not `--target clean`,
+not `--clean-first` with any target, not `xcodebuild ... clean` and not a
+Clean in the Xcode app. Xcode's build-products folder for `Telegram` is
+`out/Debug`, which also holds the portable account folders. When `out/Debug`
+carries the `com.apple.xcode.CreatedByBuildSystem` extended attribute,
+`--target clean` deletes `out/Debug` with every folder in it, and
+`--target Telegram --clean-first` does the same before it builds. Without the
+attribute, `--target clean` refuses to delete `out/Debug` and ends
+`** CLEAN FAILED **` (exit 65). It ends the same way when it refuses only
+another, unmarked products folder and deletes a marked `out/Debug`, so exit 65
+alone does not prove that `out/Debug` survived. To force a full recompile,
+follow the `out/build` deletion in "### Forcing a full recompile on macOS"
+under "## Troubleshooting" exactly as written there, its precondition and its
+checks before and after the rebuild included. Never mark `out/Debug` deletable
+with `xattr -w com.apple.xcode.CreatedByBuildSystem true`, as the note in
+Xcode's refusal suggests, and never move, rename or remove any `out/Debug`
+entry to make a clean succeed.
 
 ## Platform-Specific Requirements
 
@@ -103,38 +204,67 @@ older `kKeysCount`. The characteristic failure is:
   `Lang::Instance::applyValue()`, `fillFromSerialized()`, and
   `Local::readLangPack()`.
 
-If this exact startup failure repeats twice, do not change the implementation
-or portable account. Stop only this checkout's exact Telegram
-process. Because Xcode's `CONFIGURATION_BUILD_DIR` is `out/Debug`, make a
-safety copy of every existing portable folder outside `out/` before cleaning:
+If this exact startup failure repeats twice, do not change the implementation,
+test overlay, or portable account. Rebuild every object once by following the
+`out/build` deletion in "### Forcing a full recompile on macOS" exactly as
+written there, its precondition and checks included, never with an Xcode clean
+(see the macOS statement in "### Build Commands" under
+"## Build Configuration"). Then rerun the same test once. If the signature
+persists after that clean rebuild, continue normal crash diagnosis or report
+the blocker. Do not loop clean rebuilds.
+
+### Forcing a full recompile on macOS
+
+Start only when no build of this checkout is running and this checkout's exact
+Telegram process is stopped. Never stop any other process for this procedure.
+Outside the autonomous `continue` / `perform-task` workflow, stopping that
+process follows "### Build output locks": the user may be testing it, so ask
+the user first and never terminate it without explicit permission. Then
+rebuild every object by deleting the intermediate tree `out/build`, never with
+an Xcode clean (see the macOS statement in "### Build Commands" under
+"## Build Configuration").
+
+The generated project keeps every intermediate (object files, precompiled
+headers and Xcode's build database) under `out/build`, its `SYMROOT`, and
+only build products in `out/Debug` and the other per-target `Debug` folders.
+Deleting `out/build` therefore works the same whether or not `out/Debug`
+carries the `com.apple.xcode.CreatedByBuildSystem` attribute, and it touches
+nothing in `out/Debug`. From the repository root, record what `out/Debug`
+holds, delete the intermediates and confirm that `out/build` is gone:
 
 ```bash
-portable_backup_root="$(mktemp -d "${TMPDIR:-/tmp}/tdesktop-portable-clean.XXXXXX")"
-for portable_name in \
-  TelegramForcePortable \
-  test_TelegramForcePortable \
-  real_TelegramForcePortable; do
-  if [ -d "out/Debug/$portable_name" ]; then
-    ditto "out/Debug/$portable_name" "$portable_backup_root/$portable_name"
-  fi
-done
+test -d out/Telegram.xcodeproj &&
+  ls -A out/Debug | sort > out/language-rebuild-mark.txt &&
+  rm -rf out/build &&
+  test ! -e out/build &&
+  echo 'out/build is gone'
 ```
 
-Require every expected backup copy to exist before continuing. Then perform
-one full Xcode Debug clean and rebuild:
+It must print `out/build is gone`: no intermediate object survived. Object
+files elsewhere in `out/`, such as CMake's compiler checks or a release
+build's tree, belong to other builds; leave them alone. This step has no
+accepted failure: an error, other output or no output stops the procedure.
+Then run one full Debug rebuild, which has to compile every object again:
 
 ```bash
-cmake --build out --config Debug --target clean
+python3 .agents/skills/process-inbox/scripts/workspace.py build-wait
 cmake --build out --config Debug --target Telegram
 ```
 
-Afterward, restore a portable folder from the backup only when its original
-path is missing; never overwrite a folder that survived the clean. Verify all
-three original folder names that existed before the clean are present, keep
-the backup until the rebuilt app completes one successful launch, and record
-its path if the run stops before verification. Then rerun the same test once.
-If the signature persists after that clean rebuild, continue normal crash
-diagnosis or report the blocker. Do not loop clean rebuilds.
+It must end `** BUILD SUCCEEDED **`. Then check that the rebuild compiled every
+object and that nothing in `out/Debug` was lost:
+
+```bash
+test -f out/language-rebuild-mark.txt &&
+  find out/build -name '*.o' ! -newer out/language-rebuild-mark.txt | wc -l &&
+  find out/build -name '*.o' | wc -l &&
+  ls -A out/Debug | sort | comm -23 out/language-rebuild-mark.txt -
+```
+
+It must print `0` (no object file is older than the mark written before
+`out/build` was deleted), then a nonzero object count, and nothing else (every
+entry `out/Debug` held before is still there). Anything else stops the
+procedure; report what it printed.
 
 ### Build output locks
 
@@ -144,8 +274,17 @@ user to close that checkout's Telegram/debugger before rebuilding.
 
 ## Best Practices
 
-1. **Always use Debug builds** - Release builds are extremely heavy
-2. **Don't build Release configuration** - it's too heavy for testing
+1. **Always use Debug builds** to build and test changes
+2. **Build Release only to measure performance**, without LTO, as
+   "### Build Commands" describes
+
+## Remote CI Build Validation (private-ci)
+
+Fast Debug build checks on Depot.dev (`.github/workflows/private-ci.yml`) run on
+`private-ci/<slug>` branches. Strictly on-demand: never push or babysit CI unless
+the user explicitly asks. Track with `gh run watch`, inspect with
+`gh run view --log-failed`. Amend your commit on your own build error; make a
+separate commit if broken by upstream. Delete the remote branch when green.
 
 ## Debug-Only Code
 
@@ -164,6 +303,17 @@ publication at a construction seam).
 - Exceptions exist — a few `#ifdef _DEBUG` hooks are deliberately kept in
   production files — but they are exceptions and each new one needs a solid,
   stated reason. "The test needed it" is not one.
+
+## Harness documentation
+
+Keep `Telegram/SourceFiles/test/README.md` a short mandatory guide, under
+8 KiB. When adding or changing a harness helper, follow
+`Telegram/SourceFiles/test/docs/adding-helpers.md`: add or update one helper
+index row and its on-demand reference, and keep the source header focused on
+its callable contract. Detailed examples, platform caveats and diagnostic
+history belong in the references, not in the mandatory README. Overlay work
+reads that guide, the references selected by the task and their headers;
+never require reading every helper page.
 
 ## Text File Format
 
@@ -190,13 +340,43 @@ Both app-level (`Core::Settings`) and session-level (`Main::SessionSettings`) us
 
 # Development Guidelines
 
+## Keep it simple
+
+**DON'T OVERENGINEER.**
+- Do the simplest thing that fully does what was asked, as good and fast as
+  possible on the normal path.
+- Add no abstraction, option, generality, defensive check or guarantee that
+  nothing requires, and reuse what the codebase already has.
+- Keep rare cases correct in principle with the simplest handling that heals
+  by the next use, retry or restart.
+- Go further only to prevent a crash, a logout, irreversible data loss, a
+  security failure, wrong data presented as right, or a state that never
+  recovers.
+- Match the closest shipped feature.
+
+The owner's rule, with examples and how each role applies it, is in
+`.agents/shared/keep-it-simple.md`.
+
+## Area maps
+
+`Telegram/SourceFiles/AGENTS.md` is the source atlas: every area of the
+tree with its paths and responsibility. A directory may also
+have its own `AGENTS.md`: the map of that area's modules, placement rules,
+invariants, and things to leave alone. Before adding code, read the atlas
+entry of the area you touch and the nearest map, and put new code where they
+say. A change that needs a different shape amends the map in the same task.
+How the atlas and maps are written and how changes are checked against them
+is in `.agents/skills/code-health/SKILL.md`.
+
 ## Coding Style
 
-**Comments are rationed:**
+**Comments:**
 
-A comment is one line; two or three only when the block opens with `// WHY:`. A commit may add two comment lines plus one such exception, and a trailing comment is a line too; only `} // namespace X` closers and `#endif // X` labels are free. Say why, never what. Hooks enforce it, and `Telegram/SourceFiles/test/` is exempt.
+Add no comments. A one-line comment carrying a reason is acceptable, at most two such lines per commit; anything longer only to carry a reference URL. `Telegram/SourceFiles/test/` is exempt.
 
 Do not remove existing comments just to satisfy this rule. Preserve comments unless your change makes them incorrect or truly obsolete; when moving or refactoring code, move the useful comment with it. Inline comments that label positional arguments for generated or schema-driven APIs (for example TL/MTP constructors) are useful because the field names are not visible in the call itself.
+
+**Never cite line numbers** in comments, `README.md` files or other checked-in text. Name the function, member, constant or type, and its file when that helps: write `Runner::finish()` in `test_runner.cpp`, not `test_runner.cpp:NNN` or `:NNN-MMM`. Line numbers drift with every edit and nothing updates them. This covers submodule, Qt and other third-party sources too. Quoted log or crash text stays verbatim.
 
 ```cpp
 // BAD - don't do this:
@@ -212,11 +392,9 @@ if (user->isPremium()) {
 // ACCEPTABLE - one line, and it carries a reason:
 _limit = kDefaultLimit; // the server rejects anything larger
 
-// ACCEPTABLE - the exception: opens with WHY, three lines at most,
-// once per commit.
-// WHY: the server sends the id before the peer exists, so the row is
-// created empty and filled on the next update, or the list flickers
-// on every reconnect.
+// ACCEPTABLE - longer, and it carries a reference URL:
+// The flag is ignored until the server rolls out the scheme
+// described at https://core.telegram.org/api/updates
 ```
 
 **AyuGram includes in upstream files:**
@@ -411,6 +589,11 @@ API definitions use [TL Language](https://core.telegram.org/mtproto/TL):
 
 1. **`Telegram/SourceFiles/mtproto/scheme/mtproto.tl`** - MTProto protocol (encryption, auth, etc.)
 2. **`Telegram/SourceFiles/mtproto/scheme/api.tl`** - Telegram API (messages, users, chats, etc.)
+
+`api.tl` comes from the in-development scheme endpoint:
+
+- To refresh it, use the `update-scheme` skill (`.agents/skills/update-scheme/SKILL.md`).
+- To move the `layerN` branches onto a new base and the project branches with them, use the `update-layer` skill (`.agents/skills/update-layer/SKILL.md`).
 
 ### Making API Requests
 
@@ -625,6 +808,23 @@ void MyWidget::paintEvent(QPaintEvent *e) {
 }
 ```
 
+## Input Method Hints
+
+A field for typed content tells the input method what it is for: call `setInputMethodHints` right after creating it (`Ui::InputField` forwards the hints to its inner editor; `Ui::MaskedInputField` subclasses set them in the constructor). Combinations already used in the code:
+
+- URL: `Qt::ImhUrlCharactersOnly | Qt::ImhNoAutoUppercase | Qt::ImhNoPredictiveText`
+- E-mail: `Qt::ImhEmailCharactersOnly | Qt::ImhNoAutoUppercase | Qt::ImhNoPredictiveText`
+- Phone: `Qt::ImhDialableCharactersOnly | Qt::ImhNoPredictiveText`
+- Digits only (codes, date and time parts): `Qt::ImhDigitsOnly | Qt::ImhNoPredictiveText`
+- Numbers with separators (amounts, timestamps): `Qt::ImhFormattedNumbersOnly | Qt::ImhNoPredictiveText`
+- Latin identifiers (usernames, file extensions, keys): `Qt::ImhLatinOnly | Qt::ImhNoAutoUppercase | Qt::ImhNoPredictiveText`
+- Add `Qt::ImhSensitiveData` to one-time codes and to secrets shown in clear text, such as recovery phrase words
+- Free text (names, titles, comments, search) gets no hints; `Ui::PasswordInput` sets its own
+
+Prefer the hint that says what the field is for, as long as it works or at least doesn't conflict with what works. To see what works, check every consumer on every platform tdesktop ships at the Qt version in use: the Qt platform plugins (windows, cocoa, xcb, wayland) and the input context plugins, including the bundled ones (fcitx5-qt). If the semantic hint conflicts, pick what works. Hints don't filter input: the field still drops unwanted characters itself.
+
+As of 2026-10-20, `Qt::ImhDate` and `Qt::ImhTime` do nothing anywhere tdesktop runs. Qt on Wayland sends them as the date/time content purpose, but no Wayland on-screen keyboard implements those purposes (Qt Virtual Keyboard, which Plasma Keyboard is built on, GNOME Shell, Squeekboard). Qt reads them on none of tdesktop's other platforms (Windows, macOS, X11), and neither does the bundled fcitx5-qt. Used instead of the digit hints, they lose the digit layouts, so date and time fields use the digit hints above.
+
 ## Localization
 
 ### String Definitions
@@ -671,6 +871,7 @@ auto filesTextProducer = tr::lng_files_selected(
 - Omit `tr::now` for reactive `rpl::producer<QString>`
 - Placeholders use `lt_tag_name, value` pattern
 - For `{count}`: immediate uses `int`, reactive uses `rpl::producer<float64>` with `| tr::to_count()`
+- Every plural form, `#one` included, keeps `{count}`: many languages put more than 1 into their "one" category (Russian: 21, 31, ...), so a `#one` phrase written for exactly 1 is wrong for them. When exactly 1 deserves different wording, add a separate non-plural key and pick it in code, so every language gets that special case
 - Move producers with `std::move` when passing to placeholders
 - Rich text projectors — these `tr::` helpers serve double duty: as the **last argument** (projector) they set the return type to `TextWithEntities`, and as **placeholder values** they wrap individual substitutions in formatting. Always prefer them over `Ui::Text::Bold()`, `Ui::Text::RichLangValue`, etc. — see REVIEW.md for the full mapping.
   - `tr::marked` — basic projection, converts `QString` to `TextWithEntities`
@@ -767,3 +968,30 @@ The `Error` template parameter defaults to `rpl::no_error`: `rpl::producer<Type,
 - Pass `rpl::lifetime` to `on_...` methods or store returned lifetime
 - Use `rpl::duplicate(producer)` to reuse a producer multiple times
 - Combined producers automatically unpack tuples in lambdas (works with `rpl::map`, `rpl::filter`, and `rpl::on_next`)
+
+### Per-subscription state
+
+`rpl::on_next` stores the handler by value. Each emission invokes a *copy* of that stored handler, so a nested emit does not re-enter the running callable. Writes a `mutable` lambda makes to its own captures land on the copy and are discarded, so they never become per-subscription state.
+
+```cpp
+// BAD - compiles, runs, and grew is just value > 0 every time:
+events | rpl::on_next([last = 0](int value) mutable {
+    const auto grew = (value > last);
+    last = value;
+    if (grew) {
+        // ...
+    }
+}, lifetime);
+
+// GOOD - state lives beside the handler:
+const auto last = lifetime.make_state<int>(0);
+events | rpl::on_next([=](int value) {
+    const auto grew = (value > *last);
+    *last = value;
+    if (grew) {
+        // ...
+    }
+}, lifetime);
+```
+
+Keep per-subscription state in `lifetime.make_state<T>()`, behind a `shared_ptr`, or on the object that owns the subscription. A `mutable` lambda that is one-shot — `rpl::take(1)`, a self-destroying subscription, a `crl::on_main` or `crl::async` callback, a `done` or `error` callback — is not this trap.

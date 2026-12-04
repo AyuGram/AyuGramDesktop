@@ -7,38 +7,40 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "media/view/media_view_pip.h"
 
-#include "media/streaming/media_streaming_player.h"
-#include "media/streaming/media_streaming_document.h"
-#include "media/streaming/media_streaming_utility.h"
-#include "media/view/media_view_playback_progress.h"
-#include "media/view/media_view_pip_opengl.h"
-#include "media/view/media_view_pip_raster.h"
-#include "media/view/media_view_pip_rhi.h"
-#include "media/audio/media_audio.h"
+#include "base/platform/base_platform_info.h"
+#include "base/power_save_blocker.h"
+#include "core/application.h"
 #include "data/data_document.h"
 #include "data/data_document_media.h"
 #include "data/data_file_origin.h"
-#include "data/data_session.h"
 #include "data/data_media_rotation.h"
+#include "data/data_session.h"
 #include "main/main_account.h"
 #include "main/main_session.h"
-#include "core/application.h"
-#include "base/platform/base_platform_info.h"
-#include "base/power_save_blocker.h"
+#include "media/audio/media_audio.h"
+#include "media/streaming/media_streaming_document.h"
+#include "media/streaming/media_streaming_player.h"
+#include "media/streaming/media_streaming_utility.h"
+#include "media/view/media_view_pip_opengl.h"
+#include "media/view/media_view_pip_raster.h"
+#include "media/view/media_view_pip_rhi.h"
+#include "media/view/media_view_playback_progress.h"
+#include "platform/platform_specific.h"
+#include "ui/gl/gl_detection.h"
+#include "ui/gl/gl_surface.h"
 #include "ui/platform/ui_platform_utility.h"
 #include "ui/platform/ui_platform_window_title.h"
-#include "ui/widgets/buttons.h"
-#include "ui/wrap/fade_wrap.h"
-#include "ui/widgets/shadow.h"
 #include "ui/text/format_values.h"
-#include "ui/gl/gl_surface.h"
-#include "ui/gl/gl_detection.h"
+#include "ui/widgets/buttons.h"
+#include "ui/widgets/shadow.h"
+#include "ui/wrap/fade_wrap.h"
 #include "ui/painter.h"
 #include "ui/ui_utility.h"
 #include "window/window_controller.h"
+
+#include "styles/style_media_view.h"
 #include "styles/style_widgets.h"
 #include "styles/style_window.h"
-#include "styles/style_media_view.h"
 
 #include <QtGui/QWindow>
 #include <QtGui/QScreen>
@@ -921,6 +923,7 @@ Pip::Pip(
 	HistoryItem *context,
 	VideoQuality quality,
 	std::shared_ptr<Streaming::Document> shared,
+	bool screenshotProtected,
 	FnMut<void()> closeAndContinue,
 	FnMut<void()> destroy)
 : _delegate(delegate)
@@ -946,7 +949,7 @@ Pip::Pip(
 	: Core::Settings::kDefaultVolume)
 , _closeAndContinue(std::move(closeAndContinue))
 , _destroy(std::move(destroy)) {
-	setupPanel();
+	setupPanel(screenshotProtected);
 	setupButtons();
 	setupStreaming();
 
@@ -971,8 +974,14 @@ std::shared_ptr<Streaming::Document> Pip::shared() const {
 	return _instance->shared();
 }
 
-void Pip::setupPanel() {
+void Pip::setupPanel(bool screenshotProtected) {
 	_panel.init();
+	if (screenshotProtected) {
+		_panel.rp()->winIdValue(
+		) | rpl::on_next([=](WId) {
+			Platform::SetWindowScreenshotProtection(_panel.widget(), true);
+		}, _panel.rp()->lifetime());
+	}
 	const auto size = [&] {
 		if (!_instance->info().video.size.isEmpty()) {
 			return _instance->info().video.size;
@@ -1068,15 +1077,6 @@ void Pip::setOverState(OverState state) {
 		updateActiveState(wasShown);
 	}
 	_panel.update();
-}
-
-void Pip::setPressedState(std::optional<OverState> state) {
-	if (_pressed == state) {
-		return;
-	}
-	const auto wasShown = shownActiveState();
-	_pressed = state;
-	updateActiveState(wasShown);
 }
 
 Pip::OverState Pip::shownActiveState() const {
@@ -1424,7 +1424,7 @@ QImage Pip::currentVideoFrameImage() const {
 
 Ui::GL::ChosenRenderer Pip::chooseRenderer(
 		Ui::GL::Capabilities capabilities) {
-#if QT_VERSION >= QT_VERSION_CHECK(6, 7, 0)
+#if QT_VERSION >= QT_VERSION_CHECK(6, 7, 0) && !defined DESKTOP_APP_DISABLE_PRIVATE_QT_API
 	if (Ui::GL::WidgetsRhiSupported()) {
 		LOG(("Renderer: [QRhi] (PipPanel)"));
 		_opengl = true;

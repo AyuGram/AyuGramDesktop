@@ -49,6 +49,7 @@ enum class ActionType : uchar {
 	EditCover,
 	RemoveCover,
 	ChangePrice,
+	ReplyToForward,
 };
 struct Action {
 	using Type = ActionType;
@@ -58,6 +59,12 @@ struct Action {
 };
 [[nodiscard]] Fn<void(Action, Details)> DefaultCallback(
 	std::shared_ptr<ChatHelpers::Show> show,
+	Fn<void(Api::SendOptions)> send);
+
+void AddAlternateSendAction(
+	not_null<Ui::PopupMenu*> menu,
+	const style::ComposeIcons &icons,
+	std::optional<bool> silentByDefault,
 	Fn<void(Api::SendOptions)> send);
 
 FillMenuResult FillSendMenu(

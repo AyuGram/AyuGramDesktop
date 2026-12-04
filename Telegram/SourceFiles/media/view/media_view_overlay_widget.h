@@ -8,21 +8,21 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #pragma once
 
 #include "base/timer.h"
-#include "ui/rp_widget.h"
-#include "ui/gl/gl_surface.h"
-#include "ui/effects/animations.h"
-#include "ui/effects/radial_animation.h"
+#include "data/data_cloud_themes.h" // Data::CloudTheme.
 #include "data/data_shared_media.h"
 #include "data/data_user_photos.h"
 #include "data/data_web_page.h"
-#include "data/data_cloud_themes.h" // Data::CloudTheme.
 #include "media/stories/media_stories_delegate.h"
-#include "media/view/media_view_playback_controls.h"
 #include "media/view/media_view_open_common.h"
+#include "media/view/media_view_playback_controls.h"
 #include "media/view/media_view_recognition_selection.h"
 #include "media/media_common.h"
 #include "media/system_media_controls_video.h"
 #include "platform/platform_text_recognition.h"
+#include "ui/effects/animations.h"
+#include "ui/effects/radial_animation.h"
+#include "ui/gl/gl_surface.h"
+#include "ui/rp_widget.h"
 
 class History;
 struct PollAnswer;
@@ -75,6 +75,7 @@ struct TrackState;
 } // namespace Media::Player
 
 namespace Media::Streaming {
+enum class FrameSeek;
 struct Information;
 struct Update;
 struct FrameWithInfo;
@@ -87,6 +88,8 @@ struct ContentLayout;
 } // namespace Media::Stories
 
 namespace Media::View {
+
+class RecognitionTranslation;
 
 class VideoStream;
 class PlaybackSponsored;
@@ -132,6 +135,9 @@ public:
 	void notifyFileDialogShown(bool shown);
 
 	void clearSession();
+
+	[[nodiscard]] ShownMediaState shownMedia() const;
+	[[nodiscard]] rpl::producer<ShownMediaState> shownMediaChanges() const;
 
 	// ClickHandlerHost interface
 	void clickHandlerActiveChanged(const ClickHandlerPtr &p, bool active) override;
@@ -268,6 +274,8 @@ private:
 	void smtcNext() override;
 	void smtcPrevious() override;
 	void smtcSeek(crl::time position) override;
+	void smtcSetVolume(float64 volume) override;
+	void smtcSetSpeed(float64 speed) override;
 
 	void playbackPauseResume();
 	void playbackToggleFullScreen();
@@ -275,10 +283,13 @@ private:
 	void playbackResumeOnCall();
 	void playbackPauseMusic();
 	void switchToPip();
+	void pipClosing();
+	[[nodiscard]] ShownMediaState computeShownMedia() const;
 	[[nodiscard]] int topNotchSkip() const;
 	[[nodiscard]] std::shared_ptr<ChatHelpers::Show> uiShow();
 
 	not_null<Ui::RpWidget*> storiesWrap() override;
+	not_null<Ui::RpWidget*> storiesAreaWrap() override;
 	std::shared_ptr<ChatHelpers::Show> storiesShow() override;
 	auto storiesStickerOrEmojiChosen()
 		-> rpl::producer<ChatHelpers::FileChosen> override;
@@ -287,6 +298,7 @@ private:
 		not_null<Main::Session*> session,
 		FullStoryId id,
 		Data::StoriesContext context) override;
+	void storiesJumpToPreview(int index) override;
 	void storiesClose() override;
 	bool storiesPaused() override;
 	rpl::producer<bool> storiesLayerShown() override;
@@ -311,6 +323,10 @@ private:
 	void showMediaOverview();
 	void copyMedia();
 	void recognize();
+	void translateRecognition(std::vector<RecognitionSpan> spans);
+	[[nodiscard]] RecognitionSelection &activeRecognition();
+	[[nodiscard]] RecognitionPosition recognitionPositionAt(QPoint position);
+	[[nodiscard]] bool recognitionInteractive() const;
 	void draw();
 	void receiveMouse();
 	void showAttachedStickers();
@@ -374,6 +390,7 @@ private:
 		not_null<PeerData*>,
 		StoriesContext> context);
 	void setStoriesPeer(PeerData *peer);
+	void prepareBotPreview(int index);
 
 	void refreshLang();
 	void showSaveMsgFile();
@@ -426,7 +443,9 @@ private:
 	void markTimedMediaRead();
 	void checkSingleViewMediaBurn();
 
-	void fillContextMenuActions(const Ui::Menu::MenuCallback &addAction);
+	void fillContextMenuActions(
+		const Ui::Menu::MenuCallback &addAction,
+		std::optional<QPoint> position = std::nullopt);
 
 	void resizeCenteredControls();
 	void resizeContentByScreenSize();
@@ -434,10 +453,12 @@ private:
 
 	void displayPhoto(
 		not_null<PhotoData*> photo,
-		anim::activation activation = anim::activation::normal);
+		anim::activation activation = anim::activation::normal,
+		bool screenshotProtected = false);
 	void displayDocument(
 		DocumentData *document,
 		anim::activation activation = anim::activation::normal,
+		bool screenshotProtected = false,
 		const Data::CloudTheme &cloud = Data::CloudTheme(),
 		const StartStreaming &startStreaming = StartStreaming());
 	void displayVideoStream(
@@ -460,13 +481,22 @@ private:
 	void seekRelativeTime(crl::time time);
 	void restartAtProgress(float64 progress);
 	void restartAtSeekPosition(crl::time position);
+	void startStreamingAt(crl::time position);
+	void startStreamingAt(
+		crl::time position,
+		Streaming::FrameSeek frameSeek,
+		std::optional<int64> videoSeekPts);
+	void cancelPendingFrameSteps();
 	void flushPendingFrameStep();
+	[[nodiscard]] bool streamedDocumentLoadFailed() const;
 
 	void refreshClipControllerGeometry();
 	void refreshCaptionGeometry();
 
 	bool initStreaming(
 		const StartStreaming &startStreaming = StartStreaming());
+	bool prepareStreaming();
+	void restartFailedStreamingAt(crl::time position);
 	void startStreamingPlayer(const StartStreaming &startStreaming);
 	void initStreamingThumbnail();
 	void markStreamedReady();
@@ -552,6 +582,9 @@ private:
 		QRect clip,
 		float64 opacity);
 	[[nodiscard]] QRect captionGeometry() const;
+	void setupStoryCaptionLayer();
+	void updateStoryCaptionLayer();
+	[[nodiscard]] QRect storyCaptionShadow() const;
 	void paintGroupThumbsContent(
 		Painter &p,
 		QRect outer,
@@ -585,6 +618,7 @@ private:
 	void validatePhotoImage(Image *image, bool blurred);
 	void validatePhotoCurrentImage();
 	void tryStartTextRecognition();
+	void refreshRecognitionResult();
 
 	[[nodiscard]] bool hasCopyMediaRestriction(
 		bool skipPremiumCheck = false) const;
@@ -614,6 +648,7 @@ private:
 	[[nodiscard]] bool canInitStreaming() const;
 	[[nodiscard]] bool saveControlLocked() const;
 	void applyVideoQuality(VideoQuality value);
+	void restoreReplacedStreaming(bool wasFullScreen);
 
 	[[nodiscard]] bool topShadowOnTheRight() const;
 	void applyHideWindowWorkaround();
@@ -621,11 +656,15 @@ private:
 
 	Window::SessionController *findWindow(bool switchTo = true) const;
 
-	void refreshScreenshotProtection();
+	void refreshScreenshotProtection(bool carry);
 	[[nodiscard]] bool contentNeedsScreenshotProtection() const;
+	void applyScreenshotProtection();
+	void destroyProtectedWindow();
+	void replaceProtectedWindow();
 
 	bool _opengl = false;
 	bool _screenshotProtected = false;
+	bool _retireProtectedWindow = false;
 	const std::unique_ptr<Ui::GL::Window> _wrap;
 	const not_null<Ui::RpWindow*> _window;
 	const std::unique_ptr<Platform::OverlayWidgetHelper> _helper;
@@ -633,8 +672,11 @@ private:
 	const std::unique_ptr<Ui::RpWidget> _titleBugWorkaround;
 	const std::unique_ptr<Ui::RpWidgetWrap> _surface;
 	const not_null<QWidget*> _widget;
+	const std::unique_ptr<Ui::RpWidget> _storyAreaLayer;
+	const std::unique_ptr<Ui::RpWidget> _storyCaptionLayer;
 	QRect _normalGeometry;
 	bool _wasWindowedMode = false;
+	bool _restoreFromSystemNormal = false;
 	bool _fullscreenInited = false;
 	bool _normalGeometryInited = false;
 	bool _fullscreen = true;
@@ -643,6 +685,7 @@ private:
 	base::weak_ptr<Window::Controller> _openedFrom;
 	Main::Session *_session = nullptr;
 	rpl::lifetime _sessionLifetime;
+	rpl::lifetime _screenshotProtectionLifetime;
 	PhotoData *_photo = nullptr;
 	DocumentData *_document = nullptr;
 	DocumentData *_chosenQuality = nullptr;
@@ -680,6 +723,8 @@ private:
 	bool _shareVisible = false;
 	bool _rotateVisible = false;
 	bool _drawButtonEnabled = true;
+	Data::FileOrigin _openFileOrigin;
+	std::shared_ptr<const BotPreviewGallery> _gallery;
 	bool _drawVisible = false;
 	bool _recognizeVisible = false;
 	bool _headerHasLink = false;
@@ -732,6 +777,8 @@ private:
 	std::unique_ptr<QObject> _applicationEventFilter;
 
 	std::unique_ptr<Streamed> _streamed;
+	ShownMedia _pipShown;
+	rpl::variable<ShownMediaState> _shownMedia;
 	std::unique_ptr<PipWrap> _pip;
 	QImage _streamedQualityChangeFrame;
 	crl::time _streamedPosition = 0;
@@ -848,7 +895,8 @@ private:
 	std::unique_ptr<Ui::ImportantTooltip> _ttlTooltip;
 	FullMsgId _ttlBadgeItem;
 	TimeId _ttlBadgeDestroyAt = 0;
-	bool _ttlDeferredClose = false;
+	std::optional<uint64> _ttlDeferredClose;
+	uint64 _displayGeneration = 0;
 
 	QString _chapterText;
 	QRect _chapterRect;
@@ -869,7 +917,7 @@ private:
 	Ui::Animations::Simple _speedBoostAnimation;
 	base::Timer _speedBoostHoldTimer;
 	base::Timer _frameStepThrottle;
-	int _frameStepPending = 0;
+	std::optional<Streaming::FrameSeek> _frameStepPending;
 	Ui::Animations::Basic _speedBoostTicker;
 	float64 _speedBoostPhase = 0.;
 	crl::time _speedBoostLastFrame = 0;
@@ -894,6 +942,7 @@ private:
 	bool _showRecognitionResults = false;
 	Ui::Animations::Simple _recognitionAnimation;
 	RecognitionSelection _recognition;
+	std::unique_ptr<RecognitionTranslation> _translation;
 
 	bool _themePreviewShown = false;
 	uint64 _themePreviewId = 0;

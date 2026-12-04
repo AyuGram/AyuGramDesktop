@@ -7,8 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
-#include "ui/abstract_button.h"
 #include "ui/effects/animations.h"
+#include "ui/abstract_button.h"
 #include "ui/rp_widget.h"
 
 namespace style {
@@ -24,6 +24,9 @@ class Blobs;
 } // namespace Ui::Paint
 
 namespace HistoryView::Controls {
+
+[[nodiscard]] std::unique_ptr<Ui::Paint::Blobs> MakeVoiceRecordBlobs(
+	float maxLevel);
 
 class VoiceRecordButton final : public Ui::AbstractButton {
 public:
@@ -43,6 +46,7 @@ public:
 	void requestPaintColor(float64 progress);
 	void requestPaintProgress(float64 progress);
 	void requestPaintLevel(quint16 level);
+	[[nodiscard]] float64 currentLevel() const;
 
 	[[nodiscard]] rpl::producer<bool> actives() const;
 	[[nodiscard]] rpl::producer<> clicks() const;

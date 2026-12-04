@@ -37,7 +37,6 @@ public:
 		QString subtext);
 
 	bool isEnabled() const override;
-	not_null<QAction*> action() const override;
 
 	void handleKeyPress(not_null<QKeyEvent*> e) override;
 
@@ -50,7 +49,6 @@ protected:
 	void prepare(const QString &title);
 	void paint(Painter &p);
 
-	const not_null<QAction*> _dummyAction;
 	const style::Menu &_st;
 	const style::icon &_icon;
 
@@ -87,7 +85,6 @@ ActionWithSubText::ActionWithSubText(
 	const QString &title,
 	QString subtext)
 	: ItemBase(parent, st),
-	  _dummyAction(new QAction(parent)),
 	  _st(st),
 	  _icon(icon),
 	  _subText(std::move(subtext)),
@@ -173,10 +170,6 @@ void ActionWithSubText::prepare(const QString &title) {
 
 bool ActionWithSubText::isEnabled() const {
 	return true;
-}
-
-not_null<QAction*> ActionWithSubText::action() const {
-	return _dummyAction;
 }
 
 QPoint ActionWithSubText::prepareRippleStartPosition() const {

@@ -7,11 +7,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/controls/history_view_voice_record_button.h"
 
+#include "lang/lang_keys.h"
 #include "lottie/lottie_icon.h"
 #include "ui/paint/blobs.h"
 #include "ui/painter.h"
+
 #include "styles/style_chat_helpers.h"
-#include "lang/lang_keys.h"
 
 #include <QtMath>
 
@@ -52,14 +53,18 @@ auto Blobs() {
 
 } // namespace
 
+std::unique_ptr<Ui::Paint::Blobs> MakeVoiceRecordBlobs(float maxLevel) {
+	return std::make_unique<Ui::Paint::Blobs>(
+		Blobs(),
+		kLevelDuration,
+		maxLevel);
+}
+
 VoiceRecordButton::VoiceRecordButton(
 	not_null<Ui::RpWidget*> parent,
 	const style::RecordBar &st)
 : AbstractButton(parent)
-, _blobs(std::make_unique<Ui::Paint::Blobs>(
-	Blobs(),
-	kLevelDuration,
-	kMaxLevel))
+, _blobs(MakeVoiceRecordBlobs(kMaxLevel))
 , _center(_blobs->maxRadius()) {
 	resize(_center * 2, _center * 2);
 	init();
@@ -73,6 +78,10 @@ void VoiceRecordButton::requestPaintLevel(quint16 level) {
 	}
 	_blobs->setLevel(level);
 	update();
+}
+
+float64 VoiceRecordButton::currentLevel() const {
+	return _blobs->currentLevel();
 }
 
 void VoiceRecordButton::init() {
@@ -201,6 +210,12 @@ void VoiceRecordButton::init() {
 
 	_state.changes(
 	) | rpl::on_next([=](Type newState) {
+		if (_showProgress.current() == 0.) {
+			_stateChangedAnimation.stop();
+			*currentState = newState;
+			update();
+			return;
+		}
 		const auto to = 1.;
 		auto callback = [=](float64 value) {
 			if (value >= (to * .5)) {

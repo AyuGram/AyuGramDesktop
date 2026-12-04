@@ -11,6 +11,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_toggling_media.h"
 #include "apiwrap.h"
 #include "boxes/sticker_set_box.h"
+#include "chat_helpers/tabbed_panel.h"
+#include "chat_helpers/tabbed_selector.h"
+#include "data/stickers/data_stickers.h"
 #include "data/data_cloud_file.h"
 #include "data/data_document.h"
 #include "data/data_document_media.h"
@@ -21,38 +24,36 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_poll.h"
 #include "data/data_session.h"
 #include "data/data_statistics_chart.h"
-#include "data/stickers/data_stickers.h"
 #include "editor/editor_layer_widget.h"
 #include "editor/photo_editor.h"
-#include "history/history_location_manager.h"
+#include "history/view/media/history_view_document.h"
 #include "history/view/history_view_group_call_bar.h"
 #include "history/view/history_view_reaction_preview.h"
-#include "history/view/media/history_view_document.h"
+#include "history/history_location_manager.h"
 #include "lang/lang_keys.h"
 #include "layout/layout_document_generic_preview.h"
 #include "lottie/lottie_icon.h"
 #include "main/main_session.h"
-#include "poll/poll_media_upload.h"
-#include "statistics/chart_widget.h"
 #include "mainwidget.h"
+#include "poll/poll_media_upload.h"
 #include "settings/settings_common.h"
+#include "statistics/chart_widget.h"
 #include "storage/localimageloader.h"
 #include "storage/storage_media_prepare.h"
-#include "chat_helpers/tabbed_panel.h"
-#include "chat_helpers/tabbed_selector.h"
 #include "ui/chat/attach/attach_prepare.h"
 #include "ui/layers/generic_box.h"
+#include "ui/text/format_song_name.h"
+#include "ui/text/format_values.h"
+#include "ui/widgets/menu/menu_action.h"
+#include "ui/widgets/dropdown_menu.h"
+#include "ui/widgets/labels.h"
+#include "ui/widgets/shadow.h"
+#include "ui/wrap/slide_wrap.h"
 #include "ui/painter.h"
 #include "ui/rect.h"
 #include "ui/vertical_list.h"
-#include "ui/text/format_song_name.h"
-#include "ui/text/format_values.h"
-#include "ui/widgets/dropdown_menu.h"
-#include "ui/widgets/labels.h"
-#include "ui/widgets/menu/menu_action.h"
-#include "ui/widgets/shadow.h"
-#include "ui/wrap/slide_wrap.h"
 #include "window/window_session_controller.h"
+
 #include "styles/style_boxes.h"
 #include "styles/style_chat.h"
 #include "styles/style_chat_helpers.h"
@@ -75,7 +76,6 @@ public:
 		int votes,
 		const std::vector<not_null<PeerData*>> &recentVoters);
 
-	not_null<QAction*> action() const override;
 	bool isEnabled() const override;
 
 protected:
@@ -84,12 +84,12 @@ protected:
 private:
 	void paint(Painter &p);
 
-	const not_null<QAction*> _dummyAction;
 	const style::Menu &_st;
 	const int _votes = 0;
 	const int _height = 0;
 	QImage _userpics;
 	int _userpicsWidth = 0;
+
 };
 
 VotersItem::VotersItem(
@@ -98,7 +98,6 @@ VotersItem::VotersItem(
 	int votes,
 	const std::vector<not_null<PeerData*>> &recentVoters)
 : ItemBase(parent, st)
-, _dummyAction(Ui::CreateChild<QAction>(parent.get()))
 , _st(st)
 , _votes(votes)
 , _height(st.itemPadding.top()
@@ -132,10 +131,6 @@ VotersItem::VotersItem(
 	}, lifetime());
 
 	fitToMenuWidth();
-}
-
-not_null<QAction*> VotersItem::action() const {
-	return _dummyAction;
 }
 
 bool VotersItem::isEnabled() const {
@@ -366,10 +361,8 @@ void AddRemoveAction(
 		base::make_unique_q<Ui::Menu::Action>(
 			menu->menu(),
 			st::menuWithIconsAttention,
-			Ui::Menu::CreateAction(
-				menu->menu().get(),
-				tr::lng_box_remove(tr::now),
-				std::move(remove)),
+			tr::lng_box_remove(tr::now),
+			std::move(remove),
 			&st::menuIconDeleteAttention,
 			&st::menuIconDeleteAttention));
 }

@@ -8,10 +8,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/effects/round_checkbox.h"
 
 #include "lang/lang_keys.h"
+#include "ui/effects/outline_segments.h"
+#include "ui/painter.h"
 #include "ui/rp_widget.h"
 #include "ui/ui_utility.h"
-#include "ui/painter.h"
-#include "ui/effects/outline_segments.h"
+
 #include "styles/style_calls.h"
 #include "styles/style_dialogs.h"
 #include "styles/style_widgets.h"
@@ -442,7 +443,8 @@ void RoundImageCheckbox::paintFrame(
 
 	if (selectionLevel > 0) {
 		PainterHighQualityEnabler hq(p);
-		p.setOpacity(std::clamp(selectionLevel, 0., 1.));
+		const auto opacity = p.opacity();
+		p.setOpacity(opacity * std::clamp(selectionLevel, 0., 1.));
 		p.setBrush(Qt::NoBrush);
 		const auto segments = int(_segments.size());
 		const auto rect = style::rtlrect(
@@ -475,7 +477,7 @@ void RoundImageCheckbox::paintFrame(
 			PaintLiveBadge(p, x, y, _st.imageRadius * 2);
 		}
 
-		p.setOpacity(1.);
+		p.setOpacity(opacity);
 	}
 	if (_st.check.size > 0) {
 		auto iconLeft = x + 2 * _st.imageRadius + _st.selectWidth - _st.check.size;

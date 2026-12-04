@@ -68,6 +68,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/rect.h"
 #include "ui/vertical_list.h"
 #include "window/window_session_controller.h"
+
 #include "styles/style_chat.h"
 #include "styles/style_chat_helpers.h"
 #include "styles/style_dialogs.h"
@@ -964,14 +965,10 @@ void StickerSetBox::updateButtons() {
 					base::make_unique_q<Ui::Menu::Action>(
 						menu->menu(),
 						st::menuWithIconsAttention,
-						Ui::Menu::CreateAction(
-							menu->menu().get(),
-							tr::lng_stickers_context_delete_pack(tr::now),
-							nullptr),
+						tr::lng_stickers_context_delete_pack(tr::now),
+						nullptr,
 						&st::menuIconDeleteAttention,
 						&st::menuIconDeleteAttention));
-				deleteAction->setMenu(
-					Ui::CreateChild<QMenu>(menu->menu().get()));
 				const auto sub = menu->ensureSubmenu(
 					deleteAction,
 					st::popupMenuWithIcons);

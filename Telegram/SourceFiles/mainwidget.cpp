@@ -7,97 +7,102 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "mainwidget.h"
 
+#include "api/api_news_feed.h"
 #include "api/api_updates.h"
 #include "api/api_views.h"
+#include "apiwrap.h"
+#include "base/options.h"
+#include "base/qthelp_regex.h"
+#include "boxes/peer_list_controllers.h"
+#include "calls/group/calls_group_call.h"
+#include "calls/calls_call.h"
+#include "calls/calls_instance.h"
+#include "calls/calls_top_bar.h"
+#include "chat_helpers/bot_command.h"
+#include "chat_helpers/message_field.h"
+#include "chat_helpers/tabbed_selector.h" // TabbedSelector::refreshStickers
+#include "core/application.h"
+#include "core/changelogs.h"
+#include "core/click_handler_types.h"
+#include "core/mime_type.h"
+#include "core/shortcuts.h"
+#include "core/update_checker.h"
 #include "data/components/scheduled_messages.h"
+#include "data/stickers/data_stickers.h"
+#include "data/data_changes.h"
+#include "data/data_channel.h"
+#include "data/data_chat.h"
+#include "data/data_chat_filters.h"
 #include "data/data_document_media.h"
 #include "data/data_document_resolver.h"
+#include "data/data_file_origin.h"
+#include "data/data_folder.h"
 #include "data/data_forum_topic.h"
-#include "data/data_web_page.h"
 #include "data/data_game.h"
+#include "data/data_histories.h"
 #include "data/data_peer_values.h"
 #include "data/data_saved_sublist.h"
 #include "data/data_session.h"
-#include "data/data_changes.h"
-#include "data/data_folder.h"
-#include "data/data_channel.h"
-#include "data/data_chat.h"
 #include "data/data_user.h"
-#include "data/data_chat_filters.h"
-#include "data/data_file_origin.h"
-#include "data/data_histories.h"
-#include "data/stickers/data_stickers.h"
-#include "ui/chat/chat_theme.h"
-#include "ui/widgets/buttons.h"
-#include "ui/widgets/shadow.h"
-#include "ui/widgets/dropdown_menu.h"
-#include "ui/focus_persister.h"
-#include "ui/resize_area.h"
-#include "ui/text/text_utilities.h"
-#include "ui/toast/toast.h"
-#include "ui/ui_utility.h"
-#include "window/window_connecting_widget.h"
-#include "window/window_top_bar_wrap.h"
-#include "window/notifications_manager.h"
-#include "window/window_saved_windows.h"
-#include "window/window_separate_id.h"
-#include "window/window_slide_animation.h"
-#include "window/window_history_hider.h"
-#include "window/window_controller.h"
-#include "window/window_peer_menu.h"
-#include "window/window_session_controller_link_info.h"
-#include "window/themes/window_theme.h"
-#include "chat_helpers/bot_command.h"
-#include "chat_helpers/tabbed_selector.h" // TabbedSelector::refreshStickers
-#include "chat_helpers/message_field.h"
-#include "info/info_memento.h"
-#include "apiwrap.h"
+#include "data/data_web_page.h"
 #include "dialogs/dialogs_widget.h"
-#include "history/history_widget.h"
-#include "history/history_drag_area.h"
-#include "history/history_item_helpers.h" // GetErrorForSending.
+#include "export/view/export_view_panel_controller.h"
+#include "export/view/export_view_top_bar.h"
+#include "export/export_manager.h"
+#include "export/export_settings.h"
 #include "history/admin_log/history_admin_log_section.h"
 #include "history/view/media/history_view_media.h"
 #include "history/view/history_view_chat_section.h"
 #include "history/view/history_view_pinned_section.h"
 #include "history/view/history_view_scheduled_section.h"
 #include "history/view/history_view_service_message.h"
-#include "lang/lang_keys.h"
-#include "lang/lang_cloud_manager.h"
+#include "history/history_drag_area.h"
+#include "history/history_item_helpers.h" // GetErrorForSending.
+#include "history/history_widget.h"
+#include "info/profile/info_profile_bot_widget_page.h"
+#include "info/info_memento.h"
 #include "inline_bots/inline_bot_layout_item.h"
-#include "ui/boxes/confirm_box.h"
-#include "boxes/peer_list_controllers.h"
-#include "storage/storage_account.h"
+#include "lang/lang_cloud_manager.h"
+#include "lang/lang_keys.h"
+#include "main/main_app_config.h"
 #include "main/main_domain.h"
-#include "media/audio/media_audio.h"
-#include "media/player/media_player_panel.h"
-#include "media/player/media_player_widget.h"
-#include "media/player/media_player_dropdown.h"
-#include "media/player/media_player_instance.h"
-#include "base/qthelp_regex.h"
-#include "base/options.h"
-#include "mtproto/mtproto_dc_options.h"
-#include "core/update_checker.h"
-#include "core/shortcuts.h"
-#include "core/application.h"
-#include "core/click_handler_types.h"
-#include "core/changelogs.h"
-#include "core/mime_type.h"
-#include "calls/calls_call.h"
-#include "calls/calls_instance.h"
-#include "calls/calls_top_bar.h"
-#include "calls/group/calls_group_call.h"
-#include "export/export_settings.h"
-#include "export/export_manager.h"
-#include "export/view/export_view_top_bar.h"
-#include "export/view/export_view_panel_controller.h"
 #include "main/main_session.h"
 #include "main/main_session_settings.h"
-#include "main/main_app_config.h"
+#include "media/audio/media_audio.h"
+#include "media/player/media_player_dropdown.h"
+#include "media/player/media_player_instance.h"
+#include "media/player/media_player_panel.h"
+#include "media/player/media_player_widget.h"
+#include "mtproto/mtproto_dc_options.h"
 #include "settings/sections/settings_premium.h"
+#include "storage/storage_account.h"
 #include "storage/storage_user_photos.h"
-#include "styles/style_dialogs.h"
+#include "ui/boxes/confirm_box.h"
+#include "ui/chat/chat_theme.h"
+#include "ui/text/text_utilities.h"
+#include "ui/toast/toast.h"
+#include "ui/widgets/buttons.h"
+#include "ui/widgets/dropdown_menu.h"
+#include "ui/widgets/shadow.h"
+#include "ui/focus_persister.h"
+#include "ui/resize_area.h"
+#include "ui/ui_utility.h"
+#include "window/themes/window_theme.h"
+#include "window/notifications_manager.h"
+#include "window/window_columns.h"
+#include "window/window_connecting_widget.h"
+#include "window/window_controller.h"
+#include "window/window_history_hider.h"
+#include "window/window_peer_menu.h"
+#include "window/window_saved_windows.h"
+#include "window/window_separate_id.h"
+#include "window/window_session_controller_link_info.h"
+#include "window/window_slide_animation.h"
+#include "window/window_text_drop.h"
+#include "window/window_top_bar_wrap.h"
+
 #include "styles/style_chat.h"
+#include "styles/style_dialogs.h"
 #include "styles/style_window.h"
 
 #include <QtCore/QCoreApplication>
@@ -115,6 +120,19 @@ void ClearBotStartToken(PeerData *peer) {
 	}
 }
 
+[[nodiscard]] bool EntersOnItsOwn(
+		PeerId peerId,
+		const Window::SectionShow &params) {
+	using Way = Window::SectionShow::Way;
+	using OriginMessage = Window::SectionShow::OriginMessage;
+	if (params.fromNews || params.way == Way::Backward) {
+		return false;
+	} else if (const auto origin = std::get_if<OriginMessage>(&params.origin)) {
+		return (origin->id.peer != peerId);
+	}
+	return true;
+}
+
 base::options::toggle ForceComposeSearchOneColumn({
 	.id = kForceComposeSearchOneColumn,
 	.name = "Force embedded search in chats",
@@ -124,13 +142,14 @@ base::options::toggle ForceComposeSearchOneColumn({
 base::options::toggle OptionUseNewChatView({
 	.id = kOptionUseNewChatView,
 	.name = "New chat view",
-	.description = "Open chats through the new section."
+	.description = "Open chats through the new section.",
+	.defaultValue = true,
 });
 
 } // namespace
 
 const char kForceComposeSearchOneColumn[] = "force-compose-search-one-column";
-const char kOptionUseNewChatView[] = "use-new-chat-view";
+const char kOptionUseNewChatView[] = "use-modern-chat-view";
 
 enum StackItemType {
 	HistoryStackItem,
@@ -354,11 +373,11 @@ MainWidget::MainWidget(
 		});
 	};
 	rpl::merge(
-		Core::App().settings().dialogsWithChatWidthRatioChanges(
+		_controller->columns().dialogsWithChatWidthRatioChanges(
 		) | filter(true) | rpl::to_empty,
-		Core::App().settings().dialogsNoChatWidthRatioChanges(
+		_controller->columns().dialogsNoChatWidthRatioChanges(
 		) | filter(false) | rpl::to_empty,
-		Core::App().settings().thirdColumnWidthChanges() | rpl::to_empty
+		_controller->columns().thirdColumnWidthChanges() | rpl::to_empty
 	) | rpl::on_next([=] {
 		updateControlsGeometry();
 	}, lifetime());
@@ -388,7 +407,6 @@ MainWidget::MainWidget(
 		controller->hideLayer();
 	}, lifetime());
 
-	// MSVC BUG + REGRESSION rpl::mappers::tuple :(
 	using namespace rpl::mappers;
 	_controller->activeChatValue(
 	) | rpl::map([](Dialogs::Key key) {
@@ -400,14 +418,9 @@ MainWidget::MainWidget(
 				Data::TabbedPanelSendRestrictions())
 			: peer
 			? Data::CanSendAnyOfValue(
-
 				peer, Data::TabbedPanelSendRestrictions())
 			: rpl::single(false);
-		return std::move(
-			canWrite
-		) | rpl::map([=](bool can) {
-			return std::make_tuple(key, can);
-		});
+		return std::move(canWrite) | rpl::map(tuple(key, _1));
 	}) | rpl::flatten_latest(
 	) | rpl::on_next([this](Dialogs::Key key, bool canWrite) {
 		updateThirdColumnToCurrentChat(key, canWrite);
@@ -513,7 +526,7 @@ auto MainWidget::floatPlayerGetSection(Window::Column column)
 -> not_null<Media::Player::FloatSectionDelegate*> {
 	if (isThreeColumn()) {
 		if (_dialogs && column == Window::Column::First) {
-			return _dialogs;
+			return firstColumn();
 		} else if (column == Window::Column::Second
 			|| !_dialogs
 			|| !_thirdSection) {
@@ -525,7 +538,7 @@ auto MainWidget::floatPlayerGetSection(Window::Column column)
 		return _thirdSection;
 	} else if (isNormalColumn()) {
 		if (_dialogs && column == Window::Column::First) {
-			return _dialogs;
+			return firstColumn();
 		} else if (_mainSection) {
 			return _mainSection;
 		}
@@ -536,7 +549,7 @@ auto MainWidget::floatPlayerGetSection(Window::Column column)
 		return _history;
 	}
 	Assert(_dialogs != nullptr);
-	return _dialogs;
+	return firstColumn();
 }
 
 void MainWidget::floatPlayerEnumerateSections(Fn<void(
@@ -544,7 +557,7 @@ void MainWidget::floatPlayerEnumerateSections(Fn<void(
 		Window::Column widgetColumn)> callback) {
 	if (isThreeColumn()) {
 		if (_dialogs) {
-			callback(_dialogs, Window::Column::First);
+			callback(firstColumn(), Window::Column::First);
 		}
 		if (_mainSection) {
 			callback(_mainSection, Window::Column::Second);
@@ -556,7 +569,7 @@ void MainWidget::floatPlayerEnumerateSections(Fn<void(
 		}
 	} else if (isNormalColumn()) {
 		if (_dialogs) {
-			callback(_dialogs, Window::Column::First);
+			callback(firstColumn(), Window::Column::First);
 		}
 		if (_mainSection) {
 			callback(_mainSection, Window::Column::Second);
@@ -570,7 +583,7 @@ void MainWidget::floatPlayerEnumerateSections(Fn<void(
 			callback(_history, Window::Column::Second);
 		} else {
 			Assert(_dialogs != nullptr);
-			callback(_dialogs, Window::Column::First);
+			callback(firstColumn(), Window::Column::First);
 		}
 	}
 }
@@ -747,6 +760,24 @@ bool MainWidget::filesOrForwardDrop(
 	}
 }
 
+void MainWidget::textDrop(
+		not_null<Data::Thread*> thread,
+		not_null<const QMimeData*> data) {
+	const auto text = data->text();
+	if (text.isEmpty()) {
+		return;
+	}
+	Window::DropTextToThread(
+		_controller,
+		thread,
+		text,
+		[=](const QString &text) {
+			(_mainSection
+				? _mainSection->insertTextAtCursor(text)
+				: _history->insertTextAtCursor(text));
+		});
+}
+
 bool MainWidget::notify_switchInlineBotButtonReceived(const QString &query, UserData *samePeerBot, MsgId samePeerReplyTo) {
 	if (_mainSection
 		&& _mainSection->notify_switchInlineBotButtonReceived(
@@ -861,6 +892,7 @@ void MainWidget::searchMessages(
 			.query = tags.empty() ? query : QString(),
 		};
 		state.tab = state.defaultTabForMe();
+		closeFirstSection(anim::type::instant);
 		_dialogs->searchMessages(std::move(state));
 		if (isOneColumn()) {
 			_controller->clearSectionStack();
@@ -1328,13 +1360,19 @@ void MainWidget::setInnerFocus() {
 			widget->setInnerFocus();
 		}
 	};
-	if (_dialogs && _dialogs->searchHasFocus()) {
+	if (_firstSection && Ui::InFocusChain(_firstSection.data())) {
+		setTo(_firstSection);
+	} else if (_dialogs
+		&& !_dialogs->isHidden()
+		&& _dialogs->searchHasFocus()) {
 		setTo(_dialogs);
 	} else if (_hider || !_history->peer()) {
 		if (!_hider && _mainSection) {
 			setTo(_mainSection);
 		} else if (!_hider && _thirdSection) {
 			setTo(_thirdSection);
+		} else if (_firstSection) {
+			setTo(_firstSection);
 		} else if (_dialogs) {
 			setTo(_dialogs);
 		} else {
@@ -1464,7 +1502,12 @@ void MainWidget::showHistory(
 			return;
 		}
 	}
+	if (peerId && EntersOnItsOwn(peerId, params)) {
+		session().api().newsVisit().channelEntered(
+			session().data().peer(peerId));
+	}
 	if ((IsServerMsgId(showAtMsgId) || Data::IsScheduledMsgId(showAtMsgId))
+		&& !params.fromNews
 		&& _mainSection
 		&& _mainSection->showMessage(peerId, params, showAtMsgId)) {
 		session().data().hideShownSpoilers();
@@ -1482,7 +1525,7 @@ void MainWidget::showHistory(
 		_controller->window().activate();
 	}
 
-	if (peerId && OptionUseNewChatView.value()) {
+	if (peerId && (OptionUseNewChatView.value() || params.fromNews)) {
 		const auto history = session().data().history(peerId);
 		if (showAtMsgId == ShowAndStartBotMsgId) {
 			if (const auto user = history->peer->asUser()) {
@@ -1490,7 +1533,7 @@ void MainWidget::showHistory(
 					const auto wasState
 						= _controller->dialogsEntryStateCurrent();
 					if (wasState.key) {
-						info->inlineReturnTo = wasState;
+						info->setInlineReturnTo(wasState);
 					}
 				}
 			}
@@ -1552,6 +1595,8 @@ void MainWidget::showHistory(
 			ChatViewId{ .history = history },
 			showAtMsgId,
 			params.highlight);
+		memento->setSilentMissingMessage(params.silentMissingMessage);
+		memento->setFromNews(params.fromNews);
 		using OriginMessage = SectionShow::OriginMessage;
 		if (const auto origin = std::get_if<OriginMessage>(&params.origin)) {
 			if (origin->id && origin->id.peer == peerId) {
@@ -1647,7 +1692,7 @@ void MainWidget::showHistory(
 		}
 		if (!peerId) {
 			if (isOneColumn()) {
-				return _dialogs && _dialogs->isHidden();
+				return _dialogs && firstColumn()->isHidden();
 			} else {
 				return false;
 			}
@@ -1657,7 +1702,7 @@ void MainWidget::showHistory(
 				return false;
 			}
 			return (_mainSection != nullptr)
-				|| (isOneColumn() && _dialogs && !_dialogs->isHidden());
+				|| (isOneColumn() && _dialogs && !firstColumn()->isHidden());
 		}
 		if (back || way == Way::Forward) {
 			return true;
@@ -1700,20 +1745,18 @@ void MainWidget::showHistory(
 		Assert(_dialogs != nullptr);
 		_history->hide();
 		if (!_showAnimation) {
-			if (animationParams) {
-				auto direction = back ? Window::SlideDirection::FromLeft : Window::SlideDirection::FromRight;
-				_dialogs->showAnimated(direction, animationParams);
-			} else {
-				_dialogs->showFast();
-			}
+			const auto direction = back
+				? Window::SlideDirection::FromLeft
+				: Window::SlideDirection::FromRight;
+			showFirstColumn(direction, animationParams);
 		}
 	} else {
 		const auto nowActivePeer = _controller->activeChatCurrent().peer();
 		if (nowActivePeer && nowActivePeer != wasActivePeer) {
 			session().api().views().removeIncremented(nowActivePeer);
 		}
-		if (isOneColumn() && _dialogs && !_dialogs->isHidden()) {
-			_dialogs->hide();
+		if (isOneColumn() && _dialogs && !firstColumn()->isHidden()) {
+			firstColumn()->hide();
 		}
 		if (!_showAnimation) {
 			if (!animationParams.oldContentCache.isNull()) {
@@ -1768,6 +1811,10 @@ void MainWidget::showMessage(
 	if (!v::is_null(params.origin)) {
 		if (_mainSection) {
 			if (_mainSection->showMessage(peerId, params, itemId)) {
+				if (EntersOnItsOwn(peerId, params)) {
+					session().api().newsVisit().channelEntered(
+						item->history()->peer);
+				}
 				if (params.activation != anim::activation::background) {
 					_controller->window().activate();
 					_controller->window().hideSettingsAndLayer();
@@ -1812,6 +1859,96 @@ void MainWidget::showForum(
 	if (params.activation != anim::activation::background) {
 		_controller->window().hideSettingsAndLayer();
 	}
+}
+
+void MainWidget::showFirstSection(
+		std::shared_ptr<Window::SectionMemento> memento,
+		anim::type animated) {
+	if (!_dialogs || _controller->window().locked()) {
+		return;
+	}
+	const auto animate = (animated == anim::type::normal)
+		&& !_showAnimation;
+	auto params = Window::SectionSlideParams();
+	if (isOneColumn() && isMainSectionShown()) {
+		if (animate) {
+			params = prepareShowAnimation(false, false);
+		}
+		_controller->clearSectionStack(SectionShow(
+			SectionShow::Way::ClearStack,
+			anim::type::instant));
+		if (isMainSectionShown()) {
+			params = Window::SectionSlideParams();
+		}
+	}
+	if (_firstSection
+		&& _firstSection->showInternal(memento.get(), SectionShow(animated))) {
+		if (params && !_firstSection->isHidden()) {
+			_firstSection->showAnimated(
+				Window::SlideDirection::FromRight,
+				params);
+		}
+	} else {
+		closeFirstSection(anim::type::instant);
+
+		const auto shown = !_dialogs->isHidden();
+		const auto focused = Ui::InFocusChain(_dialogs.get());
+		_a_dialogsWidth.stop();
+		_firstSection = memento->createWidget(
+			this,
+			_controller,
+			Window::Column::First,
+			_dialogs->geometry());
+		updateControlsGeometry();
+
+		if (shown && animate && !params) {
+			params.oldContentCache = Ui::GrabWidget(_dialogs.get());
+		}
+		if (focused) {
+			setFocus();
+		}
+		_dialogs->hide();
+		if (shown) {
+			showFirstColumn(Window::SlideDirection::FromRight, params);
+		}
+		floatPlayerCheckVisibility();
+		orderWidgets();
+	}
+	if (!_firstSection->isHidden()) {
+		_firstSection->setInnerFocus();
+		_controller->widget()->setInnerFocus();
+	}
+}
+
+void MainWidget::closeFirstSection(anim::type animated) {
+	if (!_firstSection) {
+		return;
+	}
+	const auto shown = !_firstSection->isHidden();
+	const auto focused = Ui::InFocusChain(_firstSection.data());
+	auto params = Window::SectionSlideParams();
+	if (shown
+		&& (animated == anim::type::normal)
+		&& !_showAnimation
+		&& !_controller->window().locked()) {
+		params.oldContentCache = _firstSection->grabForShowAnimation(params);
+	}
+	if (focused) {
+		setFocus();
+	}
+	_firstSection.destroy();
+	if (shown) {
+		showFirstColumn(Window::SlideDirection::FromLeft, params);
+	}
+	updateDialogsWidthAnimated();
+	floatPlayerCheckVisibility();
+	if (focused && !params) {
+		_controller->widget()->setInnerFocus();
+	}
+}
+
+Window::SectionWidget *MainWidget::firstSection() const {
+	return _firstSection.data();
 }
 
 PeerData *MainWidget::peer() const {
@@ -1892,9 +2029,19 @@ void MainWidget::showSection(
 	//	return;
 	}
 
-	if (preventsCloseSection(
-		[=] { showSection(memento, params); },
-		params)) {
+	const auto thread = [&]() -> base::weak_ptr<Data::Thread> {
+		if (const auto topic = memento->topicForRemoveRequests()) {
+			return topic;
+		}
+		return memento->sublistForRemoveRequests();
+	}();
+	if (preventsCloseSection([=] {
+		// The confirmation can outlive the topic or sublist to be shown.
+		const auto info = dynamic_cast<Info::Memento*>(memento.get());
+		if ((thread.null() || thread) && (!info || info->stackSize() > 0)) {
+			showSection(memento, params);
+		}
+	}, params)) {
 		return;
 	}
 
@@ -1908,6 +2055,12 @@ void MainWidget::showSection(
 
 void MainWidget::updateColumnLayout() {
 	updateWindowAdaptiveLayout();
+}
+
+void MainWidget::columnsRestored() {
+	destroyThirdSection();
+	_thirdShadow.destroy();
+	updateControlsGeometry();
 }
 
 Window::SectionSlideParams MainWidget::prepareThirdSectionAnimation(Window::SectionWidget *section) {
@@ -1988,10 +2141,6 @@ Window::SectionSlideParams MainWidget::prepareHistoryAnimation(PeerId historyPee
 	return prepareShowAnimation(historyPeerId != 0, false);
 }
 
-Window::SectionSlideParams MainWidget::prepareDialogsAnimation() {
-	return prepareShowAnimation(false, false);
-}
-
 void MainWidget::showNewSection(
 		std::shared_ptr<Window::SectionMemento> memento,
 		const SectionShow &params) {
@@ -2007,14 +2156,32 @@ void MainWidget::showNewSection(
 		thirdSectionTop,
 		_thirdColumnWidth,
 		height() - thirdSectionTop);
-	auto newThirdSection = (isThreeColumn() && params.thirdColumn)
+	const auto mainSectionTop = getMainSectionTop();
+	const auto newMainGeometry = QRect(
+		_history->x(),
+		mainSectionTop,
+		_history->width(),
+		height() - mainSectionTop);
+	const auto third = isThreeColumn() && params.thirdColumn;
+	const auto layerRect = parentWidget()->rect();
+	if (Info::Profile::ShowBotWidgetPageWhenReady(
+			_controller,
+			this,
+			memento.get(),
+			params,
+			layerRect,
+			third ? newThirdGeometry : newMainGeometry,
+			third,
+			animatesNewSection(params, third))) {
+		return;
+	}
+	auto newThirdSection = third
 		? memento->createWidget(
 			this,
 			_controller,
 			Column::Third,
 			newThirdGeometry)
 		: nullptr;
-	const auto layerRect = parentWidget()->rect();
 	if (newThirdSection) {
 		saveInStack = false;
 	} else if (auto layer = memento->createLayer(_controller, layerRect)) {
@@ -2031,12 +2198,6 @@ void MainWidget::showNewSection(
 
 	_a_dialogsWidth.stop();
 
-	auto mainSectionTop = getMainSectionTop();
-	auto newMainGeometry = QRect(
-		_history->x(),
-		mainSectionTop,
-		_history->width(),
-		height() - mainSectionTop);
 	auto newMainSection = newThirdSection
 		? nullptr
 		: memento->createWidget(
@@ -2050,25 +2211,9 @@ void MainWidget::showNewSection(
 		&& !newThirdSection
 		&& (_mainSection != nullptr);
 
-	auto animatedShow = [&] {
-		if (_showAnimation
-			|| Core::App().passcodeLocked()
-			|| (params.animated == anim::type::instant)
-			|| memento->instant()) {
-			return false;
-		}
-		if (fromBottom) {
-			return true;
-		}
-		if (!isOneColumn() && params.way == SectionShow::Way::ClearStack) {
-			return false;
-		} else if (isOneColumn()
-			|| (newThirdSection && _thirdSection)
-			|| (newMainSection && isMainSectionShown())) {
-			return true;
-		}
-		return false;
-	}();
+	auto animatedShow = animatesNewSection(
+		params,
+		(newThirdSection != nullptr));
 	auto animationParams = animatedShow
 		? (newThirdSection
 			? prepareThirdSectionAnimation(newThirdSection)
@@ -2118,7 +2263,7 @@ void MainWidget::showNewSection(
 
 		_history->hide();
 		if (isOneColumn() && _dialogs) {
-			_dialogs->hide();
+			firstColumn()->hide();
 		}
 	}
 
@@ -2139,6 +2284,24 @@ void MainWidget::showNewSection(
 
 	floatPlayerCheckVisibility();
 	orderWidgets();
+}
+
+bool MainWidget::animatesNewSection(
+		const SectionShow &params,
+		bool third) const {
+	if (_showAnimation
+		|| Core::App().passcodeLocked()
+		|| (params.animated == anim::type::instant)) {
+		return false;
+	} else if (params.slideFromBottom && !third && _mainSection) {
+		return true;
+	} else if (!isOneColumn()
+		&& (params.way == SectionShow::Way::ClearStack)) {
+		return false;
+	}
+	return isOneColumn()
+		|| (third && _thirdSection)
+		|| (!third && isMainSectionShown());
 }
 
 void MainWidget::checkMainSectionToLayer() {
@@ -2169,10 +2332,6 @@ bool MainWidget::isPrimary() const {
 
 bool MainWidget::isMainSectionShown() const {
 	return _mainSection || _history->peer();
-}
-
-bool MainWidget::isThirdSectionShown() const {
-	return _thirdSection != nullptr;
 }
 
 Dialogs::RowDescriptor MainWidget::resolveChatNext(
@@ -2304,7 +2463,7 @@ void MainWidget::showNonPremiumLimitToast(bool download) {
 	const auto parent = _mainSection
 		? ((QWidget*)_mainSection.data())
 		: (_dialogs && _history->isHidden())
-		? ((QWidget*)_dialogs.get())
+		? ((QWidget*)firstColumn())
 		: ((QWidget*)_history.get());
 	const auto link = download
 		? tr::lng_limit_download_subscribe_link(tr::now)
@@ -2512,9 +2671,15 @@ void MainWidget::dialogsToUp() {
 }
 
 void MainWidget::checkActivation() {
+	if (_dialogs) {
+		_dialogs->checkActivation();
+	}
 	_history->checkActivation();
 	if (_mainSection) {
 		_mainSection->checkActivation();
+	}
+	if (_firstSection) {
+		_firstSection->checkActivation();
 	}
 }
 
@@ -2566,7 +2731,7 @@ int MainWidget::getThirdSectionTop() const {
 
 void MainWidget::hideAll() {
 	if (_dialogs) {
-		_dialogs->hide();
+		firstColumn()->hide();
 	}
 	_history->hide();
 	if (_mainSection) {
@@ -2611,11 +2776,11 @@ void MainWidget::showAll() {
 			_history->updateControlsGeometry();
 		} else {
 			Assert(_dialogs != nullptr);
-			_dialogs->showFast();
+			showFirstColumn(Window::SlideDirection::FromLeft, {});
 			_history->hide();
 		}
 		if (_dialogs && isMainSectionShown()) {
-			_dialogs->hide();
+			firstColumn()->hide();
 		}
 	} else {
 		if (_sideShadow) {
@@ -2625,7 +2790,7 @@ void MainWidget::showAll() {
 			_hider->show();
 		}
 		if (_dialogs) {
-			_dialogs->showFast();
+			showFirstColumn(Window::SlideDirection::FromLeft, {});
 		}
 		if (_mainSection) {
 			_mainSection->show();
@@ -2674,7 +2839,7 @@ void MainWidget::updateControlsGeometry() {
 	updateWindowAdaptiveLayout();
 	if (_dialogs) {
 		const auto nochat = !_controller->mainSectionShown();
-		if (Core::App().settings().dialogsWidthRatio(nochat) > 0) {
+		if (_controller->columns().dialogsWidthRatio(nochat) > 0) {
 			_a_dialogsWidth.stop();
 		}
 		if (!_a_dialogsWidth.animating()) {
@@ -2690,7 +2855,7 @@ void MainWidget::updateControlsGeometry() {
 				anim::activation::background);
 			const auto active = _controller->activeChatCurrent();
 			if (const auto thread = active.thread()) {
-				if (Core::App().settings().tabbedSelectorSectionEnabled()) {
+				if (_controller->columns().tabbedSelectorSectionEnabled()) {
 					if (_mainSection) {
 						_mainSection->pushTabbedSelectorToThirdSection(
 							thread,
@@ -2700,7 +2865,7 @@ void MainWidget::updateControlsGeometry() {
 							thread,
 							params);
 					}
-				} else if (Core::App().settings().thirdSectionInfoEnabled()) {
+				} else if (_controller->columns().thirdSectionInfoEnabled()) {
 					_controller->showSection(
 						(thread->asTopic()
 							? std::make_shared<Info::Memento>(
@@ -2747,6 +2912,11 @@ void MainWidget::updateControlsGeometry() {
 				mainSectionGeometry,
 				_contentScrollAddToY);
 		}
+		if (_firstSection) {
+			_firstSection->setGeometryWithTopMoved(
+				mainSectionGeometry,
+				_contentScrollAddToY);
+		}
 		_history->setGeometryWithTopMoved(
 			mainSectionGeometry,
 			_contentScrollAddToY);
@@ -2768,6 +2938,9 @@ void MainWidget::updateControlsGeometry() {
 				dialogsWidth,
 				width() - st::columnMinimalWidthMain);
 			_dialogs->setGeometryToLeft(0, 0, dialogsWidth, height());
+		}
+		if (_firstSection) {
+			_firstSection->setGeometryToLeft(0, 0, dialogsWidth, height());
 		}
 		if (_sideShadow) {
 			_sideShadow->setGeometryToLeft(
@@ -2893,15 +3066,15 @@ void MainWidget::ensureFirstColumnResizeAreaCreated() {
 			? 0.
 			: float64(newWidth) / width();
 		const auto nochat = !_controller->mainSectionShown();
-		Core::App().settings().updateDialogsWidthRatio(newRatio, nochat);
+		_controller->columns().updateDialogsWidthRatio(newRatio, nochat);
 	};
 	auto moveFinishedCallback = [=] {
 		if (isOneColumn()) {
 			return;
 		}
 		const auto nochat = !_controller->mainSectionShown();
-		if (Core::App().settings().dialogsWidthRatio(nochat) > 0) {
-			Core::App().settings().updateDialogsWidthRatio(
+		if (_controller->columns().dialogsWidthRatio(nochat) > 0) {
+			_controller->columns().updateDialogsWidthRatio(
 				float64(_dialogsWidth) / width(),
 				nochat);
 		}
@@ -2919,14 +3092,14 @@ void MainWidget::ensureThirdColumnResizeAreaCreated() {
 	}
 	auto moveLeftCallback = [=](int globalLeft) {
 		auto newWidth = mapToGlobal(QPoint(width(), 0)).x() - globalLeft;
-		Core::App().settings().setThirdColumnWidth(newWidth);
+		_controller->columns().setThirdColumnWidth(newWidth);
 	};
 	auto moveFinishedCallback = [=] {
 		if (!isThreeColumn() || !_thirdSection) {
 			return;
 		}
-		Core::App().settings().setThirdColumnWidth(std::clamp(
-			Core::App().settings().thirdColumnWidth(),
+		_controller->columns().setThirdColumnWidth(std::clamp(
+			_controller->columns().thirdColumnWidth(),
 			st::columnMinimalWidthThird,
 			st::columnMaximalWidthThird));
 		Core::App().saveSettingsDelayed();
@@ -2939,12 +3112,12 @@ void MainWidget::ensureThirdColumnResizeAreaCreated() {
 
 void MainWidget::updateDialogsWidthAnimated() {
 	const auto nochat = !_controller->mainSectionShown();
-	if (!_dialogs || Core::App().settings().dialogsWidthRatio(nochat) > 0) {
+	if (!_dialogs || _controller->columns().dialogsWidthRatio(nochat) > 0) {
 		return;
 	}
 	auto dialogsWidth = _dialogsWidth;
 	updateWindowAdaptiveLayout();
-	if (Core::App().settings().dialogsWidthRatio(nochat) == 0.
+	if (_controller->columns().dialogsWidthRatio(nochat) == 0.
 		&& (_dialogsWidth != dialogsWidth
 			|| _a_dialogsWidth.animating())) {
 		_dialogs->startWidthAnimation();
@@ -2955,6 +3128,30 @@ void MainWidget::updateDialogsWidthAnimated() {
 			st::dialogsWidthDuration,
 			anim::easeOutCirc);
 		updateControlsGeometry();
+	}
+}
+
+Window::AbstractSectionWidget *MainWidget::firstColumn() const {
+	if (_firstSection) {
+		return _firstSection.data();
+	}
+	return _dialogs.get();
+}
+
+void MainWidget::showFirstColumn(
+		Window::SlideDirection direction,
+		const Window::SectionSlideParams &params) {
+	const auto reveal = [&](auto &&widget) {
+		if (params) {
+			widget->showAnimated(direction, params);
+		} else {
+			widget->showFast();
+		}
+	};
+	if (_firstSection) {
+		reveal(_firstSection);
+	} else {
+		reveal(_dialogs);
 	}
 }
 
@@ -2992,7 +3189,7 @@ void MainWidget::updateThirdColumnToCurrentChat(
 			destroyThirdSection();
 		}
 	};
-	auto &settings = Core::App().settings();
+	auto &columns = _controller->columns();
 	auto params = Window::SectionShow(
 		Window::SectionShow::Way::ClearStack,
 		anim::type::instant,
@@ -3004,8 +3201,8 @@ void MainWidget::updateThirdColumnToCurrentChat(
 		// Like in _controller->showPeerInfo()
 		//
 		if (isThreeColumn()
-			&& !settings.thirdSectionInfoEnabled()) {
-			settings.setThirdSectionInfoEnabled(true);
+			&& !columns.thirdSectionInfoEnabled()) {
+			columns.setThirdSectionInfoEnabled(true);
 			Core::App().saveSettingsDelayed();
 		}
 
@@ -3020,19 +3217,19 @@ void MainWidget::updateThirdColumnToCurrentChat(
 			: _history->pushTabbedSelectorToThirdSection(thread, params);
 	};
 	if (isThreeColumn()
-		&& settings.tabbedSelectorSectionEnabled()
+		&& columns.tabbedSelectorSectionEnabled()
 		&& key) {
 		if (!canWrite) {
 			switchInfoFast();
-			settings.setTabbedSelectorSectionEnabled(true);
-			settings.setTabbedReplacedWithInfo(true);
-		} else if (settings.tabbedReplacedWithInfo()
+			columns.setTabbedSelectorSectionEnabled(true);
+			columns.setTabbedReplacedWithInfo(true);
+		} else if (columns.tabbedReplacedWithInfo()
 			&& key.thread()
 			&& switchTabbedFast(key.thread())) {
-			settings.setTabbedReplacedWithInfo(false);
+			columns.setTabbedReplacedWithInfo(false);
 		}
 	} else {
-		settings.setTabbedReplacedWithInfo(false);
+		columns.setTabbedReplacedWithInfo(false);
 		if (!key) {
 			if (_thirdSection) {
 				destroyThirdSection();
@@ -3040,7 +3237,7 @@ void MainWidget::updateThirdColumnToCurrentChat(
 				updateControlsGeometry();
 			}
 		} else if (isThreeColumn()
-			&& settings.thirdSectionInfoEnabled()) {
+			&& columns.thirdSectionInfoEnabled()) {
 			switchInfoFast();
 		}
 	}
@@ -3100,10 +3297,20 @@ bool MainWidget::eventFilter(QObject *o, QEvent *e) {
 		if (widget && (widget->window() == window())) {
 			const auto event = static_cast<QMouseEvent*>(e);
 			if (event->button() == Qt::BackButton) {
+				const auto fromFirstSection = _firstSection
+					&& (widget == _firstSection.data()
+						|| _firstSection->isAncestorOf(widget));
 				if (!Core::App().hideMediaView()
-					&& !_controller->window().closeLayerByBackButton()
-					&& (!_dialogs || !_dialogs->cancelSearchByMouseBack())) {
-					handleHistoryBack();
+					&& !_controller->window().closeLayerByBackButton()) {
+					if (fromFirstSection) {
+						if (!_firstSection->showBackInternal()) {
+							closeFirstSection(anim::type::normal);
+						}
+					} else if (!_dialogs
+						|| _dialogs->isHidden()
+						|| !_dialogs->cancelSearchByMouseBack()) {
+						handleHistoryBack();
+					}
 				}
 				return true;
 			}
@@ -3130,6 +3337,12 @@ void MainWidget::handleAdaptiveLayoutUpdate() {
 
 void MainWidget::handleHistoryBack() {
 	if (_mainSection && _mainSection->showBackInternal()) {
+		return;
+	} else if (_firstSection) {
+		_controller->showBackFromStack();
+		if (_firstSection && !_firstSection->isHidden()) {
+			_firstSection->setInnerFocus();
+		}
 		return;
 	}
 	const auto openedFolder = _controller->openedFolder().current();
@@ -3165,7 +3378,7 @@ void MainWidget::updateWindowAdaptiveLayout() {
 	const auto nochat = !_controller->mainSectionShown();
 
 	auto layout = _controller->computeColumnLayout();
-	auto dialogsWidthRatio = Core::App().settings().dialogsWidthRatio(nochat);
+	auto dialogsWidthRatio = _controller->columns().dialogsWidthRatio(nochat);
 
 	// Check if we are in a single-column layout in a wide enough window
 	// for the normal layout. If so, switch to the normal layout.
@@ -3208,11 +3421,12 @@ void MainWidget::updateWindowAdaptiveLayout() {
 		//}
 	}
 
-	Core::App().settings().updateDialogsWidthRatio(dialogsWidthRatio, nochat);
+	_controller->columns().updateDialogsWidthRatio(dialogsWidthRatio, nochat);
 
 	auto useSmallColumnWidth = !isOneColumn()
 		&& !dialogsWidthRatio
-		&& !_controller->chatsForceDisplayWide();
+		&& !_controller->chatsForceDisplayWide()
+		&& !_firstSection;
 	_dialogsWidth = !_dialogs
 		? 0
 		: useSmallColumnWidth
@@ -3236,16 +3450,20 @@ void MainWidget::activate() {
 	if (_showAnimation) {
 		return;
 	}
-	if (_mainSection) {
+	if (_firstSection && Ui::InFocusChain(_firstSection.data())) {
+		_firstSection->setInnerFocus();
+	} else if (_mainSection) {
 		_mainSection->setInnerFocus();
 	} else if (_hider) {
 		Assert(_dialogs != nullptr);
 		_dialogs->setInnerFocus();
 	} else if (!_controller->isLayerShown()) {
+		// A window without a chats list can be empty while its topic loads.
 		if (_history->peer()) {
 			_history->activate();
-		} else {
-			Assert(_dialogs != nullptr);
+		} else if (_firstSection) {
+			_firstSection->setInnerFocus();
+		} else if (_dialogs) {
 			_dialogs->setInnerFocus();
 		}
 	}

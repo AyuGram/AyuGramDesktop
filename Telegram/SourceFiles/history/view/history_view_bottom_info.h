@@ -7,9 +7,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
+#include "base/flags.h"
 #include "history/view/history_view_object.h"
 #include "ui/text/text.h"
-#include "base/flags.h"
 
 namespace Ui {
 struct ChatPaintContext;
@@ -32,23 +32,24 @@ struct TextState;
 class BottomInfo final : public Object {
 public:
 	struct Data {
-		enum class Flag : uint16 {
-			Edited         = 0x001,
-			OutLayout      = 0x002,
-			Sending        = 0x004,
-			RepliesContext = 0x008,
-			Sponsored      = 0x010,
-			Pinned         = 0x020,
-			Imported       = 0x040,
-			Shortcut       = 0x080,
-			EstimateDate   = 0x100,
-			ForwardedDate  = 0x200,
-			Silent         = 0x400,
-			EditedPrimary  = 0x800,
-			Ephemeral      = 0x1000,
-			Updated        = 0x2000,
-			AyuDeleted     = 0x4000,
-			AyuBurnt       = 0x8000,
+		enum class Flag : uint32 {
+			Edited         = 0x00001,
+			OutLayout      = 0x00002,
+			Sending        = 0x00004,
+			RepliesContext = 0x00008,
+			Sponsored      = 0x00010,
+			Pinned         = 0x00020,
+			Imported       = 0x00040,
+			Shortcut       = 0x00080,
+			EstimateDate   = 0x00100,
+			ForwardedDate  = 0x00200,
+			Silent         = 0x00400,
+			EditedPrimary  = 0x00800,
+			Ephemeral      = 0x01000,
+			Updated        = 0x02000,
+			FullDate       = 0x04000,
+			AyuDeleted     = 0x08000,
+			AyuBurnt       = 0x10000,
 			//Unread, // We don't want to pass and update it in Date for now.
 		};
 		friend inline constexpr bool is_flag_type(Flag) { return true; };
@@ -84,6 +85,7 @@ public:
 		int outerWidth,
 		bool unread,
 		bool inverted,
+		bool leftToRight,
 		const PaintContext &context) const;
 
 	[[nodiscard]] auto takeEffectAnimation()
