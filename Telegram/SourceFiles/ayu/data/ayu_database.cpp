@@ -28,6 +28,12 @@ auto storage = make_storage(
 			   column<DeletedMessage>(&DeletedMessage::dialogId),
 			   column<DeletedMessage>(&DeletedMessage::topicId),
 			   column<DeletedMessage>(&DeletedMessage::messageId)),
+	make_index("idx_deleted_message_userId_dialogId_messageId",
+			   column<DeletedMessage>(&DeletedMessage::userId),
+			   column<DeletedMessage>(&DeletedMessage::dialogId),
+			   column<DeletedMessage>(&DeletedMessage::messageId)),
+	make_index("idx_deleted_message_entityCreateDate",
+			   column<DeletedMessage>(&DeletedMessage::entityCreateDate)),
 	make_index("idx_edited_message_userId_dialogId_messageId",
 			   column<EditedMessage>(&EditedMessage::userId),
 			   column<EditedMessage>(&EditedMessage::dialogId),
@@ -480,36 +486,37 @@ void clearDeletedMessages(ID userId, ID dialogId, ID topicId) {
 	}
 }
 
-int pruneOldDeletedMessages(int olderThanUnixTime) {
+void pruneOldDeletedMessages(int olderThanUnixTime) {
 	if (olderThanUnixTime <= 0) {
-		return 0;
+		return;
 	}
 	std::lock_guard lock(databaseMutex);
 	try {
+		const auto hasExpired = !storage.select(
+			columns(column<DeletedMessage>(&DeletedMessage::fakeId)),
+			where(
+				column<DeletedMessage>(&DeletedMessage::entityCreateDate) > 0 and
+				column<DeletedMessage>(&DeletedMessage::entityCreateDate) < olderThanUnixTime
+			),
+			limit(1)
+		).empty();
+		if (!hasExpired) {
+			return;
+		}
 		storage.begin_transaction();
-		const auto expired = storage.count<DeletedMessage>(
+		storage.remove_all<DeletedMessage>(
 			where(
 				column<DeletedMessage>(&DeletedMessage::entityCreateDate) > 0 and
 				column<DeletedMessage>(&DeletedMessage::entityCreateDate) < olderThanUnixTime
 			)
 		);
-		if (expired > 0) {
-			storage.remove_all<DeletedMessage>(
-				where(
-					column<DeletedMessage>(&DeletedMessage::entityCreateDate) > 0 and
-					column<DeletedMessage>(&DeletedMessage::entityCreateDate) < olderThanUnixTime
-				)
-			);
-		}
 		storage.commit();
-		return expired;
 	} catch (std::exception &ex) {
 		try {
 			storage.rollback();
 		} catch (...) {
 		}
 		LOG(("Failed to prune old deleted messages: %1").arg(ex.what()));
-		return 0;
 	}
 }
 

@@ -20,6 +20,7 @@ struct DeletedAlertInput {
 	bool isOutgoing = false;
 	bool streamerMode = false;
 	bool isAlreadyDeleted = false;
+	bool isService = false;
 	int64_t dialogId = 0;
 	std::string chatTitle;
 	std::string senderName;
@@ -39,9 +40,18 @@ public:
 private:
 	struct Entry {
 		int64_t lastEmitMs = 0;
+		int64_t lastSuppressedMs = 0;
 		int suppressed = 0;
 		bool hasEmitted = false;
 	};
+
+	[[nodiscard]] bool isWithinCooldown(
+		const Entry &entry,
+		int64_t nowMs) const;
+	[[nodiscard]] bool isStaleBurst(
+		const Entry &entry,
+		int64_t nowMs) const;
+	void evictIfNeeded(int64_t dialogId, int64_t nowMs);
 
 	int64_t _cooldownMs = 3000;
 	std::unordered_map<int64_t, Entry> _entries;

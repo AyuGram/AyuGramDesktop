@@ -18,6 +18,9 @@
 #include "ui/chat/chat_style_radius.h"
 #include "utils/rc_manager.h"
 
+#include <algorithm>
+#include <limits>
+
 #ifdef Q_OS_WIN
 #include "ayu/utils/windows_utils.h"
 #endif
@@ -52,7 +55,12 @@ void initDatabase() {
 		const auto now = int64(base::unixtime::now());
 		const auto maxAge = int64(retentionDays) * 86400;
 		if (now > maxAge) {
-			AyuDatabase::pruneOldDeletedMessages(int(now - maxAge));
+			const auto cutoff = int(std::min<int64>(
+				now - maxAge,
+				std::numeric_limits<int>::max()));
+			crl::async([cutoff] {
+				AyuDatabase::pruneOldDeletedMessages(cutoff);
+			});
 		}
 	}
 }

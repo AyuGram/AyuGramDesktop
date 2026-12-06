@@ -54,6 +54,7 @@
 #include "ui/text/text_entity.h"
 #include "ui/toast/toast.h"
 #include "window/window_controller.h"
+#include "window/window_session_controller.h"
 
 #include <atomic>
 #include <functional>
@@ -73,6 +74,8 @@ const auto regDateBotUsername = QString("exteraAuthBot");
 
 constexpr auto regDateBotFallbackId = 6247153446L;
 const auto regDateBotFallbackUsername = QString("ayugrambot");
+
+constexpr auto kDeletedAlertToastDuration = crl::time(4000);
 
 const auto kZalgoPattern = QStringLiteral(
 	"\\p{Mn}{3,}|[\\x{202A}-\\x{202E}\\x{2066}-\\x{2069}\\x{200E}\\x{200F}\\x{061C}]");
@@ -736,9 +739,20 @@ void processMessageDelete(not_null<HistoryItem*> item) {
 			item->applyTTL(0);
 		}
 		item->setDeleted();
-		AyuMessages::addDeletedMessage(item);
+		if (!alreadyDeleted) {
+			AyuMessages::addDeletedMessage(item);
+		}
 
 		const auto &settings = AyuSettings::getInstance();
+		if (!settings.notifyOnDeletedMessage()
+			|| alreadyDeleted
+			|| item->out()
+			|| item->isService()
+			|| !item->isRegular()
+			|| isMessageHidden(item)) {
+			return;
+		}
+
 		const auto peer = item->history()->peer;
 		const auto alertText = AyuFeatures::DeletedAlert::buildDeletedAlertMessage(
 			{
@@ -747,6 +761,7 @@ void processMessageDelete(not_null<HistoryItem*> item) {
 				.isOutgoing = item->out(),
 				.streamerMode = settings.streamerMode(),
 				.isAlreadyDeleted = alreadyDeleted,
+				.isService = item->isService(),
 				.dialogId = getDialogIdFromPeer(peer),
 				.chatTitle = peer->name().toStdString(),
 				.senderName = item->from()->name().toStdString(),
@@ -755,8 +770,18 @@ void processMessageDelete(not_null<HistoryItem*> item) {
 				.nowMs = int64_t(crl::now()),
 			},
 			AyuFeatures::DeletedAlert::globalLimiter());
-		if (alertText) {
-			Ui::Toast::Show(QString::fromStdString(*alertText));
+		if (!alertText) {
+			return;
+		}
+		auto config = Ui::Toast::Config{
+			.text = tr::marked(QString::fromStdString(*alertText)),
+			.maxlines = 3,
+			.duration = kDeletedAlertToastDuration,
+		};
+		if (const auto window = item->history()->session().tryResolveWindow()) {
+			window->showToast(std::move(config));
+		} else {
+			Ui::Toast::Show(std::move(config));
 		}
 	}
 }

@@ -33,7 +33,7 @@ int countDeletedMessages(ID userId, ID dialogId, ID topicId);
 bool hasDeletedMessages(ID userId, ID dialogId, ID topicId);
 void removeDeletedMessage(ID userId, ID dialogId, ID messageId);
 void clearDeletedMessages(ID userId, ID dialogId, ID topicId);
-int pruneOldDeletedMessages(int olderThanUnixTime);
+void pruneOldDeletedMessages(int olderThanUnixTime);
 
 std::vector<RegexFilter> getAllRegexFilters();
 RegexFilter getById(std::vector<char> id);

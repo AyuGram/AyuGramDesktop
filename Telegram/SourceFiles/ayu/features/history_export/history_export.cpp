@@ -9,7 +9,6 @@
 #include "ayu/libs/json.hpp"
 
 #include <algorithm>
-#include <cctype>
 #include <cstdio>
 #include <ctime>
 #include <sstream>
@@ -57,15 +56,107 @@ constexpr auto kMaxFilenameBytes = size_t(80);
 	return false;
 }
 
+[[nodiscard]] size_t ValidUtf8SeqLen(const std::string &s, size_t pos) {
+	if (pos >= s.size()) {
+		return 0;
+	}
+	const auto b0 = static_cast<unsigned char>(s[pos]);
+	if (b0 < 0x80) {
+		return 1;
+	}
+	const auto isCont = [](unsigned char b) {
+		return (b & 0xC0) == 0x80;
+	};
+	if (b0 >= 0xC2 && b0 <= 0xDF && pos + 1 < s.size()) {
+		const auto b1 = static_cast<unsigned char>(s[pos + 1]);
+		if (isCont(b1)) {
+			return 2;
+		}
+	} else if (b0 >= 0xE0 && b0 <= 0xEF && pos + 2 < s.size()) {
+		const auto b1 = static_cast<unsigned char>(s[pos + 1]);
+		const auto b2 = static_cast<unsigned char>(s[pos + 2]);
+		if (isCont(b1)
+			&& isCont(b2)
+			&& !(b0 == 0xE0 && b1 < 0xA0)
+			&& !(b0 == 0xED && b1 >= 0xA0)) {
+			return 3;
+		}
+	} else if (b0 >= 0xF0 && b0 <= 0xF4 && pos + 3 < s.size()) {
+		const auto b1 = static_cast<unsigned char>(s[pos + 1]);
+		const auto b2 = static_cast<unsigned char>(s[pos + 2]);
+		const auto b3 = static_cast<unsigned char>(s[pos + 3]);
+		if (isCont(b1)
+			&& isCont(b2)
+			&& isCont(b3)
+			&& !(b0 == 0xF0 && b1 < 0x90)
+			&& !(b0 == 0xF4 && b1 >= 0x90)) {
+			return 4;
+		}
+	}
+	return 0;
+}
+
 [[nodiscard]] size_t Utf8PrefixByteCount(const std::string &s, size_t maxBytes) {
 	if (s.size() <= maxBytes) {
 		return s.size();
 	}
-	auto pos = maxBytes;
-	while (pos > 0 && (static_cast<unsigned char>(s[pos]) & 0xC0) == 0x80) {
-		--pos;
+	auto pos = size_t(0);
+	while (pos < s.size()) {
+		const auto validLen = ValidUtf8SeqLen(s, pos);
+		const auto step = (validLen > 0) ? validLen : size_t(1);
+		if (pos + step > maxBytes) {
+			break;
+		}
+		pos += step;
 	}
 	return pos;
+}
+
+void TrimFilenameEdges(std::string &out) {
+	while (!out.empty()
+		&& (out.front() == ' ' || out.front() == '.' || out.front() == '_')) {
+		out.erase(out.begin());
+	}
+	while (!out.empty()
+		&& (out.back() == ' ' || out.back() == '.' || out.back() == '_')) {
+		out.pop_back();
+	}
+}
+
+[[nodiscard]] std::string SanitizeSingleLineHeader(const std::string &input) {
+	auto out = std::string();
+	out.reserve(input.size());
+	auto inSpace = true;
+	for (const auto ch : input) {
+		const auto uch = static_cast<unsigned char>(ch);
+		if (uch <= 0x20 || uch == 0x7F) {
+			if (!inSpace) {
+				out.push_back(' ');
+				inSpace = true;
+			}
+		} else {
+			out.push_back(ch);
+			inSpace = false;
+		}
+	}
+	if (!out.empty() && out.back() == ' ') {
+		out.pop_back();
+	}
+	return out;
+}
+
+[[nodiscard]] std::string StripNullBytes(const std::string &input) {
+	if (input.find('\0') == std::string::npos) {
+		return input;
+	}
+	auto out = std::string();
+	out.reserve(input.size());
+	for (const auto ch : input) {
+		if (ch != '\0') {
+			out.push_back(ch);
+		}
+	}
+	return out;
 }
 
 } // namespace
@@ -220,28 +311,31 @@ std::string formatEditHistoryText(
 		int messageId,
 		const std::vector<ExportMessage> &revisionsOldestFirst,
 		const std::string &currentText) {
+	const auto safeTitle = SanitizeSingleLineHeader(chatTitle);
+	const auto cleanCurrent = StripNullBytes(currentText);
 	auto out = std::ostringstream();
 	out << "Edit History - "
-		<< (chatTitle.empty() ? "Unknown Chat" : chatTitle)
+		<< (safeTitle.empty() ? "Unknown Chat" : safeTitle)
 		<< " (Message #" << messageId << ")\n";
 	out << "Revisions saved: " << revisionsOldestFirst.size() << "\n";
 
 	if (revisionsOldestFirst.empty()) {
-		out << "\n[Current]\n" << currentText << "\n";
+		out << "\n[Current]\n" << cleanCurrent << "\n";
 		return out.str();
 	}
 
 	for (auto i = size_t(0); i < revisionsOldestFirst.size(); ++i) {
 		const auto &rev = revisionsOldestFirst[i];
+		const auto cleanRev = StripNullBytes(rev.text);
 		out << "\n--- Revision #" << (i + 1)
 			<< " (" << formatUtcTimestamp(rev.eventDate > 0 ? rev.eventDate : rev.date)
 			<< ") ---\n";
-		out << rev.text << "\n";
+		out << cleanRev << "\n";
 
-		const auto &nextText = (i + 1 < revisionsOldestFirst.size())
-			? revisionsOldestFirst[i + 1].text
-			: currentText;
-		const auto diff = computeLineDiff(rev.text, nextText);
+		const auto nextText = (i + 1 < revisionsOldestFirst.size())
+			? StripNullBytes(revisionsOldestFirst[i + 1].text)
+			: cleanCurrent;
+		const auto diff = computeLineDiff(cleanRev, nextText);
 		if (!diff.identical) {
 			out << "Changes -> "
 				<< (i + 1 < revisionsOldestFirst.size()
@@ -257,7 +351,7 @@ std::string formatEditHistoryText(
 		}
 	}
 
-	out << "\n--- Current ---\n" << currentText << "\n";
+	out << "\n--- Current ---\n" << cleanCurrent << "\n";
 	return out.str();
 }
 
@@ -266,9 +360,10 @@ std::string formatDeletedMessagesText(
 		int64_t dialogId,
 		const std::vector<ExportMessage> &messages) {
 	const auto stats = computeDeletedStats(messages);
+	const auto safeTitle = SanitizeSingleLineHeader(chatTitle);
 	auto out = std::ostringstream();
 	out << "AyuGram Deleted Messages Export\n";
-	out << "Chat: " << (chatTitle.empty() ? "Unknown Chat" : chatTitle)
+	out << "Chat: " << (safeTitle.empty() ? "Unknown Chat" : safeTitle)
 		<< " (Dialog ID: " << dialogId << ")\n";
 	out << "Total: " << stats.totalCount
 		<< " | With text: " << stats.textCount
@@ -294,12 +389,14 @@ std::string formatDeletedMessagesText(
 		}
 		out << "\n";
 		if (msg.hasMedia) {
+			const auto cleanMime = SanitizeSingleLineHeader(msg.mimeType);
 			out << "[Media"
-				<< (msg.mimeType.empty() ? "" : (": " + msg.mimeType))
+				<< (cleanMime.empty() ? "" : (": " + cleanMime))
 				<< "]\n";
 		}
-		if (!msg.text.empty()) {
-			out << msg.text << "\n";
+		const auto cleanText = StripNullBytes(msg.text);
+		if (!cleanText.empty()) {
+			out << cleanText << "\n";
 		}
 	}
 	return out.str();
@@ -356,35 +453,45 @@ std::string sanitizeExportFilename(const std::string &rawName) {
 	auto out = std::string();
 	out.reserve(std::min(rawName.size(), kMaxFilenameBytes));
 	auto prevUnderscore = false;
-	for (const auto ch : rawName) {
-		const auto uch = static_cast<unsigned char>(ch);
-		const auto forbidden = (uch < 0x20)
-			|| (ch == '<') || (ch == '>') || (ch == ':') || (ch == '"')
-			|| (ch == '/') || (ch == '\\') || (ch == '|')
-			|| (ch == '?') || (ch == '*');
-		if (forbidden) {
+	auto pos = size_t(0);
+	while (pos < rawName.size()) {
+		const auto validLen = ValidUtf8SeqLen(rawName, pos);
+		if (validLen == 1) {
+			const auto ch = rawName[pos];
+			const auto uch = static_cast<unsigned char>(ch);
+			const auto forbidden = (uch < 0x20)
+				|| (uch == 0x7F)
+				|| (ch == '<') || (ch == '>') || (ch == ':') || (ch == '"')
+				|| (ch == '/') || (ch == '\\') || (ch == '|')
+				|| (ch == '?') || (ch == '*');
+			if (forbidden) {
+				if (!out.empty() && !prevUnderscore) {
+					out.push_back('_');
+					prevUnderscore = true;
+				}
+			} else {
+				out.push_back(ch);
+				prevUnderscore = (ch == '_');
+			}
+			++pos;
+		} else if (validLen > 1) {
+			out.append(rawName, pos, validLen);
+			prevUnderscore = false;
+			pos += validLen;
+		} else {
 			if (!out.empty() && !prevUnderscore) {
 				out.push_back('_');
 				prevUnderscore = true;
 			}
-			continue;
+			++pos;
 		}
-		out.push_back(ch);
-		prevUnderscore = (ch == '_');
 	}
 
-	while (!out.empty() && (out.front() == ' ' || out.front() == '.' || out.front() == '_')) {
-		out.erase(out.begin());
-	}
-	while (!out.empty() && (out.back() == ' ' || out.back() == '.' || out.back() == '_')) {
-		out.pop_back();
-	}
+	TrimFilenameEdges(out);
 
 	if (out.size() > kMaxFilenameBytes) {
 		out.resize(Utf8PrefixByteCount(out, kMaxFilenameBytes));
-		while (!out.empty() && (out.back() == ' ' || out.back() == '.' || out.back() == '_')) {
-			out.pop_back();
-		}
+		TrimFilenameEdges(out);
 	}
 
 	if (out.empty()) {
@@ -394,11 +501,20 @@ std::string sanitizeExportFilename(const std::string &rawName) {
 	auto upper = std::string();
 	upper.reserve(out.size());
 	for (const auto ch : out) {
-		upper.push_back(static_cast<char>(std::toupper(static_cast<unsigned char>(ch))));
+		upper.push_back((ch >= 'a' && ch <= 'z')
+			? static_cast<char>(ch - 'a' + 'A')
+			: ch);
 	}
 	const auto dotPos = upper.find('.');
-	const auto stem = (dotPos == std::string::npos) ? upper : upper.substr(0, dotPos);
+	auto stem = (dotPos == std::string::npos) ? upper : upper.substr(0, dotPos);
+	while (!stem.empty() && stem.back() == ' ') {
+		stem.pop_back();
+	}
 	if (IsWindowsReservedName(stem)) {
+		if (out.size() >= kMaxFilenameBytes) {
+			out.resize(Utf8PrefixByteCount(out, kMaxFilenameBytes - 1));
+			TrimFilenameEdges(out);
+		}
 		out = "_" + out;
 	}
 	return out;

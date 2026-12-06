@@ -39,6 +39,8 @@
 #include "ui/wrap/vertical_layout.h"
 #include "window/window_session_controller.h"
 
+#include <array>
+
 namespace Settings {
 
 using namespace Builder;

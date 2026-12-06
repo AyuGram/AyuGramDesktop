@@ -22,11 +22,42 @@
 #include "window/window_controller.h"
 
 #include <fstream>
+#include <optional>
 #include <QApplication>
 
 using json = nlohmann::json;
 
 namespace {
+
+[[nodiscard]] bool IsValidRetentionDays(int days) {
+	return (days == 0)
+		|| (days == 7)
+		|| (days == 30)
+		|| (days == 90)
+		|| (days == 365);
+}
+
+[[nodiscard]] std::optional<uint64> ParseStrictUint64Key(
+		const std::string &key) {
+	if (key.empty()) {
+		return std::nullopt;
+	}
+	for (const auto ch : key) {
+		if (ch < '0' || ch > '9') {
+			return std::nullopt;
+		}
+	}
+	auto pos = size_t(0);
+	try {
+		const auto value = std::stoull(key, &pos, 10);
+		if (pos != key.size()) {
+			return std::nullopt;
+		}
+		return static_cast<uint64>(value);
+	} catch (...) {
+		return std::nullopt;
+	}
+}
 
 std::string getSettingsPath() {
 	return (cWorkingDir() + u"tdata/ayu_settings.json"_q).toStdString();
@@ -377,6 +408,11 @@ void AyuSettings::load() {
 		file >> p;
 		file.close();
 
+		if (!p.is_object()) {
+			LOG(("AyuGramSettings: settings root is not a JSON object"));
+			return;
+		}
+
 		if (!p.contains("ghostModeSettings")) {
 			p["ghostModeSettings"] = nlohmann::json::object({
 				{"0", {
@@ -484,7 +520,7 @@ void AyuSettings::validate() {
 	auto modified = false;
 
 	auto validateRange = [&](auto &var, auto min, auto max, const auto &defaultVar) {
-		if (var.current() < min || var.current() > max) {
+		if (!(var.current() >= min && var.current() <= max)) {
 			var = defaultVar.current();
 			modified = true;
 		}
@@ -520,8 +556,7 @@ void AyuSettings::validate() {
 	validateRange(_avatarCorners, 0, AyuUiSettings::kMaxAvatarCorners, defaults._avatarCorners);
 	{
 		const auto days = _deletedMessagesRetentionDays.current();
-		const auto valid = (days == 0) || (days == 7) || (days == 30) || (days == 90) || (days == 365);
-		if (!valid) {
+		if (!IsValidRetentionDays(days)) {
 			_deletedMessagesRetentionDays = defaults._deletedMessagesRetentionDays.current();
 			modified = true;
 		}
@@ -565,6 +600,9 @@ void AyuSettings::setNotifyOnDeletedMessage(bool val) {
 }
 
 void AyuSettings::setDeletedMessagesRetentionDays(int val) {
+	if (!IsValidRetentionDays(val)) {
+		return;
+	}
 	if (_deletedMessagesRetentionDays.current() == val) return;
 	_deletedMessagesRetentionDays = val;
 	save();
@@ -1197,11 +1235,14 @@ void from_json(const nlohmann::json &j, AyuSettings &s) {
 	if (j.contains("ghostModeSettings") && j["ghostModeSettings"].is_object()) {
 		s._ghostAccounts.clear();
 		for (auto &[key, value] : j["ghostModeSettings"].items()) {
+			const auto id = ParseStrictUint64Key(key);
+			if (!id || !value.is_object()) {
+				continue;
+			}
 			try {
-				const auto id = std::stoull(key);
 				auto account = std::make_unique<GhostModeAccountSettings>();
 				value.get_to(*account);
-				s._ghostAccounts[id] = std::move(account);
+				s._ghostAccounts[*id] = std::move(account);
 			} catch (...) {
 			}
 		}
@@ -1211,8 +1252,23 @@ void from_json(const nlohmann::json &j, AyuSettings &s) {
 	s._saveDeletedMessages = j.value("saveDeletedMessages", defaults._saveDeletedMessages.current());
 	s._saveMessagesHistory = j.value("saveMessagesHistory", defaults._saveMessagesHistory.current());
 	s._saveForBots = j.value("saveForBots", defaults._saveForBots.current());
-	s._notifyOnDeletedMessage = j.value("notifyOnDeletedMessage", defaults._notifyOnDeletedMessage.current());
-	s._deletedMessagesRetentionDays = j.value("deletedMessagesRetentionDays", defaults._deletedMessagesRetentionDays.current());
+	const auto notifyIt = j.find("notifyOnDeletedMessage");
+	if (notifyIt != j.end() && notifyIt->is_boolean()) {
+		s._notifyOnDeletedMessage = notifyIt->get<bool>();
+	} else {
+		s._notifyOnDeletedMessage = defaults._notifyOnDeletedMessage.current();
+	}
+	const auto retentionIt = j.find("deletedMessagesRetentionDays");
+	if (retentionIt != j.end() && retentionIt->is_number_unsigned()) {
+		const auto rawDays = retentionIt->get<uint64>();
+		if (rawDays <= 365 && IsValidRetentionDays(int(rawDays))) {
+			s._deletedMessagesRetentionDays = int(rawDays);
+		} else {
+			s._deletedMessagesRetentionDays = defaults._deletedMessagesRetentionDays.current();
+		}
+	} else {
+		s._deletedMessagesRetentionDays = defaults._deletedMessagesRetentionDays.current();
+	}
 	s._shadowBanIds = j.value("shadowBanIds", defaults._shadowBanIds);
 	s._filtersEnabled = j.value("filtersEnabled", defaults._filtersEnabled.current());
 	s._filtersEnabledInChats = j.value("filtersEnabledInChats", defaults._filtersEnabledInChats.current());
