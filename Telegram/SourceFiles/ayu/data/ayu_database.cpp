@@ -7,6 +7,7 @@
 #include "ayu/data/ayu_database.h"
 
 #include "ayu/data/entities.h"
+#define SQLITE_ORM_OMITS_CODECVT
 #include "ayu/libs/sqlite/sqlite_orm.h"
 #include "base/unixtime.h"
 
@@ -157,11 +158,11 @@ auto MakeStorage() {
 	);
 }
 
-using Storage = decltype(MakeStorage());
+using AyuStorage = decltype(MakeStorage());
 
 struct DatabaseState {
 	std::mutex mutex;
-	Storage storage = MakeStorage();
+	AyuStorage storage = MakeStorage();
 };
 
 // Kept immortal so detached crl::async DB tasks cannot UAF at process teardown.
@@ -177,7 +178,7 @@ auto &storage = GetDatabaseState().storage;
 
 namespace AyuMigrations {
 
-void migrateToV1(Storage &storage) {
+void migrateToV1(AyuStorage &storage) {
 	// drop RegexFilter table as we've added primary_key()
 	try {
 		storage.drop_table_if_exists("RegexFilter");
@@ -189,10 +190,10 @@ void migrateToV1(Storage &storage) {
 
 }
 
-void runMigrations(Storage &storage) {
+void runMigrations(AyuStorage &storage) {
 	constexpr int kLatestVersion = 1;
 
-	const std::map<int, Fn<void(Storage &)>> migrations = {
+	const std::map<int, Fn<void(AyuStorage &)>> migrations = {
 		{1, AyuMigrations::migrateToV1},
 	};
 
