@@ -731,6 +731,9 @@ void SettingsBox(
 				state->requestId = 0;
 				state->data.fire(std::move(data));
 			}).fail([=] {
+				if (!top) {
+					return;
+				}
 				state->requestId = 0;
 			}).send();
 		};
@@ -856,6 +859,9 @@ void SettingsBox(
 		box->setShowFinishedCallback([=] {
 			// Means we finished showing the box.
 			crl::on_main(box, [=] {
+				if (MicrophonePermissionUndecided()) {
+					return;
+				}
 				state->deviceId = std::make_unique<Webrtc::DeviceResolver>(
 					&Core::App().mediaDevices(),
 					Webrtc::DeviceType::Capture,

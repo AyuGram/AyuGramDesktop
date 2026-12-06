@@ -485,7 +485,6 @@ using Order = std::vector<QString>;
 				tr::lng_premium_summary_subtitle_ai_compose(),
 				tr::lng_premium_summary_about_ai_compose(),
 				PremiumFeature::AiCompose,
-				true,
 			},
 		},
 		{
@@ -495,7 +494,6 @@ using Order = std::vector<QString>;
 				tr::lng_premium_summary_subtitle_rich_formatting(),
 				tr::lng_premium_summary_about_rich_formatting(),
 				PremiumFeature::RichFormatting,
-				true,
 			},
 		},
 	};

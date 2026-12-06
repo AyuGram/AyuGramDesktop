@@ -21,7 +21,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_stories.h"
 #include "data/data_streaming.h"
 #include "data/data_web_page.h"
-#include "history/view/media/history_view_document.h" // TTLVoiceStops
 #include "history/view/media/history_view_ephemeral_plate.h"
 #include "history/view/media/history_view_media_common.h"
 #include "history/view/media/history_view_media_spoiler.h"
@@ -213,25 +212,7 @@ Gif::Gif(
 		if (_spoiler) {
 			_drawTtl = CreateTtlPaintCallback([=] { repaint(); });
 		}
-		const auto fullId = _realParent->fullId();
-		const auto &data = &_parent->data()->history()->owner();
-		const auto isOut = _parent->data()->out();
-		setDocumentLinks(_data, realParent, [=] {
-			auto lifetime = std::make_shared<rpl::lifetime>();
-			TTLVoiceStops(fullId) | rpl::on_next([=]() mutable {
-				if (lifetime) {
-					base::take(lifetime)->destroy();
-				}
-				if (!isOut) {
-					if (const auto item = data->message(fullId)) {
-						// Destroys this.
-						item->clearMediaAsExpired();
-					}
-				}
-			}, *lifetime);
-
-			return false;
-		});
+		setDocumentLinks(_data, realParent);
 	} else {
 		setDocumentLinks(_data, realParent, [=] {
 			if (!_data->createMediaView()->canBePlayed()
@@ -628,6 +609,11 @@ void Gif::draw(Painter &p, const PaintContext &context) const {
 	_smallGroupPart = false;
 
 	ensureDataMediaCreated();
+	if (_data->isVideoMessage()
+		&& !_data->supportsStreaming()
+		&& _data->saveToCache()) {
+		_dataMedia->automaticLoad(_realParent->fullId(), _realParent);
+	}
 	const auto item = _parent->data();
 	const auto loaded = dataLoaded();
 	const auto displayLoading = (item->isSending() || _data->displayLoading());
@@ -824,6 +810,10 @@ void Gif::draw(Painter &p, const PaintContext &context) const {
 	}
 
 	const auto ttlCovered = _ttlCover && (revealed < 1.);
+	const auto ttlRoundTransfer = _drawTtl
+		&& !mediaEditor
+		&& !_sensitiveSpoiler
+		&& ttlRoundDownload();
 	const auto paintInCenter = !_sensitiveSpoiler
 		&& !mediaEditor
 		&& (radial
@@ -856,7 +846,7 @@ void Gif::draw(Painter &p, const PaintContext &context) const {
 		p.setOpacity(radialOpacity * p.opacity());
 
 		{
-			PainterHighQualityEnabler hq(p);
+			auto hq = PainterHighQualityEnabler(p);
 			p.drawEllipse(inner);
 		}
 
@@ -904,6 +894,9 @@ void Gif::draw(Painter &p, const PaintContext &context) const {
 			}
 		}
 		p.setOpacity(1.);
+		if (ttlRoundTransfer) {
+			PaintTtlSingleViewBadge(p, inner, _realParent, context);
+		}
 	} else if (_sensitiveSpoiler && !mediaEditor) {
 		drawSpoilerTag(p, rthumb, context, [&] {
 			return spoilerTagBackground();
@@ -913,7 +906,7 @@ void Gif::draw(Painter &p, const PaintContext &context) const {
 		auto muteRect = style::rtlrect(rthumb.x() + (rthumb.width() - st::historyVideoMessageMuteSize) / 2, rthumb.y() + st::msgDateImgDelta, st::historyVideoMessageMuteSize, st::historyVideoMessageMuteSize, width());
 		p.setPen(Qt::NoPen);
 		p.setBrush(sti->msgDateImgBg);
-		PainterHighQualityEnabler hq(p);
+		auto hq = PainterHighQualityEnabler(p);
 		p.drawEllipse(muteRect);
 		sti->historyVideoMessageMute.paintInCenter(p, muteRect);
 	}
@@ -962,7 +955,7 @@ void Gif::draw(Painter &p, const PaintContext &context) const {
 				p.setBrush(st->msgServiceFg());
 
 				{
-					PainterHighQualityEnabler hq(p);
+					auto hq = PainterHighQualityEnabler(p);
 					p.drawEllipse(style::rtlrect(statusX - st::msgDateImgPadding.x() + statusW - st::msgDateImgPadding.x() - st::mediaUnreadSize, statusY + st::mediaUnreadTop, st::mediaUnreadSize, st::mediaUnreadSize, width()));
 				}
 			}
@@ -1126,7 +1119,7 @@ void Gif::draw(Painter &p, const PaintContext &context) const {
 			paintTranscribe(p, usex, fullBottom, false, context);
 		}
 	}
-	if (_drawTtl && !mediaEditor) {
+	if (_drawTtl && !mediaEditor && !ttlRoundTransfer) {
 		_drawTtl(p, rthumb, context);
 	}
 }
@@ -1542,7 +1535,7 @@ TextState Gif::textState(QPoint point, StateRequest request) const {
 			result.link = _sensitiveSpoiler
 				? spoilerTagLink()
 				: (isRound && media && media->ttlSeconds())
-				? _openl
+				? (ttlRoundDownload() ? currentVideoLink(true) : _openl)
 				: _spoiler->link;
 		} else if (_seekl && isRoundSeekable()) {
 			_seekStatePoint = point;
@@ -1940,7 +1933,7 @@ void Gif::drawGrouped(
 		p.setOpacity(radialOpacity * p.opacity());
 
 		{
-			PainterHighQualityEnabler hq(p);
+			auto hq = PainterHighQualityEnabler(p);
 			p.drawEllipse(inner);
 		}
 
@@ -2039,7 +2032,10 @@ Gif::Action Gif::currentAction(bool fullFeatured) const {
 	if ((dataLoaded() || _dataMedia->canBePlayed())
 		&& (!_data->displayLoading() || cornerDownload)) {
 		return Action::Open;
-	} else if (_data->loading()) {
+	} else if (_data->loading()
+		&& (!_data->isVideoMessage()
+			|| _data->supportsStreaming()
+			|| _data->displayLoading())) {
 		return Action::Cancel;
 	}
 	return Action::Download;
@@ -2054,6 +2050,13 @@ ClickHandlerPtr Gif::currentVideoLink(bool fullFeatured) const {
 	case Action::Download: return _savel;
 	}
 	Unexpected("Action in Gif::currentVideoLink.");
+}
+
+bool Gif::ttlRoundDownload() const {
+	return !_dataMedia->loaded()
+		&& !_data->uploading()
+		&& !_data->canBeStreamed()
+		&& _data->saveToCache();
 }
 
 void Gif::ensureDataMediaCreated() const {
@@ -2365,6 +2368,7 @@ bool Gif::hasHeavyPart() const {
 
 void Gif::unloadHeavyPart() {
 	stopAnimation();
+	_failedStream = nullptr;
 	_dataMedia = nullptr;
 	_videoCoverMedia = nullptr;
 	if (_spoiler) {
@@ -2645,6 +2649,11 @@ void Gif::handleStreamingUpdate(::Media::Streaming::Update &&update) {
 }
 
 void Gif::handleStreamingError(::Media::Streaming::Error &&error) {
+	if (error == ::Media::Streaming::Error::NotStreamable) {
+		_failedStream = _streamed->instance.shared();
+		setStreamed(nullptr);
+		repaint();
+	}
 }
 
 void Gif::repaintStreamedContent() {

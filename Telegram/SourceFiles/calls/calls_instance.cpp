@@ -264,8 +264,10 @@ void Instance::startOutgoingCall(
 			user->name())));
 		return;
 	}
-	requestPermissionsOrFail(crl::guard(this, [=] {
-		if (activateCurrentCall()
+	const auto session = &user->session();
+	requestPermissionsOrFail(crl::guard(session, [=] {
+		if (session->account().maybeSession() != session
+			|| activateCurrentCall()
 			|| (!args.isConfirmed && activateUnconfirmedCall(user))) {
 			return;
 		}
@@ -847,21 +849,13 @@ void Instance::showInfoPanel(not_null<GroupCall*> call) {
 }
 
 FnMut<void()> Instance::addAsyncWaiter() {
-	auto semaphore = std::make_unique<crl::semaphore>();
-	const auto raw = semaphore.get();
+	const auto semaphore = std::make_shared<crl::semaphore>();
 	const auto weak = base::make_weak(this);
-	_asyncWaiters.emplace(std::move(semaphore));
-	return [raw, weak] {
-		raw->release();
-		crl::on_main(weak, [raw, weak] {
-			auto &waiters = weak->_asyncWaiters;
-			auto wrapped = std::unique_ptr<crl::semaphore>(raw);
-			const auto i = waiters.find(wrapped);
-			wrapped.release();
-
-			if (i != end(waiters)) {
-				waiters.erase(i);
-			}
+	_asyncWaiters.emplace(semaphore);
+	return [semaphore, weak] {
+		semaphore->release();
+		crl::on_main(weak, [semaphore, weak] {
+			weak->_asyncWaiters.remove(semaphore);
 		});
 	};
 }

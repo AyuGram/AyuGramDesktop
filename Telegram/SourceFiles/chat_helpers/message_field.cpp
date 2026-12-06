@@ -747,7 +747,6 @@ void InitSpellchecker(
 		std::shared_ptr<Main::SessionShow> show,
 		not_null<Ui::InputField*> field,
 		bool skipDictionariesManager) {
-#ifndef TDESKTOP_DISABLE_SPELLCHECK
 	using namespace Spellchecker;
 	const auto session = &show->session();
 	const auto menuItem = skipDictionariesManager
@@ -762,7 +761,6 @@ void InitSpellchecker(
 		field.get(),
 		Core::App().settings().spellcheckerEnabledValue(),
 		menuItem);
-#endif // TDESKTOP_DISABLE_SPELLCHECK
 }
 
 bool HasSendText(not_null<const Ui::InputField*> field) {

@@ -237,7 +237,7 @@ Ui::RpWidget *ColorsPalette::Button::widget() const {
 
 void ColorsPalette::Button::paint() {
 	auto p = QPainter(&_widget);
-	PainterHighQualityEnabler hq(p);
+	auto hq = PainterHighQualityEnabler(p);
 
 	if (_colors.size() == 1) {
 		PaintRoundColorButton(
@@ -522,7 +522,7 @@ void BackgroundRow::paintEvent(QPaintEvent *e) {
 		p.setBrush(st::radialBg);
 
 		{
-			PainterHighQualityEnabler hq(p);
+			auto hq = PainterHighQualityEnabler(p);
 			p.drawEllipse(inner);
 		}
 
@@ -656,7 +656,7 @@ void BackgroundRow::updateImage() {
 			return result;
 		}
 		auto p = QPainter(&result);
-		PainterHighQualityEnabler hq(p);
+		auto hq = PainterHighQualityEnabler(p);
 		const auto w = prepared.width();
 		const auto h = prepared.height();
 		const auto s = std::min(w, h);

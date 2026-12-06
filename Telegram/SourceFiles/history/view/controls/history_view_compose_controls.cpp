@@ -1538,6 +1538,7 @@ void ComposeControls::setHistory(SetHistoryArgs &&args) {
 	}
 	untrackThreadFieldVisibility();
 	unregisterDraftSources();
+	_draftHeldByRecording = Data::DraftKey::None();
 	_history = history;
 	_fieldDisabled = nullptr;
 	_topicRootId = args.topicRootId;
@@ -2575,7 +2576,9 @@ void ComposeControls::saveFieldToHistoryLocalDraft(bool save) {
 	const auto suggest = _currentSuggest
 		? _currentSuggest()
 		: SuggestOptions();
-	if (shouldShowRichDraftPreview()) {
+	if (localDraftHeld(key)) {
+		// The field does not have this draft yet.
+	} else if (shouldShowRichDraftPreview()) {
 		_history->clearDraft(key);
 	} else if (_preview && (id || suggest.exists || !_field->empty())) {
 		_history->setDraft(
@@ -2649,6 +2652,17 @@ bool ComposeControls::bypassNormalDraftHandling() const {
 	return !isEditingMessage()
 		&& !hasEditDraft()
 		&& isComposeBoxOpen();
+}
+
+bool ComposeControls::localDraftHeld(Data::DraftKey key) const {
+	if (key == _draftHeldByRecording) {
+		return true;
+	} else if (!_field->empty()
+		|| key != Data::DraftKey::Local(_topicRootId, _monoforumPeerId)) {
+		return false;
+	}
+	const auto thread = _history->threadFor(_topicRootId, _monoforumPeerId);
+	return thread && session().changes().localDraftAwaitsField(thread);
 }
 
 bool ComposeControls::shouldShowRichDraftPreview() const {
@@ -3179,6 +3193,10 @@ int ComposeControls::shownStarsPerMessage() const {
 
 void ComposeControls::clearListenState() {
 	_voiceRecordBar->clearListenState();
+	const auto key = draftKey(DraftType::Normal);
+	if (_history && key && (key == _draftHeldByRecording)) {
+		applyDraft();
+	}
 }
 
 void ComposeControls::discardVoiceRecognition() {
@@ -3628,6 +3646,13 @@ void ComposeControls::fieldChanged() {
 	if (!(_textUpdateEvents & TextUpdateEvent::SaveDraft)) {
 		return;
 	}
+	const auto key = draftKeyCurrent();
+	if (key
+		&& (key == _draftHeldByRecording)
+		&& !_voiceRecordBar->isActive()) {
+		_draftHeldByRecording = Data::DraftKey::None();
+		_history->clearDraft(key);
+	}
 	_saveDraftText = true;
 	saveDraft(true);
 }
@@ -3763,6 +3788,9 @@ void ComposeControls::registerDraftSource() {
 			return;
 		}
 		const auto draft = [=] {
+			if (localDraftHeld(key)) {
+				return Storage::MessageDraftFrom(_history->draft(key));
+			}
 			return Storage::MessageDraft{
 				_header->getDraftReply(),
 				(_header->suggestOptions().exists
@@ -3907,9 +3935,25 @@ void ComposeControls::applyCloudDraft() {
 	applyDraft(Ui::InputField::HistoryAction::NewEntry);
 }
 
+void ComposeControls::applyLocalDraftAddition(
+		const Data::LocalDraftAddition &addition) {
+	const auto key = draftKey(DraftType::Normal);
+	if (!key || isEditingMessage() || bypassNormalDraftHandling()) {
+		return;
+	}
+	const auto suggested = _currentSuggest && _currentSuggest().exists;
+	if ((_header->getDraftReply() || suggested || !_field->empty())
+		&& !localDraftHeld(key)) {
+		saveFieldToHistoryLocalDraft(false);
+		addition.append();
+	}
+	applyDraft(Ui::InputField::HistoryAction::NewEntry);
+}
+
 void ComposeControls::applyDraft(FieldHistoryAction fieldHistoryAction) {
 	Expects(_history != nullptr);
 	if (bypassNormalDraftHandling()) {
+		_draftHeldByRecording = Data::DraftKey::None();
 		clearFieldText(0, fieldHistoryAction);
 		if (_preview) {
 			_preview->apply({ .removed = true });
@@ -3918,6 +3962,10 @@ void ComposeControls::applyDraft(FieldHistoryAction fieldHistoryAction) {
 		return;
 	}
 	if (_voiceRecordBar->isActive()) {
+		const auto key = draftKey(DraftType::Normal);
+		_draftHeldByRecording = _history->draft(key)
+			? key
+			: Data::DraftKey::None();
 		return;
 	}
 
@@ -3961,6 +4009,7 @@ void ComposeControls::applyDraft(FieldHistoryAction fieldHistoryAction) {
 		updateFieldVisibility();
 		return;
 	}
+	_draftHeldByRecording = Data::DraftKey::None();
 	if (richDraft) {
 		_textUpdateEvents = 0;
 		clearFieldText(0, fieldHistoryAction);
@@ -4588,6 +4637,9 @@ void ComposeControls::initVoiceRecordBar() {
 	});
 
 	_voiceRecordBar->setTTLFilter([=] {
+		if (_mode == Mode::Scheduled) {
+			return false;
+		}
 		if (const auto peer = _history ? _history->peer.get() : nullptr) {
 			if (const auto user = peer->asUser()) {
 				if (!user->isSelf() && !user->isBot()) {

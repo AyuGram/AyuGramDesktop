@@ -1017,6 +1017,16 @@ ChatWidget::ChatWidget(
 		}, lifetime());
 	}
 
+	session().changes().localDraftAdditions(
+	) | rpl::filter([=](const Data::LocalDraftAddition &addition) {
+		const auto own = _composeControls->replyingToMessage();
+		return (addition.thread.get()
+			== _history->threadFor(own.topicRootId, own.monoforumPeerId));
+	}) | rpl::on_next([=](const Data::LocalDraftAddition &addition) {
+		_composeControls->applyLocalDraftAddition(addition);
+		refreshSuggestFromDraft();
+	}, lifetime());
+
 	if (mode() == Mode::History) {
 		using HistoryUpdateFlag = Data::HistoryUpdate::Flag;
 		session().changes().historyUpdates(
@@ -2470,6 +2480,9 @@ void ChatWidget::send() {
 
 void ChatWidget::sendVoice(const ComposeControls::VoiceToSend &data) {
 	const auto withPaymentApproved = [=](int approved) {
+		if (data.outdated && data.outdated()) {
+			return;
+		}
 		auto copy = data;
 		copy.options.starsApproved = approved;
 		sendVoice(copy);

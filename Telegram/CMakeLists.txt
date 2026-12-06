@@ -128,6 +128,8 @@ PRIVATE
     desktop-app::external_auto_updates
     desktop-app::external_openssl
     desktop-app::external_openal
+    desktop-app::external_tinyasr
+    desktop-app::external_tinylid
     desktop-app::external_wallet_engine
     desktop-app::external_xxhash
     $<$<OR:$<CONFIG:Debug>,$<AND:$<CONFIG:Release>,$<BOOL:${TDESKTOP_RELEASE_TEST_HARNESS}>>>:desktop-app::external_webrtc>
@@ -285,12 +287,6 @@ set(ayugram_files
         info/profile/info_profile_music_button.cpp
         info/profile/info_profile_music_button.h
 )
-
-if (TARGET desktop-app::external_tdesktop_rust)
-    target_link_libraries(Telegram PRIVATE desktop-app::external_tdesktop_rust)
-else()
-    target_compile_definitions(Telegram PRIVATE TDESKTOP_DISABLE_SPEECH_NATIVE)
-endif()
 
 if (NOT DESKTOP_APP_DISABLE_SWIFT6)
     telegram_add_apple_swift_runtime(Telegram)
@@ -1307,6 +1303,8 @@ PRIVATE
     history/view/controls/history_view_voice_live_text.h
     history/view/controls/history_view_voice_record_bar.cpp
     history/view/controls/history_view_voice_record_bar.h
+    history/view/controls/history_view_voice_record_keys.cpp
+    history/view/controls/history_view_voice_record_keys.h
     history/view/controls/history_view_webpage_processor.cpp
     history/view/controls/history_view_webpage_processor.h
     history/view/media/history_view_birthday_suggestion.cpp
@@ -3240,7 +3238,7 @@ elseif (APPLE)
         COMMAND mkdir -p $<TARGET_FILE_DIR:Telegram>/../Resources
         COMMAND cp ${CMAKE_BINARY_DIR}/lib_ui.rcc $<TARGET_FILE_DIR:Telegram>/../Resources
         COMMAND cp ${CMAKE_BINARY_DIR}/lib_spellcheck.rcc $<TARGET_FILE_DIR:Telegram>/../Resources
-        COMMAND cp ${CMAKE_BINARY_DIR}/external_microtex_bundled.rcc $<TARGET_FILE_DIR:Telegram>/../Resources
+        COMMAND cp ${CMAKE_BINARY_DIR}/external_tmath.rcc $<TARGET_FILE_DIR:Telegram>/../Resources
     )
     if (NOT build_macstore AND NOT DESKTOP_APP_DISABLE_CRASH_REPORTS)
         if (DESKTOP_APP_USE_PACKAGED)

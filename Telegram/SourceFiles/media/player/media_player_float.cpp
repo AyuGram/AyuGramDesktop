@@ -52,7 +52,14 @@ bool RoundPainter::fillFrame(const QSize &size) {
 	auto frameInner = [&] {
 		return QRect(QPoint(), _frame.size() / ratio);
 	};
-	if (const auto streamed = instance()->roundVideoStreamed(_item)) {
+	const auto media = _item->media();
+	const auto covered = media
+		&& media->ttlSeconds()
+		&& _item->isIncomingUnreadMedia();
+	const auto streamed = covered
+		? nullptr
+		: instance()->roundVideoStreamed(_item);
+	if (streamed) {
 		auto request = Streaming::FrameRequest::NonStrict();
 		request.outer = request.resize = _frame.size();
 		if (_roundingMask.size() != request.outer) {
@@ -64,7 +71,7 @@ bool RoundPainter::fillFrame(const QSize &size) {
 			_frame.fill(Qt::transparent);
 
 			auto p = QPainter(&_frame);
-			PainterHighQualityEnabler hq(p);
+			auto hq = PainterHighQualityEnabler(p);
 			p.drawImage(frameInner(), frame);
 			return true;
 		}
@@ -73,7 +80,7 @@ bool RoundPainter::fillFrame(const QSize &size) {
 		_frame.fill(Qt::transparent);
 
 		auto p = QPainter(&_frame);
-		PainterHighQualityEnabler hq(p);
+		auto hq = PainterHighQualityEnabler(p);
 		p.setPen(Qt::NoPen);
 		p.setBrush(st::imageBg);
 		p.drawEllipse(frameInner());
@@ -220,7 +227,7 @@ void Float::prepareShadow() {
 	shadow.setDevicePixelRatio(ratio);
 	{
 		auto p = QPainter(&shadow);
-		PainterHighQualityEnabler hq(p);
+		auto hq = PainterHighQualityEnabler(p);
 		p.setPen(Qt::NoPen);
 		p.setBrush(st::shadowFg);
 		auto extend = 2 * st::lineWidth;
@@ -264,7 +271,7 @@ void Float::paintEvent(QPaintEvent *e) {
 		auto len = -int(base::SafeRound(arc::kFullLength * progress));
 		auto stepInside = st::radialLine / 2;
 		{
-			PainterHighQualityEnabler hq(p);
+			auto hq = PainterHighQualityEnabler(p);
 			p.drawArc(inner.marginsRemoved(QMargins(stepInside, stepInside, stepInside, stepInside)), from, len);
 		}
 

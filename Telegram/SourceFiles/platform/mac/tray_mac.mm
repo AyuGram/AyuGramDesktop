@@ -140,7 +140,7 @@ void PlaceCounter(
 
 	{
 		Painter p(&img);
-		PainterHighQualityEnabler hq(p);
+		auto hq = PainterHighQualityEnabler(p);
 
 		const auto cnt = (count < 100)
 			? QString("%1").arg(count)

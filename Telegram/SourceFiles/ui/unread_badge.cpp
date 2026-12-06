@@ -236,7 +236,7 @@ void DrawTextBadge(
 		const style::color &color,
 		const QString &phrase,
 		int phraseWidth) {
-	PainterHighQualityEnabler hq(p);
+	auto hq = PainterHighQualityEnabler(p);
 	auto pen = color->p;
 	pen.setWidth(st::lineWidth);
 	p.setPen(pen);

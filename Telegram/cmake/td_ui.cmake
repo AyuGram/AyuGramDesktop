@@ -276,6 +276,9 @@ PRIVATE
     history/history_view_top_toast.h
     history/view/controls/history_view_characters_limit.cpp
     history/view/controls/history_view_characters_limit.h
+    history/view/controls/voice_record/bubble.h
+    history/view/controls/voice_record/bubble_raster.cpp
+    history/view/controls/voice_record/bubble_rhi.cpp
     history/view/controls/history_view_voice_record_button.cpp
     history/view/controls/history_view_voice_record_button.h
 
@@ -547,6 +550,8 @@ PRIVATE
     ui/chat/torn_edge.h
     ui/chat/unsupported_notice.cpp
     ui/chat/unsupported_notice.h
+    ui/controls/menu_volume_item.cpp
+    ui/controls/menu_volume_item.h
     ui/controls/button_busy.cpp
     ui/controls/button_busy.h
     ui/controls/button_context_menu.cpp

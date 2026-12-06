@@ -23,6 +23,20 @@ CPP_TOKEN = re.compile(
     r"|'(?:[^'\\\r\n]|\\(?:\r\n|[\s\S]))*')"
     r"|\b\d[\w.]*(?:'[\w.]+)*")
 QRECT_METHOD = re.compile(r"\b(?:bottomLeft|bottomRight|center|topRight)\b")
+QT_TIMER = re.compile(r"\bQTimer\b")
+QUOTED_INCLUDE = re.compile(r'\s*#\s*include\s*(?=\0)')
+QT_TIMER_HEADER = re.compile(r'"(?:[^"\n]*/)?QTimer"')
+QT_TIMER_DIAGNOSTIC = "QTimer is banned -- use base::Timer from base/timer.h."
+ZERO_TIMER = re.compile(
+    r"(?:[.]\s*|->\s*)call(?:Once|Each)"
+    r"|\b(?:base\s*::\s*(?:call|fn)_delayed|QTimer\s*::\s*singleShot|startTimer)\b")
+ZERO_INTEGER = r"0+(?:[uU](?:ll|LL|[lL])?|(?:ll|LL|[lL])[uU]?)?"
+ZERO_TIMEOUT = re.compile(
+    rf"\s*\(\s*(?:{ZERO_INTEGER}|0+ms|"
+    rf"crl\s*::\s*time\s*(?:\{{\s*(?:{ZERO_INTEGER})?\s*\}}"
+    rf"|\(\s*{ZERO_INTEGER}\s*\)))\s*[,)]")
+ZERO_TIMER_DIAGNOSTIC = (
+    "Replace the 0 ms timer with crl::on_main, Ui::PostponeCall, or InvokeQueued.")
 
 
 def clang_source(path):
@@ -58,6 +72,25 @@ def lexical_views(text):
         previous = end
     suffix = text[previous:]
     return "".join(literals_masked) + suffix, "".join(code_only) + suffix
+
+
+def uses_qtimer(line, code):
+    include = QUOTED_INCLUDE.match(code)
+    return QT_TIMER.search(code) or (
+        include and QT_TIMER_HEADER.match(line, include.end()))
+
+
+def zero_timer_lines(code, added_lines):
+    changed = set(added_lines)
+    for method in ZERO_TIMER.finditer(code):
+        timeout = ZERO_TIMEOUT.match(code, method.end())
+        if timeout is None:
+            continue
+        first = code.count("\n", 0, method.start()) + 1
+        last = first + code.count("\n", method.start(), timeout.end())
+        touched = changed.intersection(range(first, last + 1))
+        if touched:
+            yield min(touched)
 
 
 def comment_start(body):
@@ -153,6 +186,10 @@ def check_edit(payload, path):
     for name, into in found:
         print(f"{name} is banned in this repository -- write {into} instead.",
             file=sys.stderr)
+    if any(uses_qtimer(line, masked)
+            for line, masked in zip(text.split("\n"), code.split("\n"))):
+        found.append(True)
+        print(QT_TIMER_DIAGNOSTIC, file=sys.stderr)
     was = replaced(payload, path)
     numbers = enumerate(text.split("\n"), 1)
     for _, block in ([] if HARNESS in path
@@ -240,7 +277,13 @@ def staged():
         for number, message in sorted(set(layout_errors(blob.stdout, added_lines, path, deleted))):
             print(f"{path}:{number}: {message}", file=sys.stderr)
             bad += 1
+        for number in zero_timer_lines(code, added_lines):
+            print(f"{path}:{number}: {ZERO_TIMER_DIAGNOSTIC}", file=sys.stderr)
+            bad += 1
         for number, line in lines:
+            if uses_qtimer(line, code_lines[number - 1]):
+                print(f"{path}:{number}: {QT_TIMER_DIAGNOSTIC}", file=sys.stderr)
+                bad += 1
             width = line_width(line)
             if width > MAX_COLUMNS:
                 print(f"{path}:{number}: {width} columns (limit {MAX_COLUMNS},"

@@ -14,10 +14,14 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "boxes/peer_list_controllers.h"
 #include "core/application.h"
 #include "core/sandbox.h"
+#include "data/stickers/data_custom_emoji.h"
+#include "data/data_changes.h"
+#include "data/data_forum_topic.h"
 #include "data/data_peer.h"
 #include "data/data_session.h"
 #include "history/admin_log/history_admin_log_inner.h"
 #include "history/view/history_view_list_widget.h"
+#include "history/history.h"
 #include "history/history_inner_widget.h"
 #include "history/history_widget.h"
 #include "lang/lang_keys.h"
@@ -95,6 +99,26 @@ constexpr auto kHideChatAvatarPref = "window-title-hide-chat-avatar";
 	return result;
 }
 
+[[nodiscard]] QString TopicTitleIconData(not_null<Data::ForumTopic*> topic) {
+	if (const auto iconId = topic->iconId()) {
+		return Data::SerializeCustomEmojiId(iconId);
+	}
+	const auto general = topic->isGeneral();
+	return Data::TopicIconEmojiEntity({
+		.title = general ? Data::ForumGeneralIconTitle() : topic->title(),
+		.colorId = general ? 0 : topic->colorId(),
+	});
+}
+
+[[nodiscard]] std::shared_ptr<Ui::DynamicImage> DialogTitleUserpic(
+		not_null<PeerData*> peer) {
+	return peer->isSelf()
+		? Ui::MakeSavedMessagesThumbnail()
+		: peer->isRepliesChat()
+		? Ui::MakeRepliesThumbnail()
+		: Ui::MakeUserpicThumbnail(peer);
+}
+
 class DialogTitle final : public Ui::RpWidget {
 public:
 	explicit DialogTitle(not_null<Ui::Platform::TitleWidget*> title)
@@ -112,19 +136,29 @@ public:
 		}, lifetime());
 	}
 
-	void setContent(const QString &text, PeerData *peer) {
-		if (_peer != peer) {
+	void setContent(const QString &text, Data::Thread *thread) {
+		const auto topic = thread ? thread->asTopic() : nullptr;
+		const auto peer = thread
+			? thread->owningHistory()->peer.get()
+			: nullptr;
+		const auto iconData = topic ? TopicTitleIconData(topic) : QString();
+		if (_peer != peer || _topicIconData != iconData) {
 			_peer = peer;
-			_userpic = !peer
-				? nullptr
-				: peer->isSelf()
-				? Ui::MakeSavedMessagesThumbnail()
-				: Ui::MakeUserpicThumbnail(peer);
-			if (_userpic) {
-				_userpic->subscribeToUpdates([=] { update(); });
+			_topicIconData = iconData;
+			_icon = topic
+				? Ui::MakeEmojiThumbnail(
+					&topic->owner(),
+					_topicIconData,
+					[] { return true; },
+					[=] { return foreground(); })
+				: peer
+				? DialogTitleUserpic(peer)
+				: nullptr;
+			if (_icon) {
+				_icon->subscribeToUpdates([=] { update(); });
 			}
 		}
-		if (!_userpic) {
+		if (!_icon) {
 			_text = {};
 			_string = {};
 			hide();
@@ -140,7 +174,7 @@ public:
 
 protected:
 	void paintEvent(QPaintEvent *event) override {
-		if (!_userpic) {
+		if (!_icon) {
 			return;
 		}
 		const auto full = kTitleUserpicSize + kTitleUserpicSkip
@@ -162,20 +196,34 @@ protected:
 		}
 
 		Painter p(this);
-		p.drawImage(
-			QPoint(left, (height() - kTitleUserpicSize) / 2),
-			_userpic->image(kTitleUserpicSize));
-		const auto active = isActiveWindow();
-		const auto &st = st::defaultWindowTitle;
-		p.setPen(active ? st.fgActive : st.fg);
+		const auto iconTop = (height() - kTitleUserpicSize) / 2;
+		if (_topicIconData.isEmpty()) {
+			p.drawImage(
+				QPoint(left, iconTop),
+				_icon->image(kTitleUserpicSize));
+		} else {
+			const auto size = Data::FrameSizeFromTag(
+				Data::CustomEmojiSizeTag::Large) / style::DevicePixelRatio();
+			p.setRenderHint(QPainter::SmoothPixmapTransform);
+			p.drawImage(
+				QRect(left, iconTop, kTitleUserpicSize, kTitleUserpicSize),
+				_icon->image(size));
+		}
+		p.setPen(foreground());
 		const auto top = (height() - _title->textStyle().font->height) / 2;
 		_string.drawElided(p, textLeft, top, room);
 	}
 
 private:
+	[[nodiscard]] QColor foreground() const {
+		const auto &st = st::defaultWindowTitle;
+		return (isActiveWindow() ? st.fgActive : st.fg)->c;
+	}
+
 	const not_null<Ui::Platform::TitleWidget*> _title;
 	PeerData *_peer = nullptr;
-	std::shared_ptr<Ui::DynamicImage> _userpic;
+	QString _topicIconData;
+	std::shared_ptr<Ui::DynamicImage> _icon;
 	QString _text;
 	Ui::Text::String _string;
 
@@ -401,6 +449,22 @@ void MainWindow::initHook() {
 	WindowTitleCustomizationChanges() | rpl::on_next([=] {
 		updateTitle();
 	}, lifetime());
+	controller().sessionControllerValue(
+	) | rpl::map([](const Window::SessionController *controller)
+	-> rpl::producer<> {
+		if (!controller) {
+			return rpl::never<>();
+		}
+		using Flag = Data::TopicUpdate::Flag;
+		return controller->session().changes().topicUpdates(
+			Flag::Title | Flag::IconId | Flag::ColorId
+		) | rpl::filter([=](const Data::TopicUpdate &update) {
+			return update.topic.get()
+				== controller->activeChatCurrent().topic();
+		}) | rpl::to_empty;
+	}) | rpl::flatten_latest() | rpl::on_next([=] {
+		updateTitle();
+	}, lifetime());
 	Core::App().passcodeLockChanges() | rpl::on_next([=](bool locked) {
 		if (locked && _private->_titleMenu) {
 			_private->_titleMenu->hideMenu(true);
@@ -416,13 +480,13 @@ void MainWindow::initHook() {
 void MainWindow::updateWindowIcon() {
 }
 
-void MainWindow::setDialogTitle(const QString &text, PeerData *peer) {
+void MainWindow::setDialogTitle(const QString &text, Data::Thread *thread) {
 	const auto canCustomize = sessionController()
 		&& !Core::App().passcodeLocked();
 	if (!canCustomize || !WindowTitleChatIconShown()) {
-		peer = nullptr;
+		thread = nullptr;
 	}
-	if (!peer) {
+	if (!thread) {
 		if (_private->_dialogTitle) {
 			_private->_dialogTitle->setContent({}, nullptr);
 		}
@@ -440,7 +504,7 @@ void MainWindow::setDialogTitle(const QString &text, PeerData *peer) {
 	// Keep the window list and accessibility title as plain text.
 	title->setText({});
 	setWindowTitle(text);
-	_private->_dialogTitle->setContent(text, peer);
+	_private->_dialogTitle->setContent(text, thread);
 }
 
 void MainWindow::showTitleContextMenu(QPoint position) {

@@ -411,36 +411,11 @@ Document::Document(
 	const auto media = _parent->data()->media();
 	if ((_data->isVoiceMessage() || isRound)
 		&& media
-		&& media->ttlSeconds()) {
-		const auto fullId = _realParent->fullId();
-		if (_parent->delegate()->elementContext() == Context::TTLViewer) {
-			_drawTtl = CreateTtlPaintCallback(
-				TTLVoiceStops(fullId),
-				[=] { repaint(); });
-		} else if (!_parent->data()->out()) {
-			const auto &data = &_parent->data()->history()->owner();
-			setDocumentLinks(_data, realParent, [=] {
-				const auto &settings = AyuSettings::getInstance();
-				if (!settings.saveDeletedMessages()) {
-					_openl = nullptr;
-				}
-
-				auto lifetime = std::make_shared<rpl::lifetime>();
-				TTLVoiceStops(fullId) | rpl::on_next([=]() mutable {
-					if (lifetime) {
-						base::take(lifetime)->destroy();
-					}
-					if (const auto item = data->message(fullId)) {
-						// Destroys this.
-						item->clearMediaAsExpired();
-					}
-				}, *lifetime);
-
-				return false;
-			});
-		} else {
-			setDocumentLinks(_data, realParent);
-		}
+		&& media->ttlSeconds()
+		&& (_parent->delegate()->elementContext() == Context::TTLViewer)) {
+		_drawTtl = CreateTtlPaintCallback(
+			TTLVoiceStops(_realParent->fullId()),
+			[=] { repaint(); });
 	} else {
 		setDocumentLinks(_data, realParent);
 	}
@@ -817,7 +792,7 @@ void Document::draw(
 			p.setOpacity(backOpacity * p.opacity());
 
 			{
-				PainterHighQualityEnabler hq(p);
+				auto hq = PainterHighQualityEnabler(p);
 				p.drawEllipse(inner);
 			}
 
@@ -1117,7 +1092,7 @@ void Document::draw(
 			p.setBrush(stm->msgFileBg);
 
 			{
-				PainterHighQualityEnabler hq(p);
+				auto hq = PainterHighQualityEnabler(p);
 				p.drawEllipse(style::rtlrect(nameleft + w + st::mediaUnreadSkip, statustop + st::mediaUnreadTop, st::mediaUnreadSize, st::mediaUnreadSize, width));
 			}
 		}
@@ -1314,7 +1289,7 @@ void Document::drawCornerDownload(
 	}
 	p.setBrush(stm->msgFileBg);
 	{
-		PainterHighQualityEnabler hq(p);
+		auto hq = PainterHighQualityEnabler(p);
 		p.drawEllipse(inner);
 	}
 	const auto &icon = _data->loading()
@@ -2209,12 +2184,9 @@ rpl::producer<> TTLVoiceStops(FullMsgId fullId) {
 	return rpl::merge(
 		::Media::Player::instance()->updatedNotifier(
 		) | rpl::filter([=](::Media::Player::TrackState state) {
-			using State = ::Media::Player::State;
-			const auto badState = state.state == State::Stopped
-				|| state.state == State::StoppedAtEnd
-				|| state.state == State::StoppedAtError
-				|| state.state == State::StoppedAtStart;
-			return (state.id.contextId() != fullId) && !badState;
+			return (state.id.contextId() != fullId)
+				&& !::Media::Player::IsStoppedOrStopping(state.state)
+				&& !::Media::Player::IsPausedOrPausing(state.state);
 		}) | rpl::to_empty,
 		::Media::Player::instance()->tracksFinished(
 		) | rpl::filter([=](AudioMsgId::Type type) {

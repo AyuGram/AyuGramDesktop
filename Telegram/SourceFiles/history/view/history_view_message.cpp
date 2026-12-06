@@ -2589,7 +2589,7 @@ void Message::paintCommentsButton(
 		p.setBrush(stm->msgFileBg);
 
 		{
-			PainterHighQualityEnabler hq(p);
+			auto hq = PainterHighQualityEnabler(p);
 			p.drawEllipse(style::rtlrect(left + views->replies.textWidth + st::mediaUnreadSkip, textTop + st::mediaUnreadTop, st::mediaUnreadSize, st::mediaUnreadSize, width));
 		}
 	}
@@ -6228,7 +6228,7 @@ void Message::drawRightAction(
 	p.setPen(Qt::NoPen);
 	p.setBrush(st->msgServiceBg());
 	{
-		PainterHighQualityEnabler hq(p);
+		auto hq = PainterHighQualityEnabler(p);
 		const auto rect = style::rtlrect(
 			left,
 			top,

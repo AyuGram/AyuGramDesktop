@@ -198,7 +198,7 @@ void Item::paintOnce(Painter &p, int x, int y, int outerWidth) {
 	p.setPen(Qt::NoPen);
 	p.setBrush(_active ? _st.textActiveBg : _st.textBg);
 	{
-		PainterHighQualityEnabler hq(p);
+		auto hq = PainterHighQualityEnabler(p);
 		p.drawRoundedRect(
 			style::rtlrect(x, y, _width, _st.height, outerWidth),
 			radius,
@@ -241,7 +241,7 @@ void Item::paintDeleteButton(
 	p.setPen(Qt::NoPen);
 	p.setBrush(_color);
 	{
-		PainterHighQualityEnabler hq(p);
+		auto hq = PainterHighQualityEnabler(p);
 		const auto rect = style::rtlrect(
 			x, y, _st.height, _st.height, outerWidth);
 		AyuUserpic::PaintShape(p, rect);
@@ -260,7 +260,7 @@ void Item::paintDeleteButton(
 }
 
 bool Item::paintCached(Painter &p, int x, int y, int outerWidth) {
-	PainterHighQualityEnabler hq(p);
+	auto hq = PainterHighQualityEnabler(p);
 
 	auto opacity = _visibility.value(_hiding ? 0. : 1.);
 	auto height = opacity * _cache.height() / _cache.devicePixelRatio();

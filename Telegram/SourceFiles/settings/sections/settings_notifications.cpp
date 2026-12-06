@@ -445,7 +445,7 @@ void NotificationsCount::prepareNotificationSampleSmall() {
 	sampleImage.fill(st::notificationBg->c);
 	{
 		Painter p(&sampleImage);
-		PainterHighQualityEnabler hq(p);
+		auto hq = PainterHighQualityEnabler(p);
 
 		p.setPen(Qt::NoPen);
 

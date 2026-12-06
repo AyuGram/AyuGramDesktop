@@ -463,7 +463,7 @@ void MembersRow::paintScaledUserpic(
 	}
 	ensureUserpicCache(userpic, size);
 
-	PainterHighQualityEnabler hq(p);
+	auto hq = PainterHighQualityEnabler(p);
 
 	auto target = QRect(
 		x + (1 - kWideScale) / 2 * size,
