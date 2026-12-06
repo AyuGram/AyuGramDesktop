@@ -278,14 +278,15 @@ set(ayugram_files
         ayu/features/filters/filters_cache_controller.h
         ayu/features/filters/filters_utils.cpp
         ayu/features/filters/filters_utils.h
+        ayu/features/history_export/history_export.cpp
+        ayu/features/history_export/history_export.h
+        ayu/features/deleted_alert/deleted_alert.cpp
+        ayu/features/deleted_alert/deleted_alert.h
         ayu/data/messages_storage.cpp
         ayu/data/messages_storage.h
         ayu/data/entities.h
         ayu/data/ayu_database.cpp
         ayu/data/ayu_database.h
-
-        info/profile/info_profile_music_button.cpp
-        info/profile/info_profile_music_button.h
 )
 
 if (NOT DESKTOP_APP_DISABLE_SWIFT6)

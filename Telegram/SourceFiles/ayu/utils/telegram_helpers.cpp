@@ -14,6 +14,7 @@
 #include "ayu/ayu_worker.h"
 #include "ayu/data/entities.h"
 #include "ayu/data/messages_storage.h"
+#include "ayu/features/deleted_alert/deleted_alert.h"
 #include "ayu/features/filters/filters_controller.h"
 #include "ayu/ui/boxes/donate_info_box.h"
 #include "ayu/ui/toasts.h"
@@ -730,11 +731,33 @@ void processMessageDelete(not_null<HistoryItem*> item) {
 	if (!isMessageSavable(item)) {
 		item->destroy();
 	} else {
+		const auto alreadyDeleted = item->isDeleted();
 		if (item->ttlDestroyAt() > 0) {
 			item->applyTTL(0);
 		}
 		item->setDeleted();
 		AyuMessages::addDeletedMessage(item);
+
+		const auto &settings = AyuSettings::getInstance();
+		const auto peer = item->history()->peer;
+		const auto alertText = AyuFeatures::DeletedAlert::buildDeletedAlertMessage(
+			{
+				.notifyEnabled = settings.notifyOnDeletedMessage(),
+				.saveDeletedEnabled = settings.saveDeletedMessages(),
+				.isOutgoing = item->out(),
+				.streamerMode = settings.streamerMode(),
+				.isAlreadyDeleted = alreadyDeleted,
+				.dialogId = getDialogIdFromPeer(peer),
+				.chatTitle = peer->name().toStdString(),
+				.senderName = item->from()->name().toStdString(),
+				.messageText = item->originalText().text.toStdString(),
+				.hasMedia = (item->media() != nullptr),
+				.nowMs = int64_t(crl::now()),
+			},
+			AyuFeatures::DeletedAlert::globalLimiter());
+		if (alertText) {
+			Ui::Toast::Show(QString::fromStdString(*alertText));
+		}
 	}
 }
 

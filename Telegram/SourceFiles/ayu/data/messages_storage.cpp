@@ -1,4 +1,4 @@
-﻿// This is the source code of AyuGram for Desktop.
+// This is the source code of AyuGram for Desktop.
 //
 // We do not and cannot prevent the use of our code,
 // but be respectful and credit the original author.
@@ -103,6 +103,14 @@ std::vector<AyuMessageBase> getEditedMessages(not_null<HistoryItem*> item, ID mi
 	return convertToBase(AyuDatabase::getEditedMessages(userId, dialogId, msgId, minId, maxId, totalLimit));
 }
 
+std::vector<AyuMessageBase> getAllEditedMessagesForExport(not_null<HistoryItem*> item) {
+	const ID userId = item->history()->owner().session().userId().bare & PeerId::kChatTypeMask;
+	const auto dialogId = getDialogIdFromPeer(item->history()->peer);
+	const auto msgId = item->id.bare;
+
+	return convertToBase(AyuDatabase::getAllEditedMessagesForExport(userId, dialogId, msgId));
+}
+
 bool hasRevisions(not_null<HistoryItem*> item) {
 	const ID userId = item->history()->owner().session().userId().bare & PeerId::kChatTypeMask;
 	const auto dialogId = getDialogIdFromPeer(item->history()->peer);
@@ -127,6 +135,18 @@ getDeletedMessages(not_null<PeerData*> peer, ID topicId, ID minId, ID maxId, int
 	const ID userId = peer->session().userId().bare & PeerId::kChatTypeMask;
 	return convertToBase(
 		AyuDatabase::getDeletedMessages(userId, getDialogIdFromPeer(peer), topicId, minId, maxId, totalLimit, searchQuery.toStdString()));
+}
+
+std::vector<AyuMessageBase>
+getAllDeletedMessagesForExport(not_null<PeerData*> peer, ID topicId) {
+	const ID userId = peer->session().userId().bare & PeerId::kChatTypeMask;
+	return convertToBase(
+		AyuDatabase::getAllDeletedMessagesForExport(userId, getDialogIdFromPeer(peer), topicId));
+}
+
+int countDeletedMessages(not_null<PeerData*> peer, ID topicId) {
+	const ID userId = peer->session().userId().bare & PeerId::kChatTypeMask;
+	return AyuDatabase::countDeletedMessages(userId, getDialogIdFromPeer(peer), topicId);
 }
 
 bool hasDeletedMessages(not_null<PeerData*> peer, ID topicId) {

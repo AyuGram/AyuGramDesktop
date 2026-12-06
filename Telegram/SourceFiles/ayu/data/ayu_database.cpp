@@ -179,7 +179,10 @@ void runMigrations(decltype(storage) &storage) {
 		}
 	} catch (...) {
 		LOG(("No SchemaVersion, assuming 0"));
-		storage.insert(SchemaVersion{1, 0});
+		try {
+			storage.insert(SchemaVersion{1, 0});
+		} catch (...) {
+		}
 	}
 
 	if (currentVersion >= kLatestVersion) {
@@ -289,6 +292,23 @@ std::vector<EditedMessage> getEditedMessages(ID userId, ID dialogId, ID messageI
 	}
 }
 
+std::vector<EditedMessage> getAllEditedMessagesForExport(ID userId, ID dialogId, ID messageId) {
+	std::lock_guard lock(databaseMutex);
+	try {
+		return storage.get_all<EditedMessage>(
+			where(
+				column<EditedMessage>(&EditedMessage::userId) == userId and
+				column<EditedMessage>(&EditedMessage::dialogId) == dialogId and
+				column<EditedMessage>(&EditedMessage::messageId) == messageId
+			),
+			order_by(column<EditedMessage>(&EditedMessage::fakeId)).asc()
+		);
+	} catch (std::exception &ex) {
+		LOG(("Failed to export edited messages: %1").arg(ex.what()));
+		return {};
+	}
+}
+
 bool hasRevisions(ID userId, ID dialogId, ID messageId) {
 	std::lock_guard lock(databaseMutex);
 	try {
@@ -311,14 +331,25 @@ void addDeletedMessage(const DeletedMessage &message) {
 	std::lock_guard lock(databaseMutex);
 	try {
 		storage.begin_transaction();
-		storage.insert(message);
+		const auto exists = !storage.select(
+			columns(column<DeletedMessage>(&DeletedMessage::fakeId)),
+			where(
+				column<DeletedMessage>(&DeletedMessage::userId) == message.userId and
+				column<DeletedMessage>(&DeletedMessage::dialogId) == message.dialogId and
+				column<DeletedMessage>(&DeletedMessage::messageId) == message.messageId
+			),
+			limit(1)
+		).empty();
+		if (!exists) {
+			storage.insert(message);
+		}
 		storage.commit();
 	} catch (std::exception &ex) {
 		try {
 			storage.rollback();
 		} catch (...) {
 		}
-		LOG(("Failed to save edited message for some reason: %1").arg(ex.what()));
+		LOG(("Failed to save deleted message for some reason: %1").arg(ex.what()));
 	}
 }
 
@@ -366,6 +397,42 @@ std::vector<DeletedMessage> getDeletedMessages(ID userId, ID dialogId, ID topicI
 	}
 }
 
+std::vector<DeletedMessage> getAllDeletedMessagesForExport(ID userId, ID dialogId, ID topicId) {
+	std::lock_guard lock(databaseMutex);
+	try {
+		return storage.get_all<DeletedMessage>(
+			where(
+				column<DeletedMessage>(&DeletedMessage::userId) == userId and
+				column<DeletedMessage>(&DeletedMessage::dialogId) == dialogId and
+				(column<DeletedMessage>(&DeletedMessage::topicId) == topicId or topicId == 0)
+			),
+			multi_order_by(
+				order_by(column<DeletedMessage>(&DeletedMessage::date)).asc(),
+				order_by(column<DeletedMessage>(&DeletedMessage::messageId)).asc()
+			)
+		);
+	} catch (std::exception &ex) {
+		LOG(("Failed to export deleted messages: %1").arg(ex.what()));
+		return {};
+	}
+}
+
+int countDeletedMessages(ID userId, ID dialogId, ID topicId) {
+	std::lock_guard lock(databaseMutex);
+	try {
+		return storage.count<DeletedMessage>(
+			where(
+				column<DeletedMessage>(&DeletedMessage::userId) == userId and
+				column<DeletedMessage>(&DeletedMessage::dialogId) == dialogId and
+				(column<DeletedMessage>(&DeletedMessage::topicId) == topicId or topicId == 0)
+			)
+		);
+	} catch (std::exception &ex) {
+		LOG(("Failed to count deleted messages: %1").arg(ex.what()));
+		return 0;
+	}
+}
+
 bool hasDeletedMessages(ID userId, ID dialogId, ID topicId) {
 	std::lock_guard lock(databaseMutex);
 	try {
@@ -410,6 +477,39 @@ void clearDeletedMessages(ID userId, ID dialogId, ID topicId) {
 			)
 		);
 	} catch (std::exception &) {
+	}
+}
+
+int pruneOldDeletedMessages(int olderThanUnixTime) {
+	if (olderThanUnixTime <= 0) {
+		return 0;
+	}
+	std::lock_guard lock(databaseMutex);
+	try {
+		storage.begin_transaction();
+		const auto expired = storage.count<DeletedMessage>(
+			where(
+				column<DeletedMessage>(&DeletedMessage::entityCreateDate) > 0 and
+				column<DeletedMessage>(&DeletedMessage::entityCreateDate) < olderThanUnixTime
+			)
+		);
+		if (expired > 0) {
+			storage.remove_all<DeletedMessage>(
+				where(
+					column<DeletedMessage>(&DeletedMessage::entityCreateDate) > 0 and
+					column<DeletedMessage>(&DeletedMessage::entityCreateDate) < olderThanUnixTime
+				)
+			);
+		}
+		storage.commit();
+		return expired;
+	} catch (std::exception &ex) {
+		try {
+			storage.rollback();
+		} catch (...) {
+		}
+		LOG(("Failed to prune old deleted messages: %1").arg(ex.what()));
+		return 0;
 	}
 }
 
@@ -461,9 +561,11 @@ int getCount() {
 RegexFilter getById(std::vector<char> id) {
 	std::lock_guard lock(databaseMutex);
 	try {
-		return storage.get<RegexFilter>(
-			where(column<RegexFilter>(&RegexFilter::id) == std::move(id))
+		auto rows = storage.get_all<RegexFilter>(
+			where(column<RegexFilter>(&RegexFilter::id) == std::move(id)),
+			limit(1)
 		);
+		return rows.empty() ? RegexFilter{} : std::move(rows.front());
 	} catch (std::exception &ex) {
 		LOG(("Failed to get filters by id: %1").arg(ex.what()));
 		return {};

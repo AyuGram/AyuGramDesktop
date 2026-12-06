@@ -270,6 +270,8 @@ public:
 	[[nodiscard]] bool saveDeletedMessages() const { return _saveDeletedMessages.current(); }
 	[[nodiscard]] bool saveMessagesHistory() const { return _saveMessagesHistory.current(); }
 	[[nodiscard]] bool saveForBots() const { return _saveForBots.current(); }
+	[[nodiscard]] bool notifyOnDeletedMessage() const { return _notifyOnDeletedMessage.current(); }
+	[[nodiscard]] int deletedMessagesRetentionDays() const { return _deletedMessagesRetentionDays.current(); }
 	[[nodiscard]] bool filtersEnabled() const { return _filtersEnabled.current(); }
 	[[nodiscard]] bool filtersEnabledInChats() const { return _filtersEnabledInChats.current(); }
 	[[nodiscard]] bool hideFromBlocked() const { return _hideFromBlocked.current(); }
@@ -357,6 +359,8 @@ public:
 	void setSaveDeletedMessages(bool val);
 	void setSaveMessagesHistory(bool val);
 	void setSaveForBots(bool val);
+	void setNotifyOnDeletedMessage(bool val);
+	void setDeletedMessagesRetentionDays(int val);
 	void setFiltersEnabled(bool val);
 	void setFiltersEnabledInChats(bool val);
 	void setHideFromBlocked(bool val);
@@ -449,6 +453,10 @@ public:
 	[[nodiscard]] rpl::producer<bool> saveMessagesHistoryChanges() const { return _saveMessagesHistory.changes(); }
 	[[nodiscard]] rpl::producer<bool> saveForBotsValue() const { return _saveForBots.value(); }
 	[[nodiscard]] rpl::producer<bool> saveForBotsChanges() const { return _saveForBots.changes(); }
+	[[nodiscard]] rpl::producer<bool> notifyOnDeletedMessageValue() const { return _notifyOnDeletedMessage.value(); }
+	[[nodiscard]] rpl::producer<bool> notifyOnDeletedMessageChanges() const { return _notifyOnDeletedMessage.changes(); }
+	[[nodiscard]] rpl::producer<int> deletedMessagesRetentionDaysValue() const { return _deletedMessagesRetentionDays.value(); }
+	[[nodiscard]] rpl::producer<int> deletedMessagesRetentionDaysChanges() const { return _deletedMessagesRetentionDays.changes(); }
 	[[nodiscard]] rpl::producer<bool> filtersEnabledValue() const { return _filtersEnabled.value(); }
 	[[nodiscard]] rpl::producer<bool> filtersEnabledChanges() const { return _filtersEnabled.changes(); }
 	[[nodiscard]] rpl::producer<bool> filtersEnabledInChatsValue() const { return _filtersEnabledInChats.value(); }
@@ -627,6 +635,8 @@ private:
 	rpl::variable<bool> _saveDeletedMessages = true;
 	rpl::variable<bool> _saveMessagesHistory = true;
 	rpl::variable<bool> _saveForBots = false;
+	rpl::variable<bool> _notifyOnDeletedMessage = false;
+	rpl::variable<int> _deletedMessagesRetentionDays = 0;
 	std::unordered_set<int64> _shadowBanIds;
 	rpl::variable<bool> _filtersEnabled = false;
 	rpl::variable<bool> _filtersEnabledInChats = false;

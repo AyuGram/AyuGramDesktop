@@ -23,13 +23,17 @@ void initialize();
 
 void addEditedMessage(const EditedMessage &message);
 std::vector<EditedMessage> getEditedMessages(ID userId, ID dialogId, ID messageId, ID minId, ID maxId, int totalLimit);
+std::vector<EditedMessage> getAllEditedMessagesForExport(ID userId, ID dialogId, ID messageId);
 bool hasRevisions(ID userId, ID dialogId, ID messageId);
 
 void addDeletedMessage(const DeletedMessage &message);
 std::vector<DeletedMessage> getDeletedMessages(ID userId, ID dialogId, ID topicId, ID minId, ID maxId, int totalLimit, const std::string &searchQuery = "");
+std::vector<DeletedMessage> getAllDeletedMessagesForExport(ID userId, ID dialogId, ID topicId);
+int countDeletedMessages(ID userId, ID dialogId, ID topicId);
 bool hasDeletedMessages(ID userId, ID dialogId, ID topicId);
 void removeDeletedMessage(ID userId, ID dialogId, ID messageId);
 void clearDeletedMessages(ID userId, ID dialogId, ID topicId);
+int pruneOldDeletedMessages(int olderThanUnixTime);
 
 std::vector<RegexFilter> getAllRegexFilters();
 RegexFilter getById(std::vector<char> id);

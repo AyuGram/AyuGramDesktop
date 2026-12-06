@@ -16,6 +16,7 @@
 #include "ayu/features/filters/filters_controller.h"
 #include "ayu/features/forward/ayu_forward.h"
 #include "ayu/features/forward/ayu_forward_rich.h"
+#include "ayu/features/history_export/history_export.h"
 #include "ayu/ui/context_menu/menu_item_subtext.h"
 #include "ayu/ui/message_history/history_section.h"
 #include "ayu/ui/settings/filters/edit_filter.h"
@@ -25,6 +26,7 @@
 #include "base/call_delayed.h"
 #include "base/random.h"
 #include "base/unixtime.h"
+#include "core/file_utilities.h"
 #include "core/mime_type.h"
 #include "data/data_channel.h"
 #include "data/data_chat.h"
@@ -36,16 +38,22 @@
 #include "history/history_item_components.h"
 #include "history/view/history_view_context_menu.h"
 #include "history/view/history_view_element.h"
+#include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "main/session/send_as_peers.h"
 #include "styles/style_ayu_icons.h"
 #include "styles/style_layers.h"
 #include "styles/style_menu_icons.h"
 #include "ui/boxes/confirm_box.h"
+#include "ui/toast/toast.h"
 #include "ui/widgets/popup_menu.h"
 #include "ui/widgets/menu/menu_add_action_callback_factory.h"
 #include "window/window_peer_menu.h"
 #include "window/window_session_controller.h"
+
+#include <QtCore/QFile>
+#include <QtGui/QClipboard>
+#include <QtGui/QGuiApplication>
 
 namespace AyuUi {
 
@@ -300,8 +308,12 @@ void AddAyuGramActions(PeerData *peerData,
 						: &st::menuIconCaptionShow);
 			}
 			if (saveDeletedMessages) {
+				const auto deletedCount = AyuMessages::countDeletedMessages(peerData, topicId);
+				const auto viewText = (deletedCount > 0)
+					? u"%1 (%2)"_q.arg(tr::ayu_ViewDeletedMenuText(tr::now)).arg(deletedCount)
+					: tr::ayu_ViewDeletedMenuText(tr::now);
 				addAction(
-					tr::ayu_ViewDeletedMenuText(tr::now),
+					viewText,
 					[=]
 					{
 						if (const auto window = sessionController->session().tryResolveWindow()) {
@@ -312,6 +324,77 @@ void AddAyuGramActions(PeerData *peerData,
 						}
 					},
 					&st::menuIconArchive);
+				addAction(
+					tr::ayu_ExportDeletedMenuText(tr::now),
+					[=]
+					{
+						const auto rows = AyuMessages::getAllDeletedMessagesForExport(peerData, topicId);
+						if (rows.empty()) {
+							sessionController->showToast(tr::ayu_ExportDeletedEmpty(tr::now));
+							return;
+						}
+						auto exportItems = std::vector<AyuFeatures::HistoryExport::ExportMessage>();
+						exportItems.reserve(rows.size());
+						for (const auto &row : rows) {
+							exportItems.push_back({
+								.dialogId = row.dialogId,
+								.fromId = row.fromId,
+								.topicId = row.topicId,
+								.messageId = row.messageId,
+								.date = row.date,
+								.eventDate = row.entityCreateDate,
+								.text = row.text,
+								.mimeType = row.mimeType,
+								.hasMedia = !row.mediaPath.empty() && row.mediaPath != "/",
+							});
+						}
+						const auto chatTitle = peerData->name().toStdString();
+						const auto dialogId = getDialogIdFromPeer(peerData);
+						const auto safeBase = QString::fromStdString(
+							AyuFeatures::HistoryExport::sanitizeExportFilename(chatTitle));
+						const auto defaultName = u"deleted_%1.txt"_q.arg(safeBase);
+						const auto parent = sessionController->content();
+						FileDialog::GetWritePath(
+							parent,
+							tr::ayu_ExportDeletedMenuText(tr::now),
+							u"Text Files (*.txt);;JSON Files (*.json)"_q,
+							defaultName,
+							crl::guard(parent, [=](QString &&path) {
+								if (path.isEmpty()) {
+									return;
+								}
+								const auto isJson = path.endsWith(u".json"_q, Qt::CaseInsensitive);
+								const auto payload = isJson
+									? AyuFeatures::HistoryExport::formatDeletedMessagesJson(
+										chatTitle,
+										dialogId,
+										exportItems,
+										base::unixtime::now())
+									: AyuFeatures::HistoryExport::formatDeletedMessagesText(
+										chatTitle,
+										dialogId,
+										exportItems);
+								auto file = QFile(path);
+								if (file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+									const auto written = file.write(payload.data(), qint64(payload.size()));
+									const auto flushed = file.flush();
+									const auto ok = (written == qint64(payload.size()))
+										&& flushed
+										&& (file.error() == QFileDevice::NoError);
+									file.close();
+									if (ok) {
+										sessionController->showToast(
+											tr::ayu_ExportDeletedSuccess(
+												tr::now,
+												lt_count,
+												int(exportItems.size())));
+										return;
+									}
+								}
+								sessionController->showToast(tr::ayu_ExportDeletedFailure(tr::now));
+							}));
+					},
+					&st::menuIconExport);
 				if (showFilters || filteredToggleShown.value_or(false)) addAction({ .isSeparator = true });
 				addAction({
 					.text = tr::ayu_ClearDeletedMenuText(tr::now),
@@ -335,7 +418,7 @@ void AddJumpToBeginningAction(PeerData *peerData,
 						  : peerData->isChannel()
 								? peerData->asChannel()
 								: nullptr;
-	const auto topic = peerData->isForum() ? thread->asTopic() : nullptr;
+	const auto topic = peerData->isForum() && thread ? thread->asTopic() : nullptr;
 	if (!user && !group && !chat && !topic) {
 		return;
 	}
@@ -511,6 +594,39 @@ void AddHistoryAction(not_null<Ui::PopupMenu*> menu, HistoryItem *item) {
 			}
 		},
 		&st::ayuEditsHistoryIcon);
+	const auto owner = &item->history()->owner();
+	const auto fullId = item->fullId();
+	menu->addAction(
+		tr::ayu_CopyEditDiffMenuText(tr::now),
+		[=]
+		{
+			const auto current = owner->message(fullId);
+			if (!current) {
+				return;
+			}
+			const auto revisions = AyuMessages::getAllEditedMessagesForExport(current);
+			auto exportRevs = std::vector<AyuFeatures::HistoryExport::ExportMessage>();
+			exportRevs.reserve(revisions.size());
+			for (const auto &rev : revisions) {
+				exportRevs.push_back({
+					.dialogId = rev.dialogId,
+					.fromId = rev.fromId,
+					.topicId = rev.topicId,
+					.messageId = rev.messageId,
+					.date = rev.date,
+					.eventDate = rev.editDate > 0 ? rev.editDate : rev.entityCreateDate,
+					.text = rev.text,
+				});
+			}
+			const auto formatted = AyuFeatures::HistoryExport::formatEditHistoryText(
+				current->history()->peer->name().toStdString(),
+				current->id.bare,
+				exportRevs,
+				current->originalText().text.toStdString());
+			QGuiApplication::clipboard()->setText(QString::fromStdString(formatted));
+			Ui::Toast::Show(tr::ayu_CopyEditDiffSuccess(tr::now));
+		},
+		&st::menuIconCopy);
 }
 
 void AddHideMessageAction(not_null<Ui::PopupMenu*> menu, HistoryItem *item) {

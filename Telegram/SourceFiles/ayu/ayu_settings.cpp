@@ -518,6 +518,14 @@ void AyuSettings::validate() {
 	validateRange(_messageBubbleRadius, 0, 16, defaults._messageBubbleRadius);
 	validateRange(_wideMultiplier, 0.5, 4.0, defaults._wideMultiplier);
 	validateRange(_avatarCorners, 0, AyuUiSettings::kMaxAvatarCorners, defaults._avatarCorners);
+	{
+		const auto days = _deletedMessagesRetentionDays.current();
+		const auto valid = (days == 0) || (days == 7) || (days == 30) || (days == 90) || (days == 365);
+		if (!valid) {
+			_deletedMessagesRetentionDays = defaults._deletedMessagesRetentionDays.current();
+			modified = true;
+		}
+	}
 
 	const auto embeddedType = _messageShotSettings._embeddedThemeType.current();
 	auto embeddedTypeValid = (embeddedType == -1) || (embeddedType >= 0 && embeddedType <= 3); // from Window::Theme::EmbeddedType::DayBlue to Window::Theme::EmbeddedType::NightGreen
@@ -547,6 +555,18 @@ void AyuSettings::setSaveMessagesHistory(bool val) {
 void AyuSettings::setSaveForBots(bool val) {
 	if (_saveForBots.current() == val) return;
 	_saveForBots = val;
+	save();
+}
+
+void AyuSettings::setNotifyOnDeletedMessage(bool val) {
+	if (_notifyOnDeletedMessage.current() == val) return;
+	_notifyOnDeletedMessage = val;
+	save();
+}
+
+void AyuSettings::setDeletedMessagesRetentionDays(int val) {
+	if (_deletedMessagesRetentionDays.current() == val) return;
+	_deletedMessagesRetentionDays = val;
 	save();
 }
 
@@ -1081,6 +1101,8 @@ void to_json(nlohmann::json &j, const AyuSettings &s) {
 		{"saveDeletedMessages", s._saveDeletedMessages.current()},
 		{"saveMessagesHistory", s._saveMessagesHistory.current()},
 		{"saveForBots", s._saveForBots.current()},
+		{"notifyOnDeletedMessage", s._notifyOnDeletedMessage.current()},
+		{"deletedMessagesRetentionDays", s._deletedMessagesRetentionDays.current()},
 		{"shadowBanIds", s._shadowBanIds},
 		{"filtersEnabled", s._filtersEnabled.current()},
 		{"filtersEnabledInChats", s._filtersEnabledInChats.current()},
@@ -1175,9 +1197,13 @@ void from_json(const nlohmann::json &j, AyuSettings &s) {
 	if (j.contains("ghostModeSettings") && j["ghostModeSettings"].is_object()) {
 		s._ghostAccounts.clear();
 		for (auto &[key, value] : j["ghostModeSettings"].items()) {
-			auto account = std::make_unique<GhostModeAccountSettings>();
-			value.get_to(*account);
-			s._ghostAccounts[std::stoull(key)] = std::move(account);
+			try {
+				const auto id = std::stoull(key);
+				auto account = std::make_unique<GhostModeAccountSettings>();
+				value.get_to(*account);
+				s._ghostAccounts[id] = std::move(account);
+			} catch (...) {
+			}
 		}
 	}
 
@@ -1185,6 +1211,8 @@ void from_json(const nlohmann::json &j, AyuSettings &s) {
 	s._saveDeletedMessages = j.value("saveDeletedMessages", defaults._saveDeletedMessages.current());
 	s._saveMessagesHistory = j.value("saveMessagesHistory", defaults._saveMessagesHistory.current());
 	s._saveForBots = j.value("saveForBots", defaults._saveForBots.current());
+	s._notifyOnDeletedMessage = j.value("notifyOnDeletedMessage", defaults._notifyOnDeletedMessage.current());
+	s._deletedMessagesRetentionDays = j.value("deletedMessagesRetentionDays", defaults._deletedMessagesRetentionDays.current());
 	s._shadowBanIds = j.value("shadowBanIds", defaults._shadowBanIds);
 	s._filtersEnabled = j.value("filtersEnabled", defaults._filtersEnabled.current());
 	s._filtersEnabledInChats = j.value("filtersEnabledInChats", defaults._filtersEnabledInChats.current());

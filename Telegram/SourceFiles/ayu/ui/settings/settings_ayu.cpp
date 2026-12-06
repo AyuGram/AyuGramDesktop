@@ -653,6 +653,41 @@ void BuildSpyEssentials(SectionBuilder &builder, AyuSectionBuilder &ayu) {
 		.getter = &AyuSettings::saveForBots,
 		.setter = &AyuSettings::setSaveForBots,
 	});
+	ayu.addSettingToggle({
+		.id = u"ayu/notifyOnDeletedMessage"_q,
+		.title = tr::ayu_NotifyOnDeletedMessage(),
+		.getter = &AyuSettings::notifyOnDeletedMessage,
+		.setter = &AyuSettings::setNotifyOnDeletedMessage,
+	});
+
+	constexpr auto kRetentionDays = std::array{ 0, 7, 30, 90, 365 };
+	const auto currentDays = AyuSettings::getInstance().deletedMessagesRetentionDays();
+	auto initialRetention = 0;
+	for (auto i = 0; i < int(kRetentionDays.size()); ++i) {
+		if (kRetentionDays[i] == currentDays) {
+			initialRetention = i;
+			break;
+		}
+	}
+	ayu.addChooseButton({
+		.id = u"ayu/deletedMessagesRetention"_q,
+		.title = tr::ayu_DeletedMessagesRetention(),
+		.boxTitle = tr::ayu_DeletedMessagesRetention(),
+		.initialSelection = initialRetention,
+		.options = {
+			tr::ayu_RetentionForever(tr::now),
+			tr::ayu_Retention7Days(tr::now),
+			tr::ayu_Retention30Days(tr::now),
+			tr::ayu_Retention90Days(tr::now),
+			tr::ayu_Retention1Year(tr::now),
+		},
+		.setter = [=](int index) {
+			if (index >= 0 && index < int(kRetentionDays.size())) {
+				AyuSettings::getInstance().setDeletedMessagesRetentionDays(
+					kRetentionDays[index]);
+			}
+		},
+	});
 }
 
 void BuildOther(SectionBuilder &builder, AyuSectionBuilder &ayu) {

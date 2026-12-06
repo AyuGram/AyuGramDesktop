@@ -10048,3 +10048,17 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "ayu_AboutText1" = "ToS breaking Telegram client based on {api_link}.";
 "ayu_UpdateAyuGram" = "Update AyuGram";
 "ayu_UtilityRestartRequired" = "The app will close in 5 seconds.";
+"ayu_NotifyOnDeletedMessage" = "Notify on Deleted Message";
+"ayu_DeletedMessagesRetention" = "Deleted Messages Retention";
+"ayu_RetentionForever" = "Forever";
+"ayu_Retention7Days" = "7 Days";
+"ayu_Retention30Days" = "30 Days";
+"ayu_Retention90Days" = "90 Days";
+"ayu_Retention1Year" = "1 Year";
+"ayu_ExportDeletedMenuText" = "Export Deleted";
+"ayu_ExportDeletedEmpty" = "No deleted messages to export.";
+"ayu_ExportDeletedSuccess#one" = "Exported {count} deleted message.";
+"ayu_ExportDeletedSuccess#other" = "Exported {count} deleted messages.";
+"ayu_ExportDeletedFailure" = "Failed to export deleted messages.";
+"ayu_CopyEditDiffMenuText" = "Copy Edit Diff";
+"ayu_CopyEditDiffSuccess" = "Edit history diff copied to clipboard.";

@@ -12,6 +12,7 @@
 #include "ayu/ayu_worker.h"
 #include "ayu/data/ayu_database.h"
 #include "ayu/ui/ayu_logo.h"
+#include "base/unixtime.h"
 #include "features/translator/ayu_translator.h"
 #include "lang/lang_instance.h"
 #include "ui/chat/chat_style_radius.h"
@@ -46,6 +47,14 @@ void initUiSettings() {
 
 void initDatabase() {
 	AyuDatabase::initialize();
+	const auto retentionDays = AyuSettings::getInstance().deletedMessagesRetentionDays();
+	if (retentionDays > 0) {
+		const auto now = int64(base::unixtime::now());
+		const auto maxAge = int64(retentionDays) * 86400;
+		if (now > maxAge) {
+			AyuDatabase::pruneOldDeletedMessages(int(now - maxAge));
+		}
+	}
 }
 
 void initWorker() {
