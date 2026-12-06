@@ -139,7 +139,6 @@ void TestFilenameSanitization() {
 	EXPECT(sanitizeExportFilename("<>:\"/\\|?*") == "chat");
 	EXPECT(sanitizeExportFilename("My: Chat/Name?") == "My_ Chat_Name");
 
-	// ASCII DEL (0x7F) and control characters must never survive.
 	const auto withDel = sanitizeExportFilename(std::string("chat\x7Fname\x01\x1F") + "end");
 	EXPECT(!ContainsControlByte(withDel));
 	EXPECT(withDel == "chat_name_end");
@@ -148,7 +147,6 @@ void TestFilenameSanitization() {
 	EXPECT(!ContainsControlByte(withNul));
 	EXPECT(withNul == "foo_bar");
 
-	// Windows reserved device names, including spaces before dot.
 	EXPECT(sanitizeExportFilename("CON") == "_CON");
 	EXPECT(sanitizeExportFilename("con.txt") == "_con.txt");
 	EXPECT(sanitizeExportFilename("CON .txt") == "_CON .txt");
@@ -157,29 +155,32 @@ void TestFilenameSanitization() {
 	EXPECT(sanitizeExportFilename("LPT9   .dat") == "_LPT9   .dat");
 	EXPECT(sanitizeExportFilename("PRN   ") == "_PRN");
 	EXPECT(sanitizeExportFilename("AUX") == "_AUX");
+	EXPECT(sanitizeExportFilename("COM\xC2\xB9") == "_COM\xC2\xB9");
+	EXPECT(sanitizeExportFilename("lpt\xC2\xB2 .txt") == "_lpt\xC2\xB2 .txt");
+	EXPECT(sanitizeExportFilename("COM\xC2\xB3.json") == "_COM\xC2\xB3.json");
 
-	// Non-reserved lookalikes stay unprefixed.
 	EXPECT(sanitizeExportFilename("CONSOLE") == "CONSOLE");
 	EXPECT(sanitizeExportFilename("COM0") == "COM0");
 	EXPECT(sanitizeExportFilename("LPT0") == "LPT0");
 	EXPECT(sanitizeExportFilename("CON_chat") == "CON_chat");
 
-	// Reserved name at/over max byte length must stay <= 80 bytes and valid UTF-8.
+	const auto bidiSpoof = sanitizeExportFilename("report\xE2\x80\xAE""txt.exe");
+	EXPECT(bidiSpoof == "reporttxt.exe");
+	EXPECT(IsValidUtf8(bidiSpoof));
+
 	const auto longReserved = sanitizeExportFilename("CON." + std::string(100, 'a'));
 	EXPECT(longReserved.size() <= 80);
 	EXPECT(longReserved.rfind("_CON.", 0) == 0);
 	EXPECT(IsValidUtf8(longReserved));
 
-	// Emoji / UTF-8 boundary truncation at 80 bytes must never split codepoints.
 	auto manyEmojis = std::string();
 	for (auto i = 0; i < 30; ++i) {
-		manyEmojis += "\xF0\x9F\x98\x80"; // U+1F600 (4 bytes each)
+		manyEmojis += "\xF0\x9F\x98\x80";
 	}
 	const auto cutEmoji = sanitizeExportFilename("a" + manyEmojis);
 	EXPECT(cutEmoji.size() <= 80);
 	EXPECT(IsValidUtf8(cutEmoji));
 
-	// Malformed UTF-8 before valid emoji must never corrupt the emoji.
 	const auto malformedName = sanitizeExportFilename("\xF0\xF0\x9F\x98\x80");
 	EXPECT(IsValidUtf8(malformedName));
 	EXPECT(malformedName == "\xF0\x9F\x98\x80");
@@ -254,12 +255,27 @@ void TestExportFormatting() {
 	EXPECT(emptyEditTxt.find("Unknown Chat") != std::string::npos);
 	EXPECT(emptyEditTxt.find("[Current]\nonly current\n") != std::string::npos);
 
+	const auto nulOnlyMsgs = std::vector<ExportMessage>{
+		{
+			.messageId = int64_t(1) << 40,
+			.text = std::string("\0\0", 2),
+		},
+	};
+	const auto nulStats = computeDeletedStats(nulOnlyMsgs);
+	EXPECT(nulStats.totalCount == 1);
+	EXPECT(nulStats.textCount == 0);
+	const auto wsTitleJson = nlohmann::json::parse(
+		formatDeletedMessagesJson("  \n\t ", 1, nulOnlyMsgs, 1700000000));
+	EXPECT(wsTitleJson.at("chatTitle") == "Unknown Chat");
+	EXPECT(wsTitleJson.at("messages")[0].at("messageId") == (int64_t(1) << 40));
+
 	const auto revs = std::vector<ExportMessage>{
 		{ .date = 1700000000, .eventDate = 0, .text = "line1\nold" },
 		{ .date = 1700000000, .eventDate = 1700000010, .text = "line1\nold" },
 	};
-	const auto editTxt = formatEditHistoryText("Chat\nBreak", 99, revs, "line1\nnew");
-	EXPECT(editTxt.find("Edit History - Chat Break (Message #99)") != std::string::npos);
+	const auto bigMsgId = int64_t(5000000000LL);
+	const auto editTxt = formatEditHistoryText("Chat\nBreak", bigMsgId, revs, "line1\nnew");
+	EXPECT(editTxt.find("Edit History - Chat Break (Message #5000000000)") != std::string::npos);
 	EXPECT(editTxt.find("2023-11-14 22:13:20 UTC") != std::string::npos);
 	EXPECT(editTxt.find("  - old\n") != std::string::npos);
 	EXPECT(editTxt.find("  + new\n") != std::string::npos);
@@ -274,19 +290,16 @@ void TestTruncateUtf8() {
 	EXPECT(truncateUtf8("hello", 5) == "hello");
 	EXPECT(truncateUtf8("hello!", 5) == "hello...");
 
-	// Embedded NUL byte and control chars must never survive.
 	const auto nulPreview = truncateUtf8(std::string("hi\0secret\x7F\x07!", 12), 50);
 	EXPECT(nulPreview.find('\0') == std::string::npos);
 	EXPECT(!ContainsControlByte(nulPreview));
 	EXPECT(nulPreview == "hi secret !");
 	EXPECT(truncateUtf8(std::string("\0\0\0", 3), 10).empty());
 
-	// Valid multi-byte emoji counting.
 	const auto emojis = std::string("\xF0\x9F\x98\x80\xF0\x9F\x98\x81\xF0\x9F\x98\x82");
 	EXPECT(truncateUtf8(emojis, 2) == "\xF0\x9F\x98\x80\xF0\x9F\x98\x81...");
 	EXPECT(truncateUtf8(emojis, 3) == emojis);
 
-	// Malformed UTF-8 immediately before a valid 4-byte emoji must NOT slice the emoji.
 	const auto badLeadEmoji = std::string("\xF0") + "\xF0\x9F\x98\x80";
 	const auto t1 = truncateUtf8(badLeadEmoji, 1);
 	EXPECT(IsValidUtf8(t1));
@@ -301,13 +314,11 @@ void TestTruncateUtf8() {
 	EXPECT(IsValidUtf8(t3));
 	EXPECT(t3 == "\xEF\xBF\xBD\xF0\x9F\x98\x80");
 
-	// Truncated sequence followed by ASCII must preserve ASCII.
 	const auto truncSeq = std::string("a\xF0\x9F") + "b";
 	const auto t4 = truncateUtf8(truncSeq, 10);
 	EXPECT(IsValidUtf8(t4));
 	EXPECT(t4 == "a\xEF\xBF\xBD\xEF\xBF\xBD""b");
 
-	// Overlong and surrogate sequences must be rejected as invalid bytes.
 	const auto badOverlongAndSurrogate = std::string("\xC0\xAF\xED\xA0\x80\xF4\x90\x80\x80Z");
 	const auto t5 = truncateUtf8(badOverlongAndSurrogate, 20);
 	EXPECT(IsValidUtf8(t5));
@@ -317,7 +328,6 @@ void TestTruncateUtf8() {
 void TestDeletedAlertLimiter() {
 	using namespace AyuFeatures::DeletedAlert;
 
-	// 1. Burst within cooldown + immediate follow-up right after cooldown reports (+N more).
 	auto limiter = DeletedAlertLimiter(3000);
 	EXPECT(limiter.shouldEmit(1, 1000));
 	EXPECT(limiter.takeSuppressedCount(1) == 0);
@@ -327,7 +337,6 @@ void TestDeletedAlertLimiter() {
 	EXPECT(limiter.takeSuppressedCount(1) == 2);
 	EXPECT(limiter.takeSuppressedCount(1) == 0);
 
-	// 2. Stale suppressed count after long silence (>= 2 * cooldown) must NOT leak.
 	limiter.reset();
 	EXPECT(limiter.shouldEmit(1, 1000));
 	EXPECT(!limiter.shouldEmit(1, 1200));
@@ -335,45 +344,69 @@ void TestDeletedAlertLimiter() {
 	EXPECT(limiter.shouldEmit(1, 10000));
 	EXPECT(limiter.takeSuppressedCount(1) == 0);
 
-	// 3. Stale suppressed count after clock rollback must NOT leak.
 	limiter.reset();
 	EXPECT(limiter.shouldEmit(1, 5000));
 	EXPECT(!limiter.shouldEmit(1, 5200));
 	EXPECT(limiter.shouldEmit(1, 1000));
 	EXPECT(limiter.takeSuppressedCount(1) == 0);
 
-	// 4. Unclaimed suppressed count from an earlier emission must NOT leak into a later emit.
 	limiter.reset();
 	EXPECT(limiter.shouldEmit(1, 1000));
 	EXPECT(!limiter.shouldEmit(1, 1500));
-	EXPECT(limiter.shouldEmit(1, 4100)); // caller did not call takeSuppressedCount
+	EXPECT(limiter.shouldEmit(1, 4100));
 	EXPECT(limiter.shouldEmit(1, 7200));
 	EXPECT(limiter.takeSuppressedCount(1) == 0);
 
-	// 5. Eviction at > 256 tracked dialogs must NOT wipe active cooldowns.
+	limiter.reset();
+	EXPECT(limiter.shouldEmit(1, 1000));
+	EXPECT(!limiter.shouldEmit(1, 1000));
+	EXPECT(limiter.shouldEmit(1, 4000));
+	EXPECT(!limiter.shouldEmit(1, 4000));
+	EXPECT(limiter.shouldEmit(1, 7000));
+	EXPECT(limiter.takeSuppressedCount(1) == 1);
+
+	limiter.reset();
+	EXPECT(limiter.shouldEmit(1, 1000));
+	EXPECT(!limiter.shouldEmit(1, 3999));
+	EXPECT(limiter.shouldEmit(1, 6500));
+	EXPECT(limiter.takeSuppressedCount(1) == 1);
+
+	limiter.reset();
+	EXPECT(limiter.shouldEmit(1, 1000));
+	EXPECT(!limiter.shouldEmit(1, 3999));
+	EXPECT(limiter.shouldEmit(1, 7000));
+	EXPECT(limiter.takeSuppressedCount(1) == 0);
+
 	limiter.reset();
 	for (int64_t id = 1; id <= 255; ++id) {
-		EXPECT(limiter.shouldEmit(id, 1000)); // will be expired at t=20000
+		EXPECT(limiter.shouldEmit(id, 1000));
 	}
-	EXPECT(limiter.shouldEmit(999, 19500)); // active cooldown [19500, 22500)
-	EXPECT(limiter.shouldEmit(1000, 20000)); // triggers eviction of expired entries
-	EXPECT(!limiter.shouldEmit(999, 20100)); // dialog 999 MUST still be in cooldown!
+	EXPECT(limiter.shouldEmit(999, 19500));
+	EXPECT(limiter.shouldEmit(1000, 20000));
+	EXPECT(!limiter.shouldEmit(999, 20100));
 
-	// 6. Eviction when ALL 256 dialogs are actively in cooldown must preserve newer cooldowns.
+	limiter.reset();
+	for (int64_t id = 1; id <= 255; ++id) {
+		EXPECT(limiter.shouldEmit(id, 10000));
+	}
+	EXPECT(limiter.shouldEmit(888, 10000));
+	EXPECT(!limiter.shouldEmit(888, 12900));
+	EXPECT(limiter.shouldEmit(1000, 14000));
+	EXPECT(limiter.shouldEmit(888, 14100));
+	EXPECT(limiter.takeSuppressedCount(888) == 1);
+
 	limiter.reset();
 	for (int64_t id = 1; id <= 256; ++id) {
 		EXPECT(limiter.shouldEmit(id, 10000 + id));
 	}
-	EXPECT(limiter.shouldEmit(9999, 10300)); // only dialog 1 (oldest) should be evicted
-	EXPECT(!limiter.shouldEmit(256, 10350)); // dialog 256 MUST still be in cooldown!
-	EXPECT(!limiter.shouldEmit(2, 10350));   // dialog 2 MUST still be in cooldown!
+	EXPECT(limiter.shouldEmit(9999, 10300));
+	EXPECT(!limiter.shouldEmit(256, 10350));
+	EXPECT(!limiter.shouldEmit(2, 10350));
 
-	// 7. Extreme int64 timestamps (no signed overflow UB).
 	limiter.reset();
 	EXPECT(limiter.shouldEmit(7, std::numeric_limits<int64_t>::min() + 10));
 	EXPECT(limiter.shouldEmit(7, std::numeric_limits<int64_t>::max() - 10));
 
-	// 8. Zero / negative cooldown never suppresses.
 	auto zeroLimiter = DeletedAlertLimiter(-500);
 	EXPECT(zeroLimiter.shouldEmit(1, 1000));
 	EXPECT(zeroLimiter.shouldEmit(1, 1000));
@@ -384,7 +417,6 @@ void TestBuildDeletedAlertMessage() {
 
 	auto limiter = DeletedAlertLimiter(3000);
 
-	// Service messages must be filtered and must NOT start cooldown.
 	auto svcInput = DeletedAlertInput{
 		.notifyEnabled = true,
 		.saveDeletedEnabled = true,
@@ -410,18 +442,15 @@ void TestBuildDeletedAlertMessage() {
 	EXPECT(msg1.has_value());
 	EXPECT(*msg1 == "Deleted (Alice in Group): hello world");
 
-	// Suppressed inside cooldown.
 	normalInput.nowMs = 1200;
 	EXPECT(!buildDeletedAlertMessage(normalInput, limiter).has_value());
 
-	// Streamer mode hides content, still reports active burst count.
 	normalInput.streamerMode = true;
 	normalInput.nowMs = 4200;
 	const auto msg2 = buildDeletedAlertMessage(normalInput, limiter);
 	EXPECT(msg2.has_value());
 	EXPECT(*msg2 == "Deleted message saved (+1 more)");
 
-	// Media fallback when text is empty/NUL-only.
 	auto mediaInput = DeletedAlertInput{
 		.notifyEnabled = true,
 		.saveDeletedEnabled = true,

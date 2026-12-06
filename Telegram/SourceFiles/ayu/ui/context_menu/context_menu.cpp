@@ -379,6 +379,17 @@ void ExportDeletedMessagesHandler(
 		}));
 }
 
+[[nodiscard]] Window::SessionController *ResolveOpenWindow(
+		const Main::Session &session) {
+	const auto &windows = session.windows();
+	for (const auto &window : windows) {
+		if (window->isPrimary()) {
+			return window;
+		}
+	}
+	return windows.empty() ? nullptr : windows.front().get();
+}
+
 void CopyEditHistoryDiff(not_null<HistoryItem*> current) {
 	const auto revisions = AyuMessages::getAllEditedMessagesForExport(current);
 	auto exportRevs = std::vector<AyuFeatures::HistoryExport::ExportMessage>();
@@ -400,7 +411,7 @@ void CopyEditHistoryDiff(not_null<HistoryItem*> current) {
 		exportRevs,
 		current->originalText().text.toStdString());
 	QGuiApplication::clipboard()->setText(QString::fromStdString(formatted));
-	if (const auto window = current->history()->session().tryResolveWindow()) {
+	if (const auto window = ResolveOpenWindow(current->history()->session())) {
 		window->showToast(tr::ayu_CopyEditDiffSuccess(tr::now));
 	} else {
 		Ui::Toast::Show(tr::ayu_CopyEditDiffSuccess(tr::now));

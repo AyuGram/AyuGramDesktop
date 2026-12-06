@@ -17,7 +17,6 @@ bool hasRevisions(not_null<HistoryItem*> item);
 
 void addDeletedMessage(not_null<HistoryItem*> item);
 std::vector<AyuMessageBase> getDeletedMessages(not_null<PeerData*> peer, ID topicId, ID minId, ID maxId, int totalLimit, const QString &searchQuery = QString());
-std::vector<AyuMessageBase> getAllDeletedMessagesForExport(not_null<PeerData*> peer, ID topicId);
 int countDeletedMessages(not_null<PeerData*> peer, ID topicId);
 bool hasDeletedMessages(not_null<PeerData*> peer, ID topicId);
 void removeDeletedMessage(not_null<HistoryItem*> item);

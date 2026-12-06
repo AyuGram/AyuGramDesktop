@@ -137,13 +137,6 @@ getDeletedMessages(not_null<PeerData*> peer, ID topicId, ID minId, ID maxId, int
 		AyuDatabase::getDeletedMessages(userId, getDialogIdFromPeer(peer), topicId, minId, maxId, totalLimit, searchQuery.toStdString()));
 }
 
-std::vector<AyuMessageBase>
-getAllDeletedMessagesForExport(not_null<PeerData*> peer, ID topicId) {
-	const ID userId = peer->session().userId().bare & PeerId::kChatTypeMask;
-	return convertToBase(
-		AyuDatabase::getAllDeletedMessagesForExport(userId, getDialogIdFromPeer(peer), topicId));
-}
-
 int countDeletedMessages(not_null<PeerData*> peer, ID topicId) {
 	const ID userId = peer->session().userId().bare & PeerId::kChatTypeMask;
 	return AyuDatabase::countDeletedMessages(userId, getDialogIdFromPeer(peer), topicId);

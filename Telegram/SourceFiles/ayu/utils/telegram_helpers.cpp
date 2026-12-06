@@ -135,6 +135,17 @@ void BadgeToastIcon::updateInnerGeometry() {
 		: object_ptr<BadgeToastIcon>(nullptr, peer, content);
 }
 
+[[nodiscard]] Window::SessionController *ResolveOpenWindow(
+		const Main::Session &session) {
+	const auto &windows = session.windows();
+	for (const auto &window : windows) {
+		if (window->isPrimary()) {
+			return window;
+		}
+	}
+	return windows.empty() ? nullptr : windows.front().get();
+}
+
 }
 
 Main::Session *getSession(ID userId) {
@@ -778,7 +789,7 @@ void processMessageDelete(not_null<HistoryItem*> item) {
 			.maxlines = 3,
 			.duration = kDeletedAlertToastDuration,
 		};
-		if (const auto window = item->history()->session().tryResolveWindow()) {
+		if (const auto window = ResolveOpenWindow(item->history()->session())) {
 			window->showToast(std::move(config));
 		} else {
 			Ui::Toast::Show(std::move(config));

@@ -7,6 +7,7 @@
 #include "ayu/features/deleted_alert/deleted_alert.h"
 
 #include <algorithm>
+#include <limits>
 #include <utility>
 
 namespace AyuFeatures::DeletedAlert {
@@ -103,16 +104,20 @@ bool DeletedAlertLimiter::isWithinCooldown(
 bool DeletedAlertLimiter::isStaleBurst(
 		const Entry &entry,
 		int64_t nowMs) const {
-	if (!entry.hasEmitted) {
-		return true;
-	}
-	if (nowMs < entry.lastEmitMs) {
-		return true;
-	}
-	if (_cooldownMs == 0) {
+	if (!entry.hasEmitted
+		|| (nowMs < entry.lastEmitMs)
+		|| (_cooldownMs == 0)) {
 		return true;
 	}
 	const auto cooldown = static_cast<uint64_t>(_cooldownMs);
+	if (entry.suppressedInWindow > 0) {
+		if (nowMs < entry.lastSuppressedMs) {
+			return true;
+		}
+		if (ElapsedSince(nowMs, entry.lastSuppressedMs) < cooldown) {
+			return false;
+		}
+	}
 	const auto elapsed = ElapsedSince(nowMs, entry.lastEmitMs);
 	return (elapsed >= cooldown) && ((elapsed - cooldown) >= cooldown);
 }
@@ -124,6 +129,19 @@ void DeletedAlertLimiter::evictIfNeeded(int64_t dialogId, int64_t nowMs) {
 
 	for (auto it = _entries.begin(); it != _entries.end(); ) {
 		if (isStaleBurst(it->second, nowMs)) {
+			it = _entries.erase(it);
+		} else {
+			++it;
+		}
+	}
+	if (_entries.size() < kMaxTrackedDialogs) {
+		return;
+	}
+
+	for (auto it = _entries.begin(); it != _entries.end(); ) {
+		if (!isWithinCooldown(it->second, nowMs)
+			&& (it->second.suppressedInWindow == 0)
+			&& (it->second.pendingReport == 0)) {
 			it = _entries.erase(it);
 		} else {
 			++it;
@@ -157,21 +175,20 @@ bool DeletedAlertLimiter::shouldEmit(int64_t dialogId, int64_t nowMs) {
 	evictIfNeeded(dialogId, nowMs);
 	auto &entry = _entries[dialogId];
 	if (isWithinCooldown(entry, nowMs)) {
-		++entry.suppressed;
+		entry.pendingReport = 0;
+		if (entry.suppressedInWindow < std::numeric_limits<int>::max()) {
+			++entry.suppressedInWindow;
+		}
 		entry.lastSuppressedMs = nowMs;
 		return false;
 	}
-	if (entry.hasEmitted && entry.suppressed > 0) {
-		const auto clockRollback = (nowMs < entry.lastEmitMs)
-			|| (nowMs < entry.lastSuppressedMs);
-		const auto unclaimedFromEarlierEmit =
-			(entry.lastSuppressedMs < entry.lastEmitMs);
-		if (clockRollback
-			|| unclaimedFromEarlierEmit
-			|| isStaleBurst(entry, nowMs)) {
-			entry.suppressed = 0;
-		}
-	}
+	const auto pending = (entry.hasEmitted
+		&& (entry.suppressedInWindow > 0)
+		&& !isStaleBurst(entry, nowMs))
+		? entry.suppressedInWindow
+		: 0;
+	entry.suppressedInWindow = 0;
+	entry.pendingReport = pending;
 	entry.lastEmitMs = nowMs;
 	entry.hasEmitted = true;
 	return true;
@@ -182,7 +199,7 @@ int DeletedAlertLimiter::takeSuppressedCount(int64_t dialogId) {
 	if (it == _entries.end()) {
 		return 0;
 	}
-	return std::exchange(it->second.suppressed, 0);
+	return std::exchange(it->second.pendingReport, 0);
 }
 
 void DeletedAlertLimiter::reset() {

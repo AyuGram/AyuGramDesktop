@@ -17,7 +17,7 @@ struct ExportMessage {
 	int64_t dialogId = 0;
 	int64_t fromId = 0;
 	int64_t topicId = 0;
-	int messageId = 0;
+	int64_t messageId = 0;
 	int date = 0;
 	int eventDate = 0;
 	std::string text;
@@ -51,7 +51,7 @@ struct DeletedStats {
 
 [[nodiscard]] std::string formatEditHistoryText(
 	const std::string &chatTitle,
-	int messageId,
+	int64_t messageId,
 	const std::vector<ExportMessage> &revisionsOldestFirst,
 	const std::string &currentText);
 

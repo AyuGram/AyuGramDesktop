@@ -41,7 +41,8 @@ private:
 	struct Entry {
 		int64_t lastEmitMs = 0;
 		int64_t lastSuppressedMs = 0;
-		int suppressed = 0;
+		int suppressedInWindow = 0;
+		int pendingReport = 0;
 		bool hasEmitted = false;
 	};
 

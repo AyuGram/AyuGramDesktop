@@ -47,13 +47,38 @@ constexpr auto kMaxFilenameBytes = size_t(80);
 	if (upper == "CON" || upper == "PRN" || upper == "AUX" || upper == "NUL") {
 		return true;
 	}
-	if (upper.size() == 4
-		&& ((upper.rfind("COM", 0) == 0) || (upper.rfind("LPT", 0) == 0))
+	const auto isComOrLpt = (upper.rfind("COM", 0) == 0)
+		|| (upper.rfind("LPT", 0) == 0);
+	if (isComOrLpt
+		&& upper.size() == 4
 		&& upper[3] >= '1'
 		&& upper[3] <= '9') {
 		return true;
 	}
+	if (isComOrLpt
+		&& upper.size() == 5
+		&& static_cast<unsigned char>(upper[3]) == 0xC2) {
+		const auto b4 = static_cast<unsigned char>(upper[4]);
+		if (b4 == 0xB9 || b4 == 0xB2 || b4 == 0xB3) {
+			return true;
+		}
+	}
 	return false;
+}
+
+[[nodiscard]] bool IsBidiControlUtf8(
+		const std::string &s,
+		size_t pos,
+		size_t len) {
+	if (len != 3) {
+		return false;
+	}
+	const auto b0 = static_cast<unsigned char>(s[pos]);
+	const auto b1 = static_cast<unsigned char>(s[pos + 1]);
+	const auto b2 = static_cast<unsigned char>(s[pos + 2]);
+	return (b0 == 0xE2)
+		&& (((b1 == 0x80) && (b2 >= 0xAA && b2 <= 0xAE))
+			|| ((b1 == 0x81) && (b2 >= 0xA6 && b2 <= 0xA9)));
 }
 
 [[nodiscard]] size_t ValidUtf8SeqLen(const std::string &s, size_t pos) {
@@ -284,7 +309,7 @@ DeletedStats computeDeletedStats(const std::vector<ExportMessage> &messages) {
 	auto stats = DeletedStats();
 	stats.totalCount = static_cast<int>(messages.size());
 	for (const auto &msg : messages) {
-		if (!msg.text.empty()) {
+		if (!StripNullBytes(msg.text).empty()) {
 			++stats.textCount;
 		}
 		if (msg.hasMedia) {
@@ -308,7 +333,7 @@ DeletedStats computeDeletedStats(const std::vector<ExportMessage> &messages) {
 
 std::string formatEditHistoryText(
 		const std::string &chatTitle,
-		int messageId,
+		int64_t messageId,
 		const std::vector<ExportMessage> &revisionsOldestFirst,
 		const std::string &currentText) {
 	const auto safeTitle = SanitizeSingleLineHeader(chatTitle);
@@ -430,9 +455,10 @@ std::string formatDeletedMessagesJson(
 		});
 	}
 
+	const auto safeTitle = SanitizeSingleLineHeader(chatTitle);
 	auto root = nlohmann::json{
 		{"schemaVersion", 1},
-		{"chatTitle", chatTitle.empty() ? "Unknown Chat" : chatTitle},
+		{"chatTitle", safeTitle.empty() ? "Unknown Chat" : chatTitle},
 		{"dialogId", dialogId},
 		{"exportedAt", exportedAtUnixTime},
 		{"exportedAtUtc", formatUtcTimestamp(exportedAtUnixTime)},
@@ -475,8 +501,10 @@ std::string sanitizeExportFilename(const std::string &rawName) {
 			}
 			++pos;
 		} else if (validLen > 1) {
-			out.append(rawName, pos, validLen);
-			prevUnderscore = false;
+			if (!IsBidiControlUtf8(rawName, pos, validLen)) {
+				out.append(rawName, pos, validLen);
+				prevUnderscore = false;
+			}
 			pos += validLen;
 		} else {
 			if (!out.empty() && !prevUnderscore) {

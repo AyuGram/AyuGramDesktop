@@ -1259,12 +1259,20 @@ void from_json(const nlohmann::json &j, AyuSettings &s) {
 		s._notifyOnDeletedMessage = defaults._notifyOnDeletedMessage.current();
 	}
 	const auto retentionIt = j.find("deletedMessagesRetentionDays");
-	if (retentionIt != j.end() && retentionIt->is_number_unsigned()) {
-		const auto rawDays = retentionIt->get<uint64>();
-		if (rawDays <= 365 && IsValidRetentionDays(int(rawDays))) {
-			s._deletedMessagesRetentionDays = int(rawDays);
+	if (retentionIt != j.end() && retentionIt->is_number_integer()) {
+		if (retentionIt->is_number_unsigned()) {
+			const auto rawDays = retentionIt->get<uint64>();
+			s._deletedMessagesRetentionDays = (rawDays <= 365
+				&& IsValidRetentionDays(int(rawDays)))
+				? int(rawDays)
+				: defaults._deletedMessagesRetentionDays.current();
 		} else {
-			s._deletedMessagesRetentionDays = defaults._deletedMessagesRetentionDays.current();
+			const auto rawDays = retentionIt->get<int64>();
+			s._deletedMessagesRetentionDays = (rawDays >= 0
+				&& rawDays <= 365
+				&& IsValidRetentionDays(int(rawDays)))
+				? int(rawDays)
+				: defaults._deletedMessagesRetentionDays.current();
 		}
 	} else {
 		s._deletedMessagesRetentionDays = defaults._deletedMessagesRetentionDays.current();
