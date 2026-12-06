@@ -9715,6 +9715,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "ayu_QuickAdminShortcuts" = "Quick Admin Shortcuts";
 "ayu_DisableGreetingSticker" = "Disable Greeting Sticker";
 "ayu_TranslationProvider" = "Translation Provider";
+"ayu_TranslateSettingsSubtitle" = "Translate Messages";
 "ayu_LinksHeader" = "Links";
 "ayu_LinksChannel" = "Channel";
 "ayu_LinksChats" = "Chats";

@@ -47,7 +47,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_dialogs.h"
 
 // AyuGram includes
-#include "ayu/ayu_settings.h"
 #include "ayu/features/message_shot/message_shot.h"
 
 
@@ -424,9 +423,6 @@ Document::Document(
 }
 
 Document::~Document() {
-	if (const auto lifetime = base::take(_ttlLifetime)) {
-		lifetime->destroy();
-	}
 	if (_dataMedia) {
 		_data->owner().keepAlive(base::take(_dataMedia));
 		_parent->checkHeavyPart();

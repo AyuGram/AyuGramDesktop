@@ -11,10 +11,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/text/text.h"
 #include "ui/abstract_button.h"
 
-namespace Data {
-class DocumentMedia;
-}
-
 namespace Info::Profile {
 
 struct PillColors {
@@ -33,10 +29,6 @@ void PaintPillBackground(
 
 struct MusicButtonData {
 	Ui::Text::FormatSongName name;
-	QString title;
-	QString performer;
-	FullMsgId msgId;
-	std::shared_ptr<Data::DocumentMedia> mediaView;
 };
 
 class MusicButton final : public Ui::AbstractButton {
