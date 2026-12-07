@@ -822,6 +822,22 @@ void History::destroyMessagesBySublist(not_null<PeerData*> sublistPeer) {
 	}
 }
 
+void History::destroyDeletedMessages(MsgId topicRootId) {
+	auto toDestroy = std::vector<not_null<HistoryItem*>>();
+	for (const auto &message : _items) {
+		if (message->isDeleted()
+			&& (!topicRootId || message->topicRootId() == topicRootId)) {
+			toDestroy.push_back(message.get());
+		}
+	}
+	if (!toDestroy.empty()) {
+		owner().notifyItemsAboutToBeDestroyed(toDestroy);
+	}
+	for (const auto &item : toDestroy) {
+		item->destroy();
+	}
+}
+
 void History::unpinMessagesFor(MsgId topicRootId, PeerId monoforumPeerId) {
 	if (topicRootId) {
 		session().storage().remove(

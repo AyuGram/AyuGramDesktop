@@ -60,22 +60,9 @@ Fn<void()> ClearDeletedMessagesHandler(
 		controller->show(Ui::MakeConfirmBox({
 			.text = tr::ayu_ClearDeletedMessagesText(tr::now),
 			.confirmed = [=](Fn<void()> &&close) {
-				auto items = std::vector<not_null<HistoryItem*>>();
-				const auto history = peer->owner().history(peer);
-				for (const auto &block : history->blocks) {
-					for (const auto &view : block->messages) {
-						const auto item = view->data();
-						if (item->isDeleted()
-							&& (!topicId
-								|| (item->topicRootId().bare == topicId))) {
-							items.push_back(item);
-						}
-					}
-				}
 				AyuMessages::clearDeletedMessages(peer, topicId);
-				for (const auto item : items) {
-					item->destroy();
-				}
+				peer->owner().history(peer)->destroyDeletedMessages(
+					MsgId(topicId));
 				close();
 			},
 			.confirmText = tr::ayu_ClearDeletedMessagesActionText(tr::now),

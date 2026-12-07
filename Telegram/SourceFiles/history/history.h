@@ -155,6 +155,7 @@ public:
 	void destroyMessagesByDates(TimeId minDate, TimeId maxDate);
 	void destroyMessagesByTopic(MsgId topicRootId);
 	void destroyMessagesBySublist(not_null<PeerData*> sublistPeer);
+	void destroyDeletedMessages(MsgId topicRootId);
 
 	void unpinMessagesFor(MsgId topicRootId, PeerId monoforumPeerId);
 
