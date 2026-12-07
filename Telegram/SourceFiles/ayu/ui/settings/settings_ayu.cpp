@@ -103,16 +103,12 @@ public:
 		bool active,
 		Fn<void()> callback);
 
-	not_null<QAction*> action() const override;
-	bool isEnabled() const override;
-
 protected:
 	int contentHeight() const override;
 
 private:
 	void paint(Painter &&p);
 
-	const not_null<QAction*> _dummyAction;
 	UserData *_user = nullptr;
 	mutable Ui::PeerUserpicView _userpicView;
 	const bool _active = false;
@@ -131,16 +127,12 @@ public:
 		bool active,
 		Fn<void()> callback);
 
-	not_null<QAction*> action() const override;
-	bool isEnabled() const override;
-
 protected:
 	int contentHeight() const override;
 
 private:
 	void paint(Painter &&p);
 
-	const not_null<QAction*> _dummyAction;
 	const bool _active = false;
 	const style::Menu &_st;
 	Ui::Text::String _text;
@@ -155,7 +147,6 @@ AccountAction::AccountAction(
 		bool active,
 		Fn<void()> callback)
 : ItemBase(parent, st)
-, _dummyAction(Ui::CreateChild<QAction>(parent.get()))
 , _user(user)
 , _active(active)
 , _st(st)
@@ -177,14 +168,6 @@ AccountAction::AccountAction(
 	}, lifetime());
 
 	enableMouseSelecting();
-}
-
-not_null<QAction*> AccountAction::action() const {
-	return _dummyAction;
-}
-
-bool AccountAction::isEnabled() const {
-	return true;
 }
 
 int AccountAction::contentHeight() const {
@@ -230,7 +213,6 @@ GlobalAction::GlobalAction(
 		bool active,
 		Fn<void()> callback)
 : ItemBase(parent, st)
-, _dummyAction(Ui::CreateChild<QAction>(parent.get()))
 , _active(active)
 , _st(st)
 , _height(st::defaultWhoRead.photoSkip * 2 + st::defaultWhoRead.photoSize) {
@@ -251,14 +233,6 @@ GlobalAction::GlobalAction(
 	}, lifetime());
 
 	enableMouseSelecting();
-}
-
-not_null<QAction*> GlobalAction::action() const {
-	return _dummyAction;
-}
-
-bool GlobalAction::isEnabled() const {
-	return true;
 }
 
 int GlobalAction::contentHeight() const {

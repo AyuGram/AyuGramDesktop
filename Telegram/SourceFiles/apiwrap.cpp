@@ -4110,10 +4110,16 @@ FullMsgId ApiWrap::forwardMessages(
 
 	if (AyuForward::isFullAyuForwardNeeded(draft.items.front())) {
 		AyuForward::forwardMessages(_session, { action }, draft);
-		return;
+		if (sentCallback) {
+			sentCallback({});
+		}
+		return {};
 	} else if (AyuForward::isAyuForwardNeeded(draft.items)) {
 		AyuForward::intelligentForward(_session, { action }, draft);
-		return;
+		if (sentCallback) {
+			sentCallback({});
+		}
+		return {};
 	}
 
 	auto &histories = _session->data().histories();
