@@ -546,7 +546,7 @@ void AyuSettings::validate() {
 	};
 
 	validateEnum(_showPeerId, defaults._showPeerId);
-	validateEnum(_channelBottomButton, defaults._channelBottomButton);
+	validateEnum(_channelBottomButton, defaults._channelBottomButton, 3);
 	validateEnum(_showReactionsPanelInContextMenu, defaults._showReactionsPanelInContextMenu);
 	validateEnum(_showViewsPanelInContextMenu, defaults._showViewsPanelInContextMenu);
 	validateEnum(_showHideMessageInContextMenu, defaults._showHideMessageInContextMenu);

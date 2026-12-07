@@ -29,6 +29,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_menu_icons.h"
 #include "styles/style_widgets.h"
 
+// AyuGram includes
+#include "ayu/ayu_settings.h"
+
+
 namespace HistoryView {
 namespace {
 
@@ -53,7 +57,9 @@ namespace {
 		return ChannelBarState::AddedToNews;
 	} else if (!channel->amIn()) {
 		return ChannelBarState::AddToNews;
-	} else if (!channel->canPostMessages()) {
+	} else if (!channel->canPostMessages()
+		&& (AyuSettings::getInstance().channelBottomButton()
+			== ChannelBottomButton::AddToNews)) {
 		return ChannelBarState::AddedToChats;
 	}
 	return ChannelBarState::None;
@@ -361,7 +367,9 @@ void UpdateMuteBarButton(
 		not_null<ChannelBarButton*> button,
 		not_null<History*> history) {
 	const auto muted = history->muted();
-	if (Api::UsesNewsSubscription(history->peer)) {
+	if (Api::UsesNewsSubscription(history->peer)
+		&& (AyuSettings::getInstance().channelBottomButton()
+			== ChannelBottomButton::AddToNews)) {
 		button->setChannelState(ChannelBarState::AddedToChats, muted);
 		return;
 	}

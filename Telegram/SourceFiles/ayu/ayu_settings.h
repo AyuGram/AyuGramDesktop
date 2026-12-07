@@ -29,6 +29,7 @@ enum class ChannelBottomButton {
 	Hidden = 0,
 	MuteUnmute = 1,
 	DiscussWithFallback = 2,
+	AddToNews = 3,
 };
 
 enum class ContextMenuVisibility {
@@ -61,6 +62,7 @@ NLOHMANN_JSON_SERIALIZE_ENUM(ChannelBottomButton, {
 	{ChannelBottomButton::Hidden, 0},
 	{ChannelBottomButton::MuteUnmute, 1},
 	{ChannelBottomButton::DiscussWithFallback, 2},
+	{ChannelBottomButton::AddToNews, 3},
 })
 
 NLOHMANN_JSON_SERIALIZE_ENUM(ContextMenuVisibility, {

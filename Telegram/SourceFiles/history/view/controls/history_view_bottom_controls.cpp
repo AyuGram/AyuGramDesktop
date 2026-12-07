@@ -38,6 +38,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_chat.h"
 #include "styles/style_chat_helpers.h"
 
+// AyuGram includes
+#include "ayu/ayu_settings.h"
+
+
 namespace HistoryView {
 
 BottomControls::BottomControls(
@@ -439,6 +443,10 @@ void BottomControls::setupPeerUpdates() {
 			&_peer->session()
 		) | rpl::skip(1) | rpl::on_next([=] {
 			refreshJoinChannelText();
+			refreshMuteUnmuteText();
+		}, lifetime());
+		AyuSettings::getInstance().channelBottomButtonChanges(
+		) | rpl::on_next([=] {
 			refreshMuteUnmuteText();
 		}, lifetime());
 	}

@@ -94,20 +94,30 @@ void BuildGroupsAndChannels(SectionBuilder &builder, AyuSectionBuilder &ayu) {
 
 	builder.addSubsectionTitle(tr::lng_premium_double_limits_subtitle_channels());
 
+	static constexpr auto kBottomButtons = std::array{
+		ChannelBottomButton::Hidden,
+		ChannelBottomButton::AddToNews,
+		ChannelBottomButton::MuteUnmute,
+		ChannelBottomButton::DiscussWithFallback,
+	};
+	const auto bottomButton = ranges::find(
+		kBottomButtons,
+		settings->channelBottomButton());
 	ayu.addChooseButton({
 		.id = u"ayu/channelBottomButton"_q,
 		.altIds = { u"ayu/bottomButton"_q },
 		.title = tr::ayu_ChannelBottomButton(),
 		.boxTitle = tr::ayu_ChannelBottomButton(),
-		.initialSelection = static_cast<int>(settings->channelBottomButton()),
+		.initialSelection = int(bottomButton - kBottomButtons.begin()),
 		.options = {
 			tr::ayu_ChannelBottomButtonHide(tr::now),
+			tr::lng_channel_add_to_news(tr::now),
 			tr::ayu_ChannelBottomButtonMute(tr::now),
 			tr::ayu_ChannelBottomButtonDiscuss(tr::now),
 		},
 		.setter = [](int index) {
 			AyuSettings::getInstance().setChannelBottomButton(
-				static_cast<ChannelBottomButton>(index));
+				kBottomButtons[index]);
 		},
 	});
 
