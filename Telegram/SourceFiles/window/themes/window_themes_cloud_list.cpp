@@ -542,6 +542,12 @@ std::vector<Data::CloudTheme> CloudList::collectAll() const {
 	const auto &object = Background()->themeObject();
 	const auto isDefault = IsEmbeddedTheme(object.pathAbsolute);
 	auto result = _window->session().data().cloudThemes().list();
+	if (AyuFeatures::MessageShot::isChoosingTheme()) {
+		result.erase(ranges::remove_if(result, [](const auto &theme) {
+			return !theme.documentId;
+		}), end(result));
+		return result;
+	}
 	if (!isDefault) {
 		const auto i = ranges::find(
 			result,
