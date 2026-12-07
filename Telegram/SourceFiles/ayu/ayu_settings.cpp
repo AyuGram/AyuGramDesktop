@@ -950,6 +950,12 @@ void AyuSettings::setShowMoneyInDrawer(bool val) {
 	save();
 }
 
+void AyuSettings::setShowNewsInDrawer(bool val) {
+	if (_showNewsInDrawer.current() == val) return;
+	_showNewsInDrawer = val;
+	save();
+}
+
 void AyuSettings::setShowNightModeToggleInDrawer(bool val) {
 	if (_showNightModeToggleInDrawer.current() == val) return;
 	_showNightModeToggleInDrawer = val;
@@ -1205,6 +1211,7 @@ void to_json(nlohmann::json &j, const AyuSettings &s) {
 		{"showLReadToggleInDrawer", s._showLReadToggleInDrawer.current()},
 		{"showSReadToggleInDrawer", s._showSReadToggleInDrawer.current()},
 		{"showMoneyInDrawer", s._showMoneyInDrawer.current()},
+		{"showNewsInDrawer", s._showNewsInDrawer.current()},
 		{"showNightModeToggleInDrawer", s._showNightModeToggleInDrawer.current()},
 		{"showGhostToggleInDrawer", s._showGhostToggleInDrawer.current()},
 		{"showStreamerToggleInDrawer", s._showStreamerToggleInDrawer.current()},
@@ -1319,6 +1326,7 @@ void from_json(const nlohmann::json &j, AyuSettings &s) {
 	s._showLReadToggleInDrawer = ValueOr(j, "showLReadToggleInDrawer", defaults._showLReadToggleInDrawer.current());
 	s._showSReadToggleInDrawer = ValueOr(j, "showSReadToggleInDrawer", defaults._showSReadToggleInDrawer.current());
 	s._showMoneyInDrawer = ValueOr(j, "showMoneyInDrawer", defaults._showMoneyInDrawer.current());
+	s._showNewsInDrawer = ValueOr(j, "showNewsInDrawer", defaults._showNewsInDrawer.current());
 	s._showNightModeToggleInDrawer = ValueOr(j, "showNightModeToggleInDrawer", defaults._showNightModeToggleInDrawer.current());
 	s._showGhostToggleInDrawer = ValueOr(j, "showGhostToggleInDrawer", defaults._showGhostToggleInDrawer.current());
 	s._showStreamerToggleInDrawer = ValueOr(j, "showStreamerToggleInDrawer", defaults._showStreamerToggleInDrawer.current());

@@ -7,6 +7,7 @@
 #include "ayu/ui/settings/settings_appearance.h"
 
 #include "lang_auto.h"
+#include "api/api_news_feed.h"
 #include "ayu/ui/boxes/font_selector.h"
 #include "ayu/ui/components/avatar_corners_preview.h"
 #include "ayu/ui/components/icon_picker.h"
@@ -357,6 +358,15 @@ void BuildDrawerElements(SectionBuilder &builder, AyuSectionBuilder &ayu) {
 			.getter = &AyuSettings::showMoneyInDrawer,
 			.setter = &AyuSettings::setShowMoneyInDrawer,
 			.icon = { &st::walletMenuIcon },
+		});
+	}
+	if (controller && Api::NewsAvailable(&controller->session())) {
+		ayu.addSettingToggle({
+			.id = u"ayu/showNewsInDrawer"_q,
+			.title = tr::lng_menu_news(),
+			.getter = &AyuSettings::showNewsInDrawer,
+			.setter = &AyuSettings::setShowNewsInDrawer,
+			.icon = { &st::menuIconNews },
 		});
 	}
 	ayu.addSettingToggle({

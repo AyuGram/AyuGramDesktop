@@ -336,6 +336,7 @@ public:
 	[[nodiscard]] bool showLReadToggleInDrawer() const { return _showLReadToggleInDrawer.current(); }
 	[[nodiscard]] bool showSReadToggleInDrawer() const { return _showSReadToggleInDrawer.current(); }
 	[[nodiscard]] bool showMoneyInDrawer() const { return _showMoneyInDrawer.current(); }
+	[[nodiscard]] bool showNewsInDrawer() const { return _showNewsInDrawer.current(); }
 	[[nodiscard]] bool showNightModeToggleInDrawer() const { return _showNightModeToggleInDrawer.current(); }
 	[[nodiscard]] bool showGhostToggleInDrawer() const { return _showGhostToggleInDrawer.current(); }
 	[[nodiscard]] bool showStreamerToggleInDrawer() const { return _showStreamerToggleInDrawer.current(); }
@@ -426,6 +427,7 @@ public:
 	void setShowLReadToggleInDrawer(bool val);
 	void setShowSReadToggleInDrawer(bool val);
 	void setShowMoneyInDrawer(bool val);
+	void setShowNewsInDrawer(bool val);
 	void setShowNightModeToggleInDrawer(bool val);
 	void setShowGhostToggleInDrawer(bool val);
 	void setShowStreamerToggleInDrawer(bool val);
@@ -579,6 +581,8 @@ public:
 	[[nodiscard]] rpl::producer<bool> showSReadToggleInDrawerChanges() const { return _showSReadToggleInDrawer.changes(); }
 	[[nodiscard]] rpl::producer<bool> showMoneyInDrawerValue() const { return _showMoneyInDrawer.value(); }
 	[[nodiscard]] rpl::producer<bool> showMoneyInDrawerChanges() const { return _showMoneyInDrawer.changes(); }
+	[[nodiscard]] rpl::producer<bool> showNewsInDrawerValue() const { return _showNewsInDrawer.value(); }
+	[[nodiscard]] rpl::producer<bool> showNewsInDrawerChanges() const { return _showNewsInDrawer.changes(); }
 	[[nodiscard]] rpl::producer<bool> showNightModeToggleInDrawerValue() const { return _showNightModeToggleInDrawer.value(); }
 	[[nodiscard]] rpl::producer<bool> showNightModeToggleInDrawerChanges() const { return _showNightModeToggleInDrawer.changes(); }
 	[[nodiscard]] rpl::producer<bool> showGhostToggleInDrawerValue() const { return _showGhostToggleInDrawer.value(); }
@@ -705,6 +709,7 @@ private:
 	rpl::variable<bool> _showLReadToggleInDrawer = false;
 	rpl::variable<bool> _showSReadToggleInDrawer = true;
 	rpl::variable<bool> _showMoneyInDrawer = true;
+	rpl::variable<bool> _showNewsInDrawer = true;
 	rpl::variable<bool> _showNightModeToggleInDrawer = true;
 	rpl::variable<bool> _showGhostToggleInDrawer = true;
 	rpl::variable<bool> _showStreamerToggleInDrawer = false;

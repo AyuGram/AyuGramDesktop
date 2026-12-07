@@ -862,6 +862,7 @@ void MainMenu::setupMenu() {
 			controller->window().hideSettingsAndLayer();
 			Wallet::ShowWallet(session);
 		});
+		if (settings.showNewsInDrawer())
 		addBadgedAction(
 			tr::lng_menu_news(),
 			{ &st::menuIconNews },
