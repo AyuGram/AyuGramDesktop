@@ -5984,6 +5984,9 @@ bool Message::hasOutLayout() const {
 	}
 	const auto item = data();
 	if (item->history()->peer->isSelf()) {
+		if (context() == Context::AdminLog) {
+			return false;
+		}
 		if (const auto forwarded = item->Get<HistoryMessageForwarded>()) {
 			if (context() == Context::ShortcutMessages) {
 				return true;
