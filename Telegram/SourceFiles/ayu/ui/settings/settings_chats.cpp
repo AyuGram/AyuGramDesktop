@@ -134,6 +134,12 @@ void BuildGroupsAndChannels(SectionBuilder &builder, AyuSectionBuilder &ayu) {
 		.setter = &AyuSettings::setDisableGreetingSticker,
 	});
 	ayu.addSettingToggle({
+		.id = u"ayu/autoRunWidgets"_q,
+		.title = tr::ayu_AutoRunWidgets(),
+		.getter = &AyuSettings::autoRunWidgets,
+		.setter = &AyuSettings::setAutoRunWidgets,
+	});
+	ayu.addSettingToggle({
 		.id = u"ayu/showMessageShot"_q,
 		.title = tr::ayu_SettingsShowMessageShot(),
 		.getter = &AyuSettings::showMessageShot,

@@ -28,12 +28,20 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_chat.h"
 #include "styles/style_tgw.h"
 
+// AyuGram includes
+#include "ayu/ayu_settings.h"
+#include "lang/lang_keys.h"
+#include "main/main_session.h"
+#include "styles/style_ayu_styles.h"
+
+
 namespace HistoryView {
 namespace {
 
 constexpr auto kCssPercent = 100.;
 constexpr auto kMaxSafeAreaInset = 64;
 constexpr auto kMaxSafeAreaCorner = 200;
+constexpr auto kRunButtonBgOpacity = 0.15;
 
 [[nodiscard]] int CssCeil(int logical) {
 	return int(std::ceil(Tgw::CssFromLogical(logical)));
@@ -79,6 +87,11 @@ void PaintKeptFrame(
 	return pressed && (pressed != link);
 }
 
+[[nodiscard]] base::flat_map<GlobalMsgId, QByteArray> &AllowedToRun() {
+	static auto result = base::flat_map<GlobalMsgId, QByteArray>();
+	return result;
+}
+
 } // namespace
 
 HtmlWidget::HtmlWidget(
@@ -90,16 +103,14 @@ HtmlWidget::HtmlWidget(
 	Element *replacing)
 : Media(parent)
 , _anchors(anchors)
-, _cardLink(std::make_shared<LambdaClickHandler>([] {})) {
-	auto descriptor = Tgw::RuntimeDescriptor{
-		.view = parent,
-		.item = realParent,
-		.html = std::move(html),
-		.context = context,
-		.resize = [=] { runtimeHeightChanged(); },
-		.repaint = [=] { _parent->repaint(); },
-		.heavyChanged = [=] { runtimeHeavyChanged(); },
-	};
+, _realParent(realParent)
+, _html(std::move(html))
+, _context(context)
+, _cardLink(std::make_shared<LambdaClickHandler>([] {}))
+, _runLink(std::make_shared<LambdaClickHandler>(crl::guard(this, [=] {
+	runWidget();
+}))) {
+	auto descriptor = runtimeDescriptor();
 	const auto previous = (replacing && replacing->data() == realParent)
 		? dynamic_cast<HtmlWidget*>(replacing->media())
 		: nullptr;
@@ -120,10 +131,10 @@ HtmlWidget::HtmlWidget(
 			std::move(descriptor.repaint),
 			std::move(descriptor.heavyChanged));
 		replacing->checkHeavyPart();
-	} else {
+	} else if (runAllowed()) {
 		_runtime = std::make_unique<Tgw::Runtime>(std::move(descriptor));
 	}
-	if (_heavy || _runtime->heavy()) {
+	if (_heavy || (_runtime && _runtime->heavy())) {
 		history()->owner().registerHeavyViewPart(_parent);
 	}
 }
@@ -134,6 +145,95 @@ HtmlWidget::~HtmlWidget() {
 	if (heavy) {
 		_parent->checkHeavyPart();
 	}
+}
+
+Tgw::RuntimeDescriptor HtmlWidget::runtimeDescriptor() {
+	return {
+		.view = _parent,
+		.item = _realParent,
+		.html = _html,
+		.context = _context,
+		.resize = [=] { runtimeHeightChanged(); },
+		.repaint = [=] { _parent->repaint(); },
+		.heavyChanged = [=] { runtimeHeavyChanged(); },
+	};
+}
+
+bool HtmlWidget::runAllowed() const {
+	if (AyuSettings::getInstance().autoRunWidgets()) {
+		return true;
+	}
+	const auto &allowed = AllowedToRun();
+	const auto i = allowed.find(_realParent->globalId());
+	return (i != end(allowed)) && (i->second == _html);
+}
+
+void HtmlWidget::runWidget() {
+	if (_runtime) {
+		return;
+	}
+	AllowedToRun()[_realParent->globalId()] = _html;
+	_runtime = std::make_unique<Tgw::Runtime>(runtimeDescriptor());
+	if (_runtime->heavy()) {
+		history()->owner().registerHeavyViewPart(_parent);
+	}
+	history()->owner().requestViewResize(_parent);
+
+	const auto owner = &history()->owner();
+	const auto id = _realParent->fullId();
+	crl::on_main(&owner->session(), [=] {
+		if (const auto item = owner->message(id)) {
+			owner->requestItemViewRefresh(item);
+		}
+	});
+}
+
+QRect HtmlWidget::runButtonRect() const {
+	const auto &padding = st::ayuWidgetRunPadding;
+	const auto size = QSize(
+		(padding.left()
+			+ st::ayuWidgetRunIcon.width()
+			+ st::ayuWidgetRunIconSkip
+			+ st::ayuWidgetRunFont->width(tr::ayu_RunWidget(tr::now))
+			+ padding.right()),
+		st::ayuWidgetRunHeight);
+	const auto card = cardRect();
+	return QRect(
+		card.x() + (card.width() - size.width()) / 2,
+		card.y() + (card.height() - size.height()) / 2,
+		size.width(),
+		size.height());
+}
+
+void HtmlWidget::drawRunButton(
+		Painter &p,
+		const PaintContext &context) const {
+	const auto accent = context.messageStyle()->msgServiceFg->c;
+	const auto &font = st::ayuWidgetRunFont;
+	const auto &icon = st::ayuWidgetRunIcon;
+	const auto button = runButtonRect();
+	auto bg = accent;
+	bg.setAlphaF(bg.alphaF() * kRunButtonBgOpacity);
+	{
+		auto hq = PainterHighQualityEnabler(p);
+		const auto radius = button.height() / 2.;
+		p.setPen(Qt::NoPen);
+		p.setBrush(bg);
+		p.drawRoundedRect(button, radius, radius);
+	}
+	const auto iconLeft = button.x() + st::ayuWidgetRunPadding.left();
+	icon.paint(
+		p,
+		iconLeft,
+		button.y() + (button.height() - icon.height()) / 2,
+		width(),
+		accent);
+	p.setFont(font);
+	p.setPen(accent);
+	p.drawText(
+		iconLeft + icon.width() + st::ayuWidgetRunIconSkip,
+		button.y() + (button.height() - font->height) / 2 + font->ascent,
+		tr::ayu_RunWidget(tr::now));
 }
 
 std::unique_ptr<Tgw::Runtime> HtmlWidget::takeRuntime(
@@ -415,9 +515,28 @@ QPointF HtmlWidget::gesturePoint(QPoint point) const {
 
 void HtmlWidget::draw(Painter &p, const PaintContext &context) const {
 	const auto card = cardRect();
-	if (card.isEmpty() || !_runtime) {
+	if (card.isEmpty()) {
 		return;
+	} else if (!_runtime) {
+		drawRunButton(p, context);
+	} else {
+		drawRuntime(p, context, card);
 	}
+	if (timeOverCorner()) {
+		_parent->drawInfo(
+			p,
+			context,
+			infoRight(),
+			height(),
+			width(),
+			CornerInfoType());
+	}
+}
+
+void HtmlWidget::drawRuntime(
+		Painter &p,
+		const PaintContext &context,
+		QRect card) const {
 	rememberPlacement();
 	const auto themeKey = Tgw::BubbleThemeKey(context);
 	if (_themeKey != themeKey) {
@@ -459,15 +578,6 @@ void HtmlWidget::draw(Painter &p, const PaintContext &context) const {
 		|| state == Tgw::Runtime::State::Failed) {
 		drawStopped(p, context, card);
 	}
-	if (timeOverCorner()) {
-		_parent->drawInfo(
-			p,
-			context,
-			infoRight(),
-			height(),
-			width(),
-			CornerInfoType());
-	}
 }
 
 void HtmlWidget::drawStopped(
@@ -500,6 +610,10 @@ TextState HtmlWidget::textState(
 			|| (info.cursor != CursorState::None)
 			|| info.customTooltip;
 		return meaningful ? info : result;
+	} else if (!_runtime) {
+		if (runButtonRect().contains(point)) {
+			result.link = _runLink;
+		}
 	} else if (const auto core = pointerCore()) {
 		using Flag = Ui::Text::StateRequest::Flag;
 		const auto hand = (request.flags & Flag::LookupLink)
@@ -523,7 +637,7 @@ void HtmlWidget::updatePressed(QPoint point) {
 
 bool HtmlWidget::toggleSelectionByHandlerClick(
 		const ClickHandlerPtr &p) const {
-	return (p == _cardLink);
+	return (p == _cardLink) || (p == _runLink);
 }
 
 bool HtmlWidget::dragItemByHandler(const ClickHandlerPtr &p) const {

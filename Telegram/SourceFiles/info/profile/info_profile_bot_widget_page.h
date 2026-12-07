@@ -90,7 +90,13 @@ private:
 
 	std::shared_ptr<ContentMemento> doCreateMemento() override;
 
-	void setupRuntime(const BotWidgetPageDescriptor &descriptor);
+	void setupRuntime();
+	[[nodiscard]] bool runAllowed() const;
+	void setupRunButton();
+	void updateRunGeometry();
+	void runWidget();
+	[[nodiscard]] Tgw::RendererCore *runtimeCore() const;
+	[[nodiscard]] Tgw::RendererCore *interactiveCore() const;
 	void setupBody();
 	void setupChrome();
 	void setupWarning();
@@ -137,6 +143,8 @@ private:
 
 	const not_null<UserData*> _bot;
 	const BotProfileWidget _widget;
+	const QByteArray _html;
+	const Tgw::MessageContext _context;
 	const not_null<Ui::RpWidget*> _body;
 	const not_null<Ui::RpWidget*> _backing;
 	const not_null<Ui::RpWidget*> _title;
@@ -148,6 +156,7 @@ private:
 	base::unique_qptr<Ui::IconButton> _close;
 	base::unique_qptr<Ui::IconButton> _menuToggle;
 	base::unique_qptr<Ui::RoundButton> _action;
+	base::unique_qptr<Ui::RoundButton> _run;
 	base::unique_qptr<Ui::PopupMenu> _menu;
 	Fn<void()> _primed;
 	std::unique_ptr<Tgw::Runtime> _runtime;

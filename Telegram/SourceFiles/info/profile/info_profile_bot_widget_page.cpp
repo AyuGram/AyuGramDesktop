@@ -56,6 +56,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_menu_icons.h"
 #include "styles/style_tgw.h"
 
+// AyuGram includes
+#include "ayu/ayu_settings.h"
+#include "styles/style_ayu_styles.h"
+
+
 namespace Info::Profile {
 namespace {
 
@@ -75,6 +80,17 @@ constexpr auto kMaxOpenHold = crl::time(950);
 
 [[nodiscard]] QPointF CssPoint(QPoint local) {
 	return QPointF(local) * (double(kPercent) / style::Scale());
+}
+
+using RunKey = std::pair<uint64, PeerId>;
+
+[[nodiscard]] base::flat_map<RunKey, QByteArray> &AllowedToRun() {
+	static auto result = base::flat_map<RunKey, QByteArray>();
+	return result;
+}
+
+[[nodiscard]] RunKey LookupRunKey(not_null<UserData*> bot) {
+	return { bot->session().uniqueId(), bot->id };
 }
 
 [[nodiscard]] bool PageAllowed(not_null<UserData*> bot) {
@@ -319,6 +335,8 @@ BotWidgetPage::BotWidgetPage(
 : ContentWidget(parent, controller)
 , _bot(descriptor.bot)
 , _widget(descriptor.widget)
+, _html(descriptor.html)
+, _context(descriptor.context)
 , _body(setInnerWidget(object_ptr<Ui::RpWidget>(this)))
 , _backing(Ui::CreateChild<Ui::RpWidget>(this))
 , _title(Ui::CreateChild<Ui::RpWidget>(this))
@@ -332,18 +350,80 @@ BotWidgetPage::BotWidgetPage(
 , _chromeTop(LookupChromeStyle(controller->wrap()).bar.height)
 , _wallet(descriptor.context.wallet) {
 	setScrollTopSkip(0);
-	setupRuntime(descriptor);
+	if (runAllowed()) {
+		setupRuntime();
+	}
 	setupBody();
 	setupChrome();
+	if (!_runtime) {
+		setupRunButton();
+	}
 	setupGeometry();
 }
 
 BotWidgetPage::~BotWidgetPage() = default;
 
-void BotWidgetPage::setupRuntime(const BotWidgetPageDescriptor &descriptor) {
+bool BotWidgetPage::runAllowed() const {
+	if (AyuSettings::getInstance().autoRunWidgets()) {
+		return true;
+	}
+	const auto &allowed = AllowedToRun();
+	const auto i = allowed.find(LookupRunKey(_bot));
+	return (i != end(allowed)) && (i->second == _html);
+}
+
+void BotWidgetPage::setupRunButton() {
+	_run = base::make_unique_q<Ui::RoundButton>(
+		this,
+		tr::ayu_RunWidget(),
+		st::ayuWidgetRunButton);
+	_run->setFullRadius(true);
+	_run->setClickedCallback([=] {
+		crl::on_main(this, [=] {
+			runWidget();
+		});
+	});
+	routeWheels(_run.get());
+	_run->show();
+	updateRunGeometry();
+}
+
+void BotWidgetPage::updateRunGeometry() {
+	if (!_run) {
+		return;
+	}
+	const auto top = _chromeTop;
+	const auto bottom = height() - _chromeBottom;
+	_run->moveToLeft(
+		(width() - _run->width()) / 2,
+		top + std::max(bottom - top - _run->height(), 0) / 2);
+}
+
+void BotWidgetPage::runWidget() {
+	if (_runtime) {
+		return;
+	}
+	AllowedToRun()[LookupRunKey(_bot)] = _html;
+	_run = nullptr;
+	setupRuntime();
+	_runtime->setTheme(Tgw::ProfileTheme(controller()->listBackground()->c));
+	_width = 0;
+	refreshGeometry();
+	_body->update();
+}
+
+Tgw::RendererCore *BotWidgetPage::runtimeCore() const {
+	return _runtime ? _runtime->core() : nullptr;
+}
+
+Tgw::RendererCore *BotWidgetPage::interactiveCore() const {
+	return _runtime ? _runtime->interactive() : nullptr;
+}
+
+void BotWidgetPage::setupRuntime() {
 	_runtime = std::make_unique<Tgw::Runtime>(Tgw::RuntimeDescriptor{
-		.html = descriptor.html,
-		.context = descriptor.context,
+		.html = _html,
+		.context = _context,
 		.resize = [=] {
 			documentChanged();
 		},
@@ -352,7 +432,7 @@ void BotWidgetPage::setupRuntime(const BotWidgetPageDescriptor &descriptor) {
 		},
 		.heavyChanged = [] {},
 		.page = Tgw::RuntimePage{
-			.bot = descriptor.bot,
+			.bot = _bot,
 			.widget = _body,
 			.preparing = [=] { return (_primed != nullptr); },
 			.current = [=] {
@@ -378,7 +458,9 @@ void BotWidgetPage::setupBody() {
 		_bot,
 		_widget.canQuery
 	) | rpl::on_next([=] {
-		_runtime->grantsChanged();
+		if (_runtime) {
+			_runtime->grantsChanged();
+		}
 		syncInput();
 		updateCursor();
 	}, lifetime());
@@ -734,6 +816,7 @@ void BotWidgetPage::updateChromeGeometry() {
 			height() - margin.bottom() - _action->height());
 	}
 	_backing->update();
+	updateRunGeometry();
 }
 
 void BotWidgetPage::layoutTitle(QRect area, int inset) {
@@ -825,7 +908,10 @@ void BotWidgetPage::refreshTheme() {
 	setPaintPadding(layerRounding()
 		? style::margins(0, st::boxRadius, 0, 0)
 		: style::margins());
-	_runtime->setTheme(Tgw::ProfileTheme(controller()->listBackground()->c));
+	if (_runtime) {
+		_runtime->setTheme(
+			Tgw::ProfileTheme(controller()->listBackground()->c));
+	}
 	_body->update();
 	_backing->update();
 }
@@ -836,15 +922,18 @@ void BotWidgetPage::refreshGeometry() {
 	if (width <= 0 || viewport <= 0) {
 		return;
 	}
-	_runtime->setViewportHeight(ViewportCss(viewport));
-	if (_width != width) {
-		_width = width;
-		_runtime->setSize(width, Tgw::kPageMaxHeight);
+	if (_runtime) {
+		_runtime->setViewportHeight(ViewportCss(viewport));
+		if (_width != width) {
+			_runtime->setSize(width, Tgw::kPageMaxHeight);
+		}
+		_runtime->setSafeArea({
+			.top = CssCeil(_chromeTop),
+			.bottom = CssCeil(_chromeBottom),
+		});
 	}
-	_runtime->setSafeArea({
-		.top = CssCeil(_chromeTop),
-		.bottom = CssCeil(_chromeBottom),
-	});
+	_width = width;
+	updateRunGeometry();
 	if (!_geometryReady) {
 		_geometryReady = true;
 		_body->update();
@@ -913,8 +1002,8 @@ void BotWidgetPage::checkPrimed() {
 	if (!_primed) {
 		return;
 	}
-	const auto core = _runtime->core();
-	if ((core && core->frameBytes() > 0) || stopped()) {
+	const auto core = runtimeCore();
+	if (!_runtime || (core && core->frameBytes() > 0) || stopped()) {
 		crl::on_main(this, _primed);
 	} else if (core) {
 		core->requestFrame();
@@ -922,7 +1011,7 @@ void BotWidgetPage::checkPrimed() {
 }
 
 bool BotWidgetPage::applyRenderTarget() {
-	if (!_geometryReady) {
+	if (!_geometryReady || !_runtime) {
 		return false;
 	}
 	_runtime->setWindow(_body->window());
@@ -942,7 +1031,7 @@ void BotWidgetPage::routeWheels(not_null<Ui::RpWidget*> control) {
 void BotWidgetPage::paintBody(QRect clip) {
 	auto p = Painter(_body.get());
 	const auto ready = applyRenderTarget();
-	const auto core = _runtime->core();
+	const auto core = runtimeCore();
 	const auto document = QRect(0, 0, _width, documentHeight().value_or(0));
 	const auto picture = (core && !document.isEmpty())
 		? core->frame(document.size())
@@ -1015,7 +1104,7 @@ base::EventFilterResult BotWidgetPage::bodyEvent(not_null<QEvent*> e) {
 
 void BotWidgetPage::pointerMoved(not_null<QMouseEvent*> e) {
 	syncInput();
-	const auto core = _runtime->interactive();
+	const auto core = interactiveCore();
 	if (core && (_hovered || core->pressed())) {
 		core->pointerMove(
 			CssPoint(e->pos()),
@@ -1029,7 +1118,7 @@ base::EventFilterResult BotWidgetPage::pointerPressed(
 		return base::EventFilterResult::Continue;
 	}
 	syncInput();
-	if (const auto core = _runtime->interactive()) {
+	if (const auto core = interactiveCore()) {
 		core->pointerPress(
 			CssPoint(e->pos()),
 			Tgw::DomModifiers(e->modifiers()));
@@ -1073,7 +1162,7 @@ void BotWidgetPage::cancelInput() {
 }
 
 void BotWidgetPage::updateCursor() {
-	const auto core = _runtime->interactive();
+	const auto core = interactiveCore();
 	const auto hand = _hovered && core && core->handCursor();
 	if (_handCursor != hand) {
 		_handCursor = hand;
@@ -1082,7 +1171,7 @@ void BotWidgetPage::updateCursor() {
 }
 
 void BotWidgetPage::syncInput() {
-	const auto core = _runtime->interactive();
+	const auto core = interactiveCore();
 	const auto pressed = _pressed.get();
 	if (pressed && pressed != core) {
 		_pressed = nullptr;
@@ -1105,7 +1194,7 @@ int BotWidgetPage::viewportHeight() const {
 }
 
 std::optional<int> BotWidgetPage::documentHeight() const {
-	const auto core = _runtime->core();
+	const auto core = runtimeCore();
 	const auto css = core ? core->height() : std::nullopt;
 	return css
 		? std::make_optional(Tgw::PageLogicalHeight(*css))
@@ -1117,6 +1206,9 @@ bool BotWidgetPage::layerRounding() const {
 }
 
 bool BotWidgetPage::stopped() const {
+	if (!_runtime) {
+		return false;
+	}
 	const auto state = _runtime->state();
 	return (state == Tgw::Runtime::State::Stopped)
 		|| (state == Tgw::Runtime::State::Failed);

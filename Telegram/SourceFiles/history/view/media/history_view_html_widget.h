@@ -84,6 +84,15 @@ private:
 	QSize countOptimalSize() override;
 	QSize countCurrentSize(int newWidth) override;
 
+	[[nodiscard]] Tgw::RuntimeDescriptor runtimeDescriptor();
+	[[nodiscard]] bool runAllowed() const;
+	[[nodiscard]] QRect runButtonRect() const;
+	void drawRunButton(Painter &p, const PaintContext &context) const;
+	void drawRuntime(
+		Painter &p,
+		const PaintContext &context,
+		QRect card) const;
+	void runWidget();
 	[[nodiscard]] std::unique_ptr<Tgw::Runtime> takeRuntime(
 		const QByteArray &html,
 		const Tgw::MessageContext &context);
@@ -117,8 +126,12 @@ private:
 	void runtimeHeavyChanged();
 
 	const Tgw::Anchors _anchors;
+	const not_null<HistoryItem*> _realParent;
+	const QByteArray _html;
+	const Tgw::MessageContext _context;
 	std::unique_ptr<Tgw::Runtime> _runtime;
 	const ClickHandlerPtr _cardLink;
+	const ClickHandlerPtr _runLink;
 	mutable Tgw::ThemeKey _themeKey;
 	QPoint _pointerPoint;
 	mutable std::optional<HtmlWidgetGeometry> _placed;

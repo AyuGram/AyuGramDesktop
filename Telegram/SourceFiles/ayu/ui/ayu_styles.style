@@ -123,3 +123,18 @@ ayuServiceTimeBadgeVerticalPadding: 2px;
 ayuServiceTimeBadgeGap: 8px;
 ayuServiceTimeBadgeTrailingInset: 3px;
 ayuServiceTimeBadgeLastLineWidthAdd: 9px;
+
+ayuWidgetRunFont: font(14px semibold);
+ayuWidgetRunHeight: 36px;
+ayuWidgetRunPadding: margins(8px, 0px, 16px, 0px);
+ayuWidgetRunIcon: icon{{ "player/player_play", windowFg }};
+ayuWidgetRunIconSkip: 2px;
+ayuWidgetRunButton: RoundButton(defaultLightButton) {
+	textBg: lightButtonBgOver;
+	textBgOver: lightButtonBgRipple;
+	textTop: 11px;
+	height: 40px;
+	icon: icon{{ "player/player_play", lightButtonFg }};
+	iconOver: icon{{ "player/player_play", lightButtonFgOver }};
+	iconPosition: point(-2px, 8px);
+}
