@@ -270,17 +270,6 @@ void moveCurrentDatabase() {
 void initialize() {
 	std::lock_guard lock(databaseMutex);
 	try {
-		const auto result = storage.pragma.quick_check();
-		if (result.size() != 1 || result.front() != "ok") {
-			LOG(("Database is corrupted"));
-			RecreateDatabase();
-		}
-	} catch (const std::exception &ex) {
-		LOG(("Database is probably corrupted: %1").arg(ex.what()));
-		RecreateDatabase();
-	}
-
-	try {
 		SyncSchema();
 
 		RunMigrations(storage);
@@ -295,6 +284,12 @@ void initialize() {
 		storage.open_forever();
 	} catch (const std::exception &ex) {
 		LOG(("Failed to keep database open: %1").arg(ex.what()));
+	}
+
+	try {
+		storage.pragma.journal_mode(journal_mode::WAL);
+	} catch (const std::exception &ex) {
+		LOG(("Failed to enable WAL: %1").arg(ex.what()));
 	}
 }
 
