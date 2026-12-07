@@ -31,6 +31,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include <QtWidgets/QApplication>
 
+// AyuGram includes
+#include "ayu/ayu_settings.h"
+
+
 namespace Media {
 namespace Player {
 
@@ -55,7 +59,8 @@ bool RoundPainter::fillFrame(const QSize &size) {
 	const auto media = _item->media();
 	const auto covered = media
 		&& media->ttlSeconds()
-		&& _item->isIncomingUnreadMedia();
+		&& _item->isIncomingUnreadMedia()
+		&& !AyuSettings::getInstance().saveDeletedMessages();
 	const auto streamed = covered
 		? nullptr
 		: instance()->roundVideoStreamed(_item);
