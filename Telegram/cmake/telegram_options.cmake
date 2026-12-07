@@ -138,4 +138,8 @@ if (APPLE)
         ${CMAKE_CURRENT_SOURCE_DIR}/SourceFiles/platform/mac/notifications_manager_mac_un.mm
         ${CMAKE_CURRENT_SOURCE_DIR}/SourceFiles/platform/mac/specific_mac.mm
         PROPERTIES COMPILE_OPTIONS -Wno-error=deprecated-declarations)
+    # Vendored sqlite_orm.h triggers Clang warnings under -Werror.
+    set_source_files_properties(
+        ${CMAKE_CURRENT_SOURCE_DIR}/SourceFiles/ayu/data/ayu_database.cpp
+        PROPERTIES COMPILE_OPTIONS -Wno-error)
 endif()

@@ -353,24 +353,12 @@ QString FindUpdateFile() {
 	}
 	const auto list = updates.entryInfoList(QDir::Files);
 	for (const auto &info : list) {
-		static const auto RegExp = QRegularExpression(
-			"^("
-			"tupdate|"
-			"tx64upd|"
-			"tarm64upd|"
-			"tmacupd|"
-			"tarmacupd|"
-			"tlinuxupd|"
-			")\\d+(_[a-z\\d]+)?$",
-			QRegularExpression::CaseInsensitiveOption
-		);
 		static const auto RegExpV2 = QRegularExpression(
 			"^td-update-(win|mac|linux)-(x86|x64|arm)-\\d+"
 			"(-beta|-canary-\\d+(-private)?)?$",
 			QRegularExpression::CaseInsensitiveOption
 		);
-		if (RegExp.match(info.fileName()).hasMatch()
-			|| RegExpV2.match(info.fileName()).hasMatch()) {
+		if (RegExpV2.match(info.fileName()).hasMatch()) {
 			return info.absoluteFilePath();
 		}
 	}
@@ -565,121 +553,6 @@ enum class ManifestAdoption {
 	return true;
 }
 
-[[nodiscard]] bool UnpackUpdateV1(
-		const QString &filepath,
-		const QByteArray &compressed) {
-	if (BuildIsCanary) {
-		LOG(("Update Error: canary builds accept only v2 updates."));
-		return false;
-	}
-
-	constexpr auto hSigLen = 128;
-	constexpr auto hShaLen = 20;
-	if (compressed.size() <= hSigLen + hShaLen) {
-		LOG(("Update Error: bad compressed size: %1").arg(compressed.size()));
-		return false;
-	}
-
-	const auto tempDirPath = cWorkingDir() + u"tupdates/temp"_q;
-	const auto readyFilePath = cWorkingDir() + u"tupdates/temp/ready"_q;
-	base::Platform::DeleteDirectory(tempDirPath);
-
-	QDir tempDir(tempDirPath);
-	if (tempDir.exists() || QFile(readyFilePath).exists()) {
-		LOG(("Update Error: cant clear tupdates/temp dir!"));
-		return false;
-	}
-
-	uchar sha1Buffer[20];
-	const auto goodSha1 = !memcmp(
-		compressed.constData() + hSigLen,
-		hashSha1(
-			compressed.constData() + hSigLen + hShaLen,
-			compressed.size() - hSigLen - hShaLen,
-			sha1Buffer),
-		hShaLen);
-	if (!goodSha1) {
-		LOG(("Update Error: bad SHA1 hash of update file!"));
-		return false;
-	}
-
-	{
-		const auto pbKey = [] {
-			const auto bio = MakeBIO(UpdatesPublicKey, -1);
-			return PEM_read_bio_RSAPublicKey(bio.get(), 0, 0, 0);
-		}();
-		if (!pbKey) {
-			LOG(("Update Error: cant read public rsa key!"));
-			return false;
-		}
-		const auto guard = gsl::finally([&] {
-			RSA_free(pbKey);
-		});
-		const auto verified = RSA_verify(
-			NID_sha1,
-			(const uchar*)(compressed.constData() + hSigLen),
-			hShaLen,
-			(const uchar*)(compressed.constData()),
-			hSigLen,
-			pbKey);
-		if (verified != 1) {
-			LOG(("Update Error: bad RSA signature of update file!"));
-			return false;
-		}
-	}
-
-	auto unpackError = QString();
-	auto authenticated = Updates::VerifiedUpdate();
-	authenticated.envelope.payload = compressed.mid(hSigLen + hShaLen);
-	const auto uncompressed = Updates::DecompressUpdatePayload(
-		authenticated,
-		&unpackError);
-	if (!uncompressed) {
-		LOG(("Update Error: %1").arg(unpackError));
-		return false;
-	}
-
-	quint32 version = 0;
-	{
-		QDataStream stream(*uncompressed);
-		stream.setVersion(QDataStream::Qt_5_1);
-
-		stream >> version;
-		if (stream.status() != QDataStream::Ok) {
-			LOG(("Update Error: cant read version from downloaded stream, status: %1").arg(stream.status()));
-			return false;
-		}
-	}
-	if (version == 0x7FFFFFFF) {
-		LOG(("Update Error: legacy alpha update is not supported."));
-		return false;
-	} else if (int32(version) <= AppVersion) {
-		LOG(("Update Error: downloaded version %1 is not greater, than mine %2").arg(version).arg(AppVersion));
-		return false;
-	}
-
-	tempDir.mkdir(tempDir.absolutePath());
-
-	if (!Updates::ExtractUpdateFiles(
-			*uncompressed,
-			Updates::MakeUpdateVersion(version, 0),
-			tempDirPath,
-			&unpackError)) {
-		LOG(("Update Error: %1").arg(unpackError));
-		return false;
-	}
-	if (!WriteUpdateVersionFile(tempDirPath, version, 0)) {
-		return false;
-	}
-
-	if (!WriteUpdateReadyFile(readyFilePath)) {
-		return false;
-	}
-	QFile(filepath).remove();
-
-	return true;
-}
-
 #endif // !TDESKTOP_DISABLE_AUTOUPDATE
 
 bool UnpackUpdate(const QString &filepath) {
@@ -701,19 +574,19 @@ bool UnpackUpdate(const QString &filepath) {
 	if (!content) {
 		LOG(("Update Error: %1").arg(error));
 		return false;
-	} else if (false && Updates::IsV2UpdateFile(*content)) {
-		if (!VerifyKeptUpdate(*content, mode, ManifestAdoption::Queued)) {
-			return false;
-		}
-		const auto ready = Platform::ReadyUpdatePackagePath(cWorkingDir());
-		QFile::remove(ready);
-		if (!QFile::rename(filepath, ready)) {
-			LOG(("Update Error: could not keep the verified update package."));
-			return false;
-		}
-		return true;
+	} else if (!Updates::IsV2UpdateFile(*content)) {
+		LOG(("Update Error: unsupported update format (missing v2 magic)."));
+		return false;
+	} else if (!VerifyKeptUpdate(*content, mode, ManifestAdoption::Queued)) {
+		return false;
 	}
-	return UnpackUpdateV1(filepath, *content);
+	const auto ready = Platform::ReadyUpdatePackagePath(cWorkingDir());
+	QFile::remove(ready);
+	if (!QFile::rename(filepath, ready)) {
+		LOG(("Update Error: could not keep the verified update package."));
+		return false;
+	}
+	return true;
 #else // Q_OS_MACOS || Q_OS_WIN
 	auto error = QString();
 	const auto mode = KSandbox::isInside()
@@ -740,10 +613,11 @@ bool UnpackUpdate(const QString &filepath) {
 		return true;
 	}
 	const auto &compressed = *content;
-	if (false && Updates::IsV2UpdateFile(compressed)) {
-		return UnpackUpdateV2(filepath, compressed, ManifestAdoption::Queued);
+	if (!Updates::IsV2UpdateFile(compressed)) {
+		LOG(("Update Error: unsupported update format (missing v2 magic)."));
+		return false;
 	}
-	return UnpackUpdateV1(filepath, compressed);
+	return UnpackUpdateV2(filepath, compressed, ManifestAdoption::Queued);
 #endif // !Q_OS_MACOS && !Q_OS_WIN
 #else // !TDESKTOP_DISABLE_AUTOUPDATE
 	return false;
@@ -880,14 +754,11 @@ HttpChecker::HttpChecker(bool testing) : Checker(testing) {
 void HttpChecker::start() {
 	const auto updaterVersion = Platform::AutoUpdateVersion();
 	const auto path = Local::readAutoupdatePrefix()
-		+ qstr("/current")
+		+ qstr("/v2/current")
 		+ (updaterVersion > 1 ? QString::number(updaterVersion) : QString());
 	auto url = QUrl(path);
 	DEBUG_LOG(("Update Info: requesting update state"));
 	auto request = QNetworkRequest(url);
-	request.setAttribute(
-		QNetworkRequest::RedirectPolicyAttribute,
-		QNetworkRequest::NoLessSafeRedirectPolicy);
 	// Qt's HTTP/2 backend does not apply the read-buffer limit.
 	request.setAttribute(QNetworkRequest::Http2AllowedAttribute, false);
 	_manager = std::make_unique<QNetworkAccessManager>();
@@ -1101,9 +972,6 @@ void HttpLoaderActor::sendRequest() {
 	request.setAttribute(
 		QNetworkRequest::HttpPipeliningAllowedAttribute,
 		true);
-	request.setAttribute(
-		QNetworkRequest::RedirectPolicyAttribute,
-		QNetworkRequest::NoLessSafeRedirectPolicy);
 	_reply.reset(_manager.get(request));
 	connect(
 		_reply.get(),
@@ -1945,10 +1813,23 @@ void Updater::start(bool forceWait) {
 		}
 #endif // !Q_OS_WIN && !Q_OS_MACOS
 	} else if (sendRequest) {
-		_mtpImplementation.failed = true;
+		if (BuildIsCanary) {
+			// Canary builds discover updates only through their own MTP
+			// channels, the v1 HTTP feed serves other channels.
+			startImplementation(&_httpImplementation, nullptr);
+		} else {
+			startImplementation(
+				&_httpImplementation,
+				std::make_unique<HttpChecker>(_testing));
+		}
 		startImplementation(
-			&_httpImplementation,
-			std::make_unique<HttpChecker>(_testing));
+			&_mtpImplementation,
+			BuildIsCanary
+				? std::make_unique<MtpChecker>(
+					LookupCanaryPrivateSession(_session),
+					_testing)
+				: nullptr);
+
 		_checking.fire({});
 	} else {
 		_timer.callOnce((updateInSecs + 5) * crl::time(1000));
@@ -2251,7 +2132,7 @@ namespace {
 	QFileInfo updater(cWorkingDir() + u"tupdates/temp/Updater.exe"_q);
 #elif defined Q_OS_MACOS // Q_OS_WIN
 	QString curUpdater = (cExeDir() + cExeName() + u"/Contents/Frameworks/Updater"_q);
-	QFileInfo updater(cWorkingDir() + u"tupdates/temp/Telegram.app/Contents/Frameworks/Updater"_q);
+	QFileInfo updater(cWorkingDir() + u"tupdates/temp/AyuGram.app/Contents/Frameworks/Updater"_q);
 #else // Q_OS_MACOS
 	QString curUpdater = (cExeDir() + u"Updater"_q);
 	QFileInfo updater(cWorkingDir() + u"tupdates/temp/Updater"_q);
@@ -2322,9 +2203,6 @@ namespace {
 [[nodiscard]] bool CheckKeptUpdatePackage() {
 	const auto working = cWorkingDir();
 	if (!Platform::ReadyUpdatePackagePresent(working)) {
-		if (QFile::exists(working + u"tupdates/temp/ready"_q)) {
-			return PromoteReadyUpdater(); // v1 updates are kept unpacked
-		}
 		const auto temp = QFileInfo(working + u"tupdates/temp"_q);
 		const auto legacy = QFileInfo(working + u"tupdates/ready"_q);
 		if (temp.exists()
@@ -2428,12 +2306,6 @@ bool checkReadyUpdate() {
 ReadyUpdateInstall prepareReadyUpdate() {
 #ifndef TDESKTOP_DISABLE_AUTOUPDATE
 	const auto working = cWorkingDir();
-	if (!Platform::ReadyUpdatePackagePresent(working)
-		&& QFile::exists(working + u"tupdates/temp/ready"_q)) {
-		return PromoteReadyUpdater()
-			? ReadyUpdateInstall::Unpacked
-			: ReadyUpdateInstall::Failed;
-	}
 	const auto package = Platform::ReadyUpdatePackagePath(working);
 	auto error = QString();
 	const auto mode = Platform::GetUpdateInstallMode(

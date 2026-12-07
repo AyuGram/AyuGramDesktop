@@ -1,6 +1,9 @@
 /out/
+/out-release/
+/out-canary-private/
 Debug/
 Release/
+/tools/release/
 /ThirdParty/
 /Telegram/build/target
 /Telegram/build/ai-machine-tag
