@@ -111,10 +111,20 @@ void DeleteMyMessagesAfterConfirm(not_null<PeerData*> peer) {
 		const auto batch = index / 100 + 1;
 		const auto done = [=](const MTPmessages_AffectedMessages &result) {
 			session->api().applyAffectedMessages(peer, result);
-			if (peer->isChannel()) {
-				session->data().processMessagesDeleted(peer->id, ids);
-			} else {
-				session->data().processNonChannelMessagesDeleted(ids);
+			const auto history = session->data().history(peer);
+			auto remove = std::vector<not_null<HistoryItem*>>();
+			for (const auto &id : ids) {
+				history->rememberDeletedMessage(id.v);
+				if (const auto item = session->data().message(peer, id.v)) {
+					remove.push_back(item);
+				}
+			}
+			if (!remove.empty()) {
+				session->data().notifyItemsAboutToBeDestroyed(remove);
+				for (const auto &item : remove) {
+					item->destroy();
+				}
+				history->requestChatListMessage();
 			}
 			const auto deleted = index + ids.size();
 			DEBUG_LOG(("Deleted batch %1, total deleted %2/%3"
