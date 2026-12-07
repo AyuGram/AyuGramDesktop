@@ -175,14 +175,14 @@ void SystemMediaControlsManager::syncPlayerStateToControls() {
 		= base::Platform::SystemMediaControls::PlaybackStatus;
 	using namespace Media::Player;
 	const auto mediaPlayer = Media::Player::instance();
-	const auto type = mediaPlayer->current(AudioMsgId::Type::Song)
-		? AudioMsgId::Type::Song
-		: AudioMsgId::Type::Voice;
-	const auto current = mediaPlayer->current(type);
-	if (!current) {
+	const auto type = mediaPlayer->getActiveType();
+	const auto state = mediaPlayer->getState(type);
+	_lastAudioMsgId = AudioMsgId();
+	if (!state.id || IsStoppedOrStopping(state.state)) {
 		_cachedMediaView = nullptr;
 		_streamed = nullptr;
 		_controls->setEnabled(false);
+		_controls->setPlaybackStatus(PlaybackStatus::Stopped);
 		_controls->clearMetadata();
 		return;
 	}
@@ -191,13 +191,9 @@ void SystemMediaControlsManager::syncPlayerStateToControls() {
 	_controls->setIsStopEnabled(true);
 	_controls->setIsNextEnabled(mediaPlayer->nextAvailable(type));
 	_controls->setIsPreviousEnabled(mediaPlayer->previousAvailable(type));
-	const auto state = mediaPlayer->getState(type);
-	_controls->setPlaybackStatus(IsStoppedOrStopping(state.state)
-		? PlaybackStatus::Stopped
-		: IsPausedOrPausing(state.state)
+	_controls->setPlaybackStatus(IsPausedOrPausing(state.state)
 		? PlaybackStatus::Paused
 		: PlaybackStatus::Playing);
-	_lastAudioMsgId = AudioMsgId();
 	applyPlayerTrack(type);
 	_controls->updateDisplay();
 }
