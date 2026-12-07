@@ -144,6 +144,9 @@ private:
 	void refreshPeer(not_null<PeerData*> peer);
 	void placeRow(not_null<Ui::NewsRow*> row);
 	void removeRow(not_null<Ui::NewsRow*> row);
+	void removeFiltered();
+	void restoreUnfiltered();
+	[[nodiscard]] bool passesFilters(not_null<HistoryItem*> item);
 	void clearData();
 
 	void requestAds();
@@ -237,6 +240,7 @@ private:
 	base::flat_set<not_null<Ui::NewsRow*>> _dirtyRows;
 	base::flat_set<FullMsgId> _seenItems;
 	std::vector<not_null<HistoryItem*>> _pendingLive;
+	base::flat_set<not_null<const HistoryItem*>> _filteredOut;
 	std::unique_ptr<HistoryView::ReadMetricsTracker> _readMetrics;
 	Data::MessagePosition _rawOldest;
 	Ui::NewsRow *_selected = nullptr;
