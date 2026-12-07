@@ -7,44 +7,116 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/history_view_chat_section.h"
 
+#include "api/api_bot.h"
+#include "api/api_chat_participants.h"
+#include "api/api_editing.h"
+#include "api/api_forward_reply.h"
+#include "api/api_news_feed.h"
+#include "api/api_sending.h"
+#include "apiwrap.h"
+#include "base/qt/qt_key_modifiers.h"
+#include "base/call_delayed.h"
+#include "base/event_filter.h"
+#include "base/timer_rpl.h"
+#include "boxes/peers/edit_peer_permissions_box.h"
+#include "boxes/delete_messages_box.h"
+#include "boxes/premium_limits_box.h"
+#include "boxes/premium_preview_box.h"
+#include "boxes/send_files_box.h"
+#include "chat_helpers/bot_keyboard.h"
+#include "chat_helpers/message_field.h"
+#include "chat_helpers/tabbed_selector.h"
+#include "core/application.h"
+#include "core/click_handler_types.h"
+#include "core/mime_type.h"
+#include "core/shortcuts.h"
+#include "data/business/data_shortcut_messages.h"
+#include "data/components/ephemeral_messages.h"
+#include "data/components/recent_inline_bots.h"
+#include "data/components/scheduled_messages.h"
+#include "data/components/sponsored_messages.h"
+#include "data/notify/data_notify_settings.h"
+#include "data/data_changes.h"
+#include "data/data_channel.h"
+#include "data/data_chat.h"
+#include "data/data_compose_stash.h"
+#include "data/data_drafts.h"
+#include "data/data_forum.h"
+#include "data/data_forum_topic.h"
+#include "data/data_histories.h"
+#include "data/data_history_messages.h"
+#include "data/data_msg_id.h"
+#include "data/data_peer_values.h"
+#include "data/data_premium_limits.h"
+#include "data/data_replies_list.h"
+#include "data/data_saved_messages.h"
+#include "data/data_saved_sublist.h"
+#include "data/data_send_action.h"
+#include "data/data_session.h"
+#include "data/data_shared_media.h"
+#include "data/data_user.h"
 #include "history/admin_log/history_admin_log_section.h"
-#include "history/view/controls/history_view_top_controls.h"
 #include "history/view/controls/history_view_bottom_controls.h"
 #include "history/view/controls/history_view_compose_controls.h"
 #include "history/view/controls/history_view_compose_search.h"
 #include "history/view/controls/history_view_compose_stash.h"
 #include "history/view/controls/history_view_draft_options.h"
 #include "history/view/controls/history_view_suggest_options.h"
+#include "history/view/controls/history_view_top_controls.h"
 #include "history/view/history_view_about_view.h"
+#include "history/view/history_view_cursor_state.h"
+#include "history/view/history_view_draw_to_reply.h"
 #include "history/view/history_view_group_members_widget.h"
 #include "history/view/history_view_paid_reaction_toast.h"
-#include "history/view/history_view_top_bar_widget.h"
-#include "history/view/history_view_schedule_box.h"
-#include "history/view/history_view_sticker_toast.h"
-#include "history/view/history_view_cursor_state.h"
-#include "history/view/history_view_scheduled_section.h"
-#include "history/view/history_view_service_message.h"
-#include "history/view/history_view_subsection_tabs.h"
-#include "history/view/history_view_pinned_tracker.h"
 #include "history/view/history_view_pinned_section.h"
-#include "history/view/history_view_translate_tracker.h"
+#include "history/view/history_view_pinned_tracker.h"
+#include "history/view/history_view_read_metrics_tracker.h"
+#include "history/view/history_view_schedule_box.h"
+#include "history/view/history_view_scheduled_section.h"
 #include "history/view/history_view_self_forwards_tagger.h"
-#include "history/view/history_view_draw_to_reply.h"
+#include "history/view/history_view_service_message.h"
+#include "history/view/history_view_sticker_toast.h"
+#include "history/view/history_view_subsection_tabs.h"
+#include "history/view/history_view_top_bar_widget.h"
+#include "history/view/history_view_translate_tracker.h"
+#include "history/view/history_view_visit_actions.h"
 #include "history/history.h"
 #include "history/history_drag_area.h"
 #include "history/history_inner_widget.h"
 #include "history/history_item_components.h"
 #include "history/history_item_helpers.h" // GetErrorForSending.
-#include "history/history_view_pull_to_next_channel.h"
 #include "history/history_item_reply_markup.h"
 #include "history/history_view_pull_to_next_channel.h"
+#include "history/history_view_pull_to_next_channel.h"
+#include "info/profile/info_profile_values.h"
+#include "inline_bots/inline_bot_result.h"
+#include "iv/editor/iv_editor_session.h"
 #include "iv/iv_rich_message_serializer.h"
 #include "iv/iv_rich_page.h"
+#include "lang/lang_instance.h"
+#include "lang/lang_keys.h"
+#include "main/main_session.h"
+#include "main/main_session_settings.h"
+#include "media/player/media_player_instance.h"
+#include "menu/menu_timecode_action.h"
+#include "settings/business/settings_quick_replies.h"
+#include "storage/localimageloader.h"
+#include "storage/storage_account.h"
+#include "storage/storage_folder_archive.h"
+#include "storage/storage_media_prepare.h"
+#include "support/support_autocomplete.h"
+#include "support/support_common.h"
+#include "support/support_preload.h"
+#include "ui/boxes/confirm_box.h"
+#include "ui/chat/chat_style.h"
 #include "ui/chat/choose_theme_controller.h"
 #include "ui/chat/pinned_bar.h"
-#include "ui/chat/chat_style.h"
 #include "ui/controls/swipe_handler.h"
+#include "ui/effects/message_sending_animation_controller.h"
+#include "ui/effects/message_sending_text_flight.h"
 #include "ui/layers/generic_box.h"
+#include "ui/text/format_values.h"
+#include "ui/text/text_utilities.h"
 #include "ui/widgets/menu/menu_add_action_callback_factory.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/elastic_scroll.h"
@@ -52,87 +124,20 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/widgets/labels.h"
 #include "ui/widgets/popup_menu.h"
 #include "ui/widgets/scroll_area.h"
-#include "ui/text/format_values.h"
-#include "ui/text/text_utilities.h"
-#include "ui/effects/message_sending_animation_controller.h"
-#include "ui/effects/message_sending_text_flight.h"
 #include "ui/painter.h"
 #include "ui/rect.h"
 #include "ui/screen_reader_mode.h"
 #include "ui/ui_utility.h"
-#include "base/timer_rpl.h"
-#include "api/api_bot.h"
-#include "api/api_chat_participants.h"
-#include "api/api_editing.h"
-#include "api/api_sending.h"
-#include "apiwrap.h"
-#include "boxes/premium_preview_box.h"
-#include "data/business/data_shortcut_messages.h"
-#include "settings/business/settings_quick_replies.h"
-#include "ui/boxes/confirm_box.h"
-#include "chat_helpers/bot_keyboard.h"
-#include "chat_helpers/message_field.h"
-#include "chat_helpers/tabbed_selector.h"
-#include "boxes/delete_messages_box.h"
-#include "boxes/send_files_box.h"
-#include "boxes/premium_limits_box.h"
-#include "boxes/peers/edit_peer_permissions_box.h"
 #include "window/window_controller.h"
-#include "window/window_session_controller.h"
 #include "window/window_peer_menu.h"
-#include "base/call_delayed.h"
-#include "base/event_filter.h"
-#include "base/qt/qt_key_modifiers.h"
-#include "core/application.h"
-#include "core/shortcuts.h"
-#include "core/click_handler_types.h"
-#include "core/mime_type.h"
-#include "main/main_session.h"
-#include "main/main_session_settings.h"
-#include "media/player/media_player_instance.h"
-#include "menu/menu_timecode_action.h"
-#include "data/components/ephemeral_messages.h"
-#include "data/components/recent_inline_bots.h"
-#include "data/components/scheduled_messages.h"
-#include "data/components/sponsored_messages.h"
-#include "data/data_histories.h"
-#include "data/data_history_messages.h"
-#include "data/data_msg_id.h"
-#include "data/data_saved_messages.h"
-#include "data/data_saved_sublist.h"
-#include "data/data_session.h"
-#include "data/data_user.h"
-#include "data/data_chat.h"
-#include "data/data_channel.h"
-#include "data/data_forum.h"
-#include "data/data_forum_topic.h"
-#include "data/data_replies_list.h"
-#include "data/data_peer_values.h"
-#include "data/data_changes.h"
-#include "data/data_compose_stash.h"
-#include "data/data_drafts.h"
-#include "data/data_shared_media.h"
-#include "data/data_send_action.h"
-#include "data/data_premium_limits.h"
-#include "data/notify/data_notify_settings.h"
-#include "storage/storage_folder_archive.h"
-#include "storage/storage_media_prepare.h"
-#include "storage/storage_account.h"
-#include "storage/localimageloader.h"
-#include "support/support_autocomplete.h"
-#include "support/support_common.h"
-#include "support/support_preload.h"
-#include "inline_bots/inline_bot_result.h"
-#include "info/profile/info_profile_values.h"
-#include "iv/editor/iv_editor_session.h"
-#include "lang/lang_instance.h"
-#include "lang/lang_keys.h"
+#include "window/window_session_controller.h"
+
+#include "styles/style_boxes.h"
 #include "styles/style_chat.h"
 #include "styles/style_chat_helpers.h"
 #include "styles/style_info.h"
-#include "styles/style_window.h"
-#include "styles/style_boxes.h"
 #include "styles/style_layers.h"
+#include "styles/style_window.h"
 
 #include <limits>
 #include <QtCore/QMimeData>
@@ -677,6 +682,21 @@ ChatWidget::ChatWidget(
 		}
 	}, _inner->lifetime());
 
+	_inner->explicitNavigations(
+	) | rpl::filter([=](FullMsgId id) {
+		return _newsHeld
+			&& (id != FullMsgId(_history->peer->id, _newsHeld->target));
+	}) | rpl::on_next([=] {
+		cancelNewsReconcile();
+	}, _inner->lifetime());
+
+	if (mode() == Mode::History && _peer->isBroadcast()) {
+		session().api().newsVisit().changes(
+		) | rpl::on_next([=] {
+			_inner->refreshReadMetricTags();
+		}, _inner->lifetime());
+	}
+
 	_inner->setInsertTextCallback([=](const QString &text) {
 		if (const auto field = _composeControls->fieldForMention()) {
 			Menu::InsertTextAtCursor(field, text);
@@ -997,6 +1017,16 @@ ChatWidget::ChatWidget(
 		}, lifetime());
 	}
 
+	session().changes().localDraftAdditions(
+	) | rpl::filter([=](const Data::LocalDraftAddition &addition) {
+		const auto own = _composeControls->replyingToMessage();
+		return (addition.thread.get()
+			== _history->threadFor(own.topicRootId, own.monoforumPeerId));
+	}) | rpl::on_next([=](const Data::LocalDraftAddition &addition) {
+		_composeControls->applyLocalDraftAddition(addition);
+		refreshSuggestFromDraft();
+	}, lifetime());
+
 	if (mode() == Mode::History) {
 		using HistoryUpdateFlag = Data::HistoryUpdate::Flag;
 		session().changes().historyUpdates(
@@ -1048,9 +1078,7 @@ ChatWidget::ChatWidget(
 					if (keyboardSourceId() == update.item->fullId()) {
 						updateBotKeyboard(update.item->history(), true);
 					} else if (_repliesLastSlice) {
-						maybeUpdateLastKeyboardFromSlice(
-							*_repliesLastSlice,
-							true);
+						maybeUpdateLastKeyboardFromSlice(*_repliesLastSlice);
 					} else {
 						updateBotKeyboard(update.item->history(), true);
 					}
@@ -1081,6 +1109,12 @@ ChatWidget::ChatWidget(
 }
 
 ChatWidget::~ChatWidget() {
+	// Closing a preview restores composer text, so close before members die.
+	if (const auto box = _sendFilesBox.data()) {
+		box->closeBox();
+	}
+	_composeControls->closeSendAsFileBox();
+	cancelNewsReconcile();
 	if (_inner) {
 		_inner->setAboutView(nullptr);
 	}
@@ -1472,6 +1506,22 @@ Data::ForumTopic *ChatWidget::resolvedTopic() {
 	return forum->enforceTopicFor(rootId);
 }
 
+bool ChatWidget::monoforumReplyMissing() const {
+	const auto channel = _peer->asChannel();
+	if (mode() != Mode::History
+		|| !channel
+		|| !channel->amMonoforumAdmin()
+		|| channel->monoforumDisabled()) {
+		return false;
+	}
+	const auto reply = _composeControls->replyingToMessage();
+	return !reply.messageId || (reply.messageId.peer != _peer->id);
+}
+
+bool ChatWidget::monoforumReplyRequired() const {
+	return !_composeControls->isEditingMessage() && monoforumReplyMissing();
+}
+
 void ChatWidget::refreshCanSendMessages() {
 	_canSendMessagesLifetime.destroy();
 	const auto apply = [=](bool can) {
@@ -1638,11 +1688,12 @@ void ChatWidget::setupComposeControls() {
 		listCancelRequest();
 	}, lifetime());
 
+	// Ends in ~ListWidget, before a child popup's close refocuses the field.
 	_composeControls->focusedValue(
 	) | rpl::skip(1) | rpl::filter(rpl::mappers::_1) | rpl::on_next([=] {
 		_inner->clearTextSelection();
 		_inner->hideElementOverlay();
-	}, lifetime());
+	}, _inner->lifetime());
 
 	_composeControls->replyingToMessageValue(
 	) | rpl::skip(1) | rpl::on_next([=](FullReplyTo) {
@@ -1668,6 +1719,11 @@ void ChatWidget::setupComposeControls() {
 	_composeControls->sendRequests(
 	) | rpl::on_next([=](Api::SendOptions options) {
 		send(options);
+	}, lifetime());
+
+	_composeControls->replyToForwardRequests(
+	) | rpl::on_next([=] {
+		sendReplyToForward({});
 	}, lifetime());
 
 	_composeControls->scrollToMaxRequests(
@@ -2423,6 +2479,9 @@ void ChatWidget::send() {
 
 void ChatWidget::sendVoice(const ComposeControls::VoiceToSend &data) {
 	const auto withPaymentApproved = [=](int approved) {
+		if (data.outdated && data.outdated()) {
+			return;
+		}
 		auto copy = data;
 		copy.options.starsApproved = approved;
 		sendVoice(copy);
@@ -2441,6 +2500,7 @@ void ChatWidget::sendVoice(const ComposeControls::VoiceToSend &data) {
 		data.waveform,
 		data.duration,
 		data.video,
+		data.videoSource,
 		std::move(action));
 
 	_composeControls->cancelReplyMessage();
@@ -2468,7 +2528,8 @@ void ChatWidget::send(Api::SendOptions options) {
 		_composeControls->getTextWithAppliedMarkdown(),
 		true,
 		options,
-		nullptr);
+		nullptr,
+		true);
 }
 
 void ChatWidget::supportInitAutocomplete() {
@@ -2490,7 +2551,20 @@ void ChatWidget::supportInsertText(const QString &text) {
 }
 
 void ChatWidget::supportShareContact(Support::Contact contact) {
-	supportInsertText(contact.comment);
+	const auto field = _composeControls->fieldForMention();
+	const auto undoOnClose = !contact.comment.isEmpty()
+		|| !field
+		|| field->textCursor().hasSelection();
+	if (contact.comment.isEmpty() || !field) {
+		supportInsertText(contact.comment);
+	} else {
+		field->setFocus();
+		auto cursor = field->textCursor();
+		cursor.beginEditBlock();
+		cursor.insertText(contact.comment);
+		cursor.endEditBlock();
+		field->ensureCursorVisible();
+	}
 	contact.comment = _composeControls->fieldLastText();
 
 	const auto submit = [=](Qt::KeyboardModifiers modifiers) {
@@ -2512,10 +2586,12 @@ void ChatWidget::supportShareContact(Support::Contact contact) {
 		_history,
 		contact,
 		crl::guard(this, submit)));
-	box->boxClosing(
-	) | rpl::on_next([=] {
-		_composeControls->undoFieldChange();
-	}, lifetime());
+	if (undoOnClose) {
+		box->boxClosing(
+		) | rpl::on_next([=] {
+			_composeControls->undoFieldChange();
+		}, lifetime());
+	}
 }
 
 void ChatWidget::sendRichDraft(
@@ -2634,11 +2710,44 @@ void ChatWidget::sendRichDraftWithoutFormatting(
 	_composeControls->applyCloudDraft();
 }
 
+void ChatWidget::sendReplyToForward(Api::SendOptions options) {
+	if (!_canSendMessages || monoforumReplyMissing()) {
+		return;
+	}
+	const auto action = prepareSendAction(options);
+	const auto withPaymentApproved = [=](int approved) {
+		auto copy = options;
+		copy.starsApproved = approved;
+		sendReplyToForward(copy);
+	};
+	const auto sent = Api::SendForwardWithReply({
+		.show = controller()->uiShow(),
+		.action = action,
+		.text = _composeControls->getTextWithAppliedMarkdown(),
+		.webPage = _composeControls->webPageDraft(),
+		.checkPayment = [=](int messagesCount) {
+			return checkSendPayment(
+				messagesCount,
+				action.options,
+				withPaymentApproved);
+		},
+		.forwarded = crl::guard(this, [=](FullMsgId id) {
+			replyToMessage(FullReplyTo{ .messageId = id });
+		}),
+	});
+	if (sent) {
+		_cornerButtons.clearReplyReturns();
+		_composeControls->clear();
+		finishSending(options);
+	}
+}
+
 void ChatWidget::sendTextWithTags(
 		TextWithTags textWithTags,
 		bool useCurrentWebPageDraft,
 		Api::SendOptions options,
-		Fn<void()> done) {
+		Fn<void()> done,
+		bool fromField) {
 	if (!options.scheduled) {
 		_cornerButtons.clearReplyReturns();
 	}
@@ -2717,7 +2826,11 @@ void ChatWidget::sendTextWithTags(
 	session().api().sendMessage(std::move(message), nextLocalMessageId);
 	_justMarkingAsRead = false;
 
-	_composeControls->clear(justMarkingAsRead);
+	const auto created = fromField
+		&& session().data().message(_peer, nextLocalMessageId);
+	_composeControls->clear(
+		justMarkingAsRead,
+		created ? &textWithTags : nullptr);
 	session().sendProgressManager().update(
 		_history,
 		_repliesRootId,
@@ -2988,6 +3101,9 @@ void ChatWidget::sendBotStartCommand() {
 	session().api().sendBotStart(controller()->uiShow(), _peer->asUser());
 	updateControlsVisibility();
 	updateControlsGeometry();
+	if (Ui::InFocusChain(this)) {
+		_composeControls->focus();
+	}
 }
 
 bool ChatWidget::clearMaybeSendStart() {
@@ -3834,13 +3950,16 @@ bool ChatWidget::unreadMessagesBelowBottom() const {
 	if (mode() != Mode::History) {
 		return false;
 	}
-	const auto unread = [](History *history) {
+	const auto unreadBelow = [&](History *history) {
 		return history
 			&& history->unreadCount() > 0
-			&& history->trackUnreadMessages();
+			&& history->trackUnreadMessages()
+			&& history->inboxReadTillKnown()
+			&& _inner->unreadBelowVisibleBottom(
+				history,
+				history->inboxReadTillId());
 	};
-	return (unread(_history) || unread(_history->migrateFrom()))
-		&& _inner->unreadBarBelowVisibleBottom();
+	return unreadBelow(_history) || unreadBelow(_history->migrateFrom());
 }
 
 bool ChatWidget::cornerButtonsUnreadMayBeShown() {
@@ -3928,17 +4047,26 @@ void ChatWidget::showAtPosition(
 		Data::MessagePosition position,
 		FullMsgId originItemId,
 		const Window::SectionShow &params) {
+	if (!params.fromNews) {
+		cancelNewsReconcile();
+	}
 	if (mode() == Mode::History) {
 		_inner->overrideInitialScroll(nullptr);
 	}
 	_lastShownAt = position.fullId;
 	controller()->setActiveChatEntry(activeChat());
-	const auto ignore = _repliesRootId
-		&& (position.fullId.msg == _repliesRootId);
-	_inner->showAtPosition(
-		position,
-		params,
-		_cornerButtons.doneJumpFrom(position.fullId, originItemId, ignore));
+	const auto ignore = params.silentMissingMessage
+		|| (_repliesRootId
+			&& (position.fullId.msg == _repliesRootId));
+	auto done = _cornerButtons.doneJumpFrom(
+		position.fullId,
+		originItemId,
+		ignore);
+	if (params.fromNews) {
+		_inner->showAtPositionKept(position, params, std::move(done));
+	} else {
+		_inner->showAtPosition(position, params, std::move(done));
+	}
 }
 
 void ChatWidget::updateAdaptiveLayout() {
@@ -3948,7 +4076,8 @@ void ChatWidget::updateAdaptiveLayout() {
 }
 
 Dialogs::RowDescriptor ChatWidget::activeChat() const {
-	const auto messageId = _lastShownAt
+	// Min, Max and Unread positions have no peer and name no message.
+	const auto messageId = _lastShownAt.peer
 		? _lastShownAt
 		: FullMsgId(_peer->id, ShowAtUnreadMsgId);
 	if (_sublist) {
@@ -4048,11 +4177,21 @@ bool ChatWidget::showInternal(
 				&& !logMemento->highlightId()
 				&& !logMemento->sendBotStart()
 				&& !logMemento->maybeSendBotStart()) {
-				if (!_history->trackUnreadMessages()
-					|| _inner->insideJumpToEndInsteadOfToUnread()) {
+				const auto wasNews = (_newsHeld != nullptr);
+				setNewsPost(FullMsgId());
+				const auto list = logMemento->list();
+				const auto toEnd = (list->aroundPosition()
+					== Data::MaxMessagePosition);
+				if (toEnd
+					|| !_history->trackUnreadMessages()
+					|| session().supportMode()) {
+					_inner->clearUnreadBar();
 					showAtEnd();
 				} else {
 					showAtPosition(Data::UnreadMessagePosition);
+				}
+				if (wasNews) {
+					_inner->refreshViewer();
 				}
 			} else {
 				restoreState(logMemento);
@@ -4415,6 +4554,25 @@ void ChatWidget::unreadCountUpdated() {
 	}
 }
 
+void ChatWidget::setNewsPost(FullMsgId id) {
+	cancelNewsReconcile();
+	if (const auto was = base::take(_newsHeld)) {
+		was->ids.clear();
+		was->excluded.clear();
+	}
+	if (const auto post = session().data().message(id)) {
+		_newsHeld = Data::HoldHistoryMessages(post);
+		_newsHeld->reconcileAllowed = true;
+		_inner->clearUnreadBar();
+	}
+}
+
+void ChatWidget::cancelNewsReconcile() {
+	if (_newsHeld) {
+		_newsHeld->reconcileAllowed = false;
+	}
+}
+
 void ChatWidget::restoreState(not_null<ChatMemento*> memento) {
 	if (mode() == Mode::History) {
 		_inner->overrideInitialScroll(nullptr);
@@ -4454,12 +4612,17 @@ void ChatWidget::restoreState(not_null<ChatMemento*> memento) {
 			return true;
 		});
 	}
+	setNewsPost(memento->fromNews()
+		? ResolveHighlightId(_history, memento->highlightId())
+		: FullMsgId());
 	_inner->restoreState(memento->list());
 	if (const auto highlight = memento->highlightId()) {
 		auto params = Window::SectionShow(
 			Window::SectionShow::Way::Forward,
 			anim::type::instant);
 		params.highlight = memento->highlight();
+		params.silentMissingMessage = memento->silentMissingMessage();
+		params.fromNews = memento->fromNews();
 		showAtPosition(Data::MessagePosition{
 			.fullId = ResolveHighlightId(_history, highlight),
 			.date = TimeId(0),
@@ -4584,35 +4747,38 @@ void ChatWidget::updateControlsGeometry() {
 
 	const auto scrollHeight = bottom - top;
 	const auto scrollSize = QSize(innerWidth, scrollHeight);
+	// A resize may show a top bar and nest a relayout that must win.
+	_composeControls->move(0, composeTop);
+	_composeControlsTop = composeTop;
+	_scroll->move(tabsLeftSkip, top);
 	if (_scroll->size() != scrollSize) {
 		_skipScrollEvent = true;
 		_scroll->resize(scrollSize);
 		_inner->resizeToWidth(scrollSize.width(), _scroll->height());
 		_skipScrollEvent = false;
 	}
-	_scroll->move(tabsLeftSkip, top);
 	if (!_scroll->isHidden()) {
-		if (wasAtBottom) {
-			_scroll->scrollToY(_scroll->scrollTopMax());
-		} else if (newScrollDelta && _scroll->scrollTop()) {
-			const auto requested = _scroll->scrollTop() + *newScrollDelta;
-			const auto target = _scroll->computeScrollToY(requested);
-			const auto now = _scroll->scrollTop();
-			// Past an edge ElasticScroll may not apply the computed target.
-			if (now >= 0 && now <= _scroll->scrollTopMax()) {
-				// Scrolling can re-enter layout and re-pin the collapse.
-				_inner->shiftScrollBaseline(target - now);
+		if (!_inner->keepsPosition()) {
+			if (wasAtBottom) {
+				_scroll->scrollToY(_scroll->scrollTopMax());
+			} else if (newScrollDelta && _scroll->scrollTop()) {
+				const auto requested = _scroll->scrollTop() + *newScrollDelta;
+				const auto target = _scroll->computeScrollToY(requested);
+				const auto now = _scroll->scrollTop();
+				// Past an edge ElasticScroll may not apply the computed target.
+				if (now >= 0 && now <= _scroll->scrollTopMax()) {
+					// Scrolling can re-enter layout and re-pin the collapse.
+					_inner->shiftScrollBaseline(target - now);
+				}
+				_scroll->scrollToY(requested);
 			}
-			_scroll->scrollToY(requested);
 		}
 		updateInnerVisibleArea();
 	}
-	_composeControls->move(0, composeTop);
 	_composeControls->setAutocompleteBoundingRect(_scroll->geometry());
 	if (_supportAutocomplete) {
 		_supportAutocomplete->setBoundings(_scroll->geometry());
 	}
-	_composeControlsTop = composeTop;
 
 	if (!animatingShow()) {
 		updateSubsectionTabsGeometry();
@@ -5103,8 +5269,7 @@ rpl::producer<Data::MessagesSlice> ChatWidget::sublistSource(
 }
 
 void ChatWidget::maybeUpdateLastKeyboardFromSlice(
-		const Data::MessagesSlice &slice,
-		bool force) {
+		const Data::MessagesSlice &slice) {
 	if (mode() == Mode::Sublist) {
 		return;
 	}
@@ -5114,7 +5279,8 @@ void ChatWidget::maybeUpdateLastKeyboardFromSlice(
 	const auto inited = (mode() == Mode::History)
 		? _history->lastKeyboardInited
 		: _repliesKeyboardInited;
-	if (inited && !force) {
+	if (inited && mode() == Mode::History) {
+		// History follows new and deleted keyboard messages itself.
 		return;
 	}
 	const auto currentId = keyboardSourceId();
@@ -5159,7 +5325,13 @@ void ChatWidget::maybeUpdateLastKeyboardFromSlice(
 	if (currentId || !inited) {
 		if (mode() == Mode::History) {
 			_history->clearLastKeyboard();
-		} else {
+			return;
+		}
+		// Keep a keyboard of a message above the loaded slice.
+		const auto aboveSlice = inited
+			&& !slice.ids.empty()
+			&& (currentId < slice.ids.front());
+		if (!aboveSlice) {
 			clearRepliesKeyboardState();
 			updateBotKeyboard();
 		}
@@ -5278,7 +5450,8 @@ rpl::producer<Data::MessagesSlice> ChatWidget::historySource(
 		_history,
 		aroundId,
 		limitBefore,
-		limitAfter
+		limitAfter,
+		_newsHeld
 	) | rpl::before_next([=](const Data::MessagesSlice &slice) {
 		markLoaded();
 		maybeUpdateLastKeyboardFromSlice(slice);
@@ -5346,25 +5519,33 @@ void ChatWidget::listMarkReadTill(not_null<HistoryItem*> item) {
 void ChatWidget::listItemsAddedToEnd(
 		const std::vector<not_null<Element*>> &items,
 		int addedCount) {
-	if (!_inner->markingMessagesRead()) {
-		return;
-	}
 	const auto count = std::min(addedCount, int(items.size()));
 	if (!count) {
 		return;
 	}
+	auto unreadAdded = false;
 	auto readTill = (HistoryItem*)nullptr;
 	for (auto i = end(items) - count; i != end(items); ++i) {
 		const auto view = *i;
 		const auto item = view->data();
 		if (item->isRegular()
 			&& !item->out()
-			&& item->showNotification()
 			&& listElementShownUnread(view)) {
-			readTill = item;
+			unreadAdded = true;
+			if (item->showNotification()) {
+				readTill = item;
+			}
 		}
 	}
-	if (!readTill) {
+	if (!unreadAdded) {
+		return;
+	}
+	_inner->clearUnreadBar();
+	if (!_inner->markingMessagesRead()) {
+		// The unread count grows only after this slice update.
+		crl::on_main(this, [=] { _inner->checkUnreadBarCreation(); });
+		return;
+	} else if (!readTill) {
 		return;
 	}
 	if (readTill->isUnreadMention() && !readTill->isUnreadMedia()) {
@@ -5374,7 +5555,6 @@ void ChatWidget::listItemsAddedToEnd(
 		readTill->markClientSideAsRead();
 		listMarkReadTill(readTill);
 	} else {
-		_inner->clearUnreadBar();
 		session().data().histories().readInboxOnNewMessage(readTill);
 	}
 }
@@ -5391,9 +5571,9 @@ bool ChatWidget::listAllowsReadEffect(not_null<const Element*>) {
 MessagesBarData ChatWidget::listMessagesBar(
 		const std::vector<not_null<Element*>> &elements,
 		bool markLastAsRead) {
-	if (elements.empty()) {
-		return {};
-	} else if (_sublist && !_sublist->parentChat()) {
+	if (elements.empty()
+		|| (_sublist && !_sublist->parentChat())
+		|| (_newsHeld && !markLastAsRead)) {
 		return {};
 	}
 	const auto repliesTill = _replies
@@ -5435,9 +5615,7 @@ MessagesBarData ChatWidget::listMessagesBar(
 	auto readBoundaryLoaded = _inner->loadedAtTop();
 	for (auto i = 0, count = int(elements.size()); i != count; ++i) {
 		const auto item = elements[i]->data();
-		if (!item->isRegular()
-			|| (_replies && !item->replyToId())
-			|| (_sublist && !item->sublistPeerId())) {
+		if (!item->isRegular()) {
 			continue;
 		}
 		const auto inHistory = (item->history() == _history);
@@ -5445,6 +5623,15 @@ MessagesBarData ChatWidget::listMessagesBar(
 			|| (_sublist && item->id > sublistTill)
 			|| (migratedUnread && (inHistory || item->id > migratedTill))
 			|| (historyUnread && inHistory && item->id > historyTill);
+		if (!unread
+			|| ((item->history() == boundaryHistory)
+				&& boundaryIds.contains(item->id))) {
+			readBoundaryLoaded = true;
+		}
+		if ((_replies && !item->replyToId())
+			|| (_sublist && !item->sublistPeerId())) {
+			continue;
+		}
 		if (unread
 			&& (_replies || _sublist)
 			&& (markLastAsRead
@@ -5461,12 +5648,8 @@ MessagesBarData ChatWidget::listMessagesBar(
 			} else {
 				_sublist->readTill(item);
 			}
-			continue;
-		}
-		if (!unread
-			|| ((item->history() == boundaryHistory)
-				&& boundaryIds.contains(item->id))) {
 			readBoundaryLoaded = true;
+			continue;
 		}
 		if (!unread || item->out()) {
 			continue;
@@ -5478,7 +5661,7 @@ MessagesBarData ChatWidget::listMessagesBar(
 			listMarkReadTill(item);
 			continue;
 		}
-		if (!readBoundaryLoaded && !_replies && !_sublist) {
+		if (!readBoundaryLoaded) {
 			return {};
 		}
 		return {
@@ -5972,16 +6155,23 @@ void ChatWidget::listOpenPhoto(
 		_peer,
 		resolvedTopic(),
 		SendPermission::Files);
-	controller()->openPhoto(
-		photo,
-		{
-			context,
-			(item && _peer->isForum())
-				? item->topicRootId()
-				: _repliesRootId,
-			_monoforumPeerId,
-			showDrawButton,
-		});
+	const auto open = [&] {
+		controller()->openPhoto(
+			photo,
+			{
+				context,
+				(item && _peer->isForum())
+					? item->topicRootId()
+					: _repliesRootId,
+				_monoforumPeerId,
+				showDrawButton,
+			});
+	};
+	if (item) {
+		OpenVisitPhoto(item, listReadMetricTag(item), photo, open);
+	} else {
+		open();
+	}
 }
 
 void ChatWidget::listOpenDocument(
@@ -5993,17 +6183,27 @@ void ChatWidget::listOpenDocument(
 		_peer,
 		resolvedTopic(),
 		SendPermission::Files);
-	controller()->openDocument(
-		document,
-		showInMediaView,
-		{
-			context,
-			(item && _peer->isForum())
-				? item->topicRootId()
-				: _repliesRootId,
-			_monoforumPeerId,
-			showDrawButton,
-		});
+	const auto open = [&](Fn<void()> opened) {
+		controller()->openDocument(
+			document,
+			showInMediaView,
+			{
+				context,
+				(item && _peer->isForum())
+					? item->topicRootId()
+					: _repliesRootId,
+				_monoforumPeerId,
+				showDrawButton,
+			},
+			nullptr,
+			std::nullopt,
+			std::move(opened));
+	};
+	if (item) {
+		OpenVisitDocument(item, listReadMetricTag(item), document, open);
+	} else {
+		open(nullptr);
+	}
 }
 
 void ChatWidget::listPaintEmpty(
@@ -6032,6 +6232,21 @@ bool ChatWidget::listElementHideTopicButton(
 
 History *ChatWidget::listTranslateHistory() {
 	return _history;
+}
+
+Api::ReadMetricTag ChatWidget::listReadMetricTag(
+		not_null<HistoryItem*> item) {
+	if (mode() == Mode::Replies) {
+		return { .surface = computeAreComments()
+			? Api::EventSurface::Discussion
+			: ChatReadSurface(_peer) };
+	}
+	auto result = Api::ReadMetricTag{ .surface = ChatReadSurface(_peer) };
+	if (result.surface == Api::EventSurface::Channel) {
+		result.recommendation = session().api().newsVisit().lookup(
+			item->fullId());
+	}
+	return result;
 }
 
 void ChatWidget::listAddTranslatedItems(

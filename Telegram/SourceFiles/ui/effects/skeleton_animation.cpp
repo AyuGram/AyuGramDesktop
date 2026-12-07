@@ -7,8 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "ui/effects/skeleton_animation.h"
 
-#include "ui/painter.h"
 #include "ui/widgets/labels.h"
+#include "ui/painter.h"
 
 namespace Ui {
 namespace {
@@ -71,7 +71,7 @@ base::EventFilterResult SkeletonAnimation::paint() {
 		return base::EventFilterResult::Cancel;
 	}
 	auto p = QPainter(_label);
-	PainterHighQualityEnabler hq(p);
+	auto hq = PainterHighQualityEnabler(p);
 
 	const auto &st = _label->st();
 	const auto lineHeight = st.style.lineHeight

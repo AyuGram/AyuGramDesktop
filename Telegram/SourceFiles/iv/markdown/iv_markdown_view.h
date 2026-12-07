@@ -34,6 +34,7 @@ bool UpdateMarkdownPreviewWidget(
 	Ui::RpWidget *preview,
 	MarkdownArticleContent content,
 	const OpenOptions &options);
+void ClearMarkdownPreviewWidget(Ui::RpWidget *preview);
 enum class MarkdownPreviewScrollMode {
 	Instant,
 	Animated,
@@ -53,6 +54,8 @@ struct MarkdownArticleSearchSource;
 
 [[nodiscard]] auto MarkdownPreviewSearchSources(Ui::RpWidget *preview)
 -> std::vector<MarkdownArticleSearchSource>;
+[[nodiscard]] rpl::producer<> MarkdownPreviewSearchSourcesChanges(
+	Ui::RpWidget *preview);
 bool ExpandMarkdownPreviewDetails(
 	Ui::RpWidget *preview,
 	const QString &anchorId);

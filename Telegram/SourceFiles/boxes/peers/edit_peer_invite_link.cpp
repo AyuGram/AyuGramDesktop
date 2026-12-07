@@ -17,6 +17,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/application.h"
 #include "core/ui_integration.h" // TextContext
 #include "data/components/credits.h"
+#include "data/stickers/data_custom_emoji.h"
 #include "data/data_changes.h"
 #include "data/data_channel.h"
 #include "data/data_forum_topic.h"
@@ -25,10 +26,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_saved_sublist.h"
 #include "data/data_session.h"
 #include "data/data_user.h"
-#include "data/stickers/data_custom_emoji.h"
+#include "history/view/history_view_group_call_bar.h" // GenerateUserpics...
 #include "history/history.h"
 #include "history/history_item_helpers.h" // GetErrorForSending.
-#include "history/view/history_view_group_call_bar.h" // GenerateUserpics...
 #include "info/channel_statistics/earn/earn_icons.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
@@ -40,19 +40,20 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/controls/invite_link_buttons.h"
 #include "ui/controls/invite_link_label.h"
 #include "ui/controls/userpic_button.h"
-#include "ui/painter.h"
-#include "ui/rect.h"
 #include "ui/text/custom_emoji_helper.h"
 #include "ui/text/format_values.h"
 #include "ui/text/text_utilities.h"
 #include "ui/toast/toast.h"
-#include "ui/vertical_list.h"
 #include "ui/widgets/popup_menu.h"
 #include "ui/wrap/padding_wrap.h"
 #include "ui/wrap/slide_wrap.h"
 #include "ui/wrap/vertical_layout.h"
+#include "ui/painter.h"
+#include "ui/rect.h"
+#include "ui/vertical_list.h"
 #include "window/window_controller.h"
 #include "window/window_session_controller.h"
+
 #include "styles/style_boxes.h"
 #include "styles/style_chat_helpers.h"
 #include "styles/style_credits.h"
@@ -609,16 +610,12 @@ void Controller::setupAboveJoinedWidget() {
 			auto p = QPainter(&userpic);
 			emptyUserpic.paintCircle(p, 0, 0, st.photoSize, st.photoSize);
 
-			auto svg = QSvgRenderer(u":/gui/links_subscription.svg"_q);
 			const auto size = st.photoSize / 4. * 3.;
-			const auto r = QRectF(
+			PaintSubscriptionBadge(p, QRectF(
 				(st.photoSize - size) / 2.,
 				(st.photoSize - size) / 2.,
 				size,
-				size);
-			p.setPen(st::historyPeerUserpicFg);
-			p.setBrush(Qt::NoBrush);
-			svg.render(&p, r);
+				size));
 		}
 		name->setMarkedText(
 			st.nameStyle,
@@ -1096,6 +1093,32 @@ Main::Session &SingleRowController::session() const {
 }
 
 } // namespace
+
+void PaintSubscriptionBadge(QPainter &p, const QRectF &rect) {
+	const auto part = [&](
+			const QString &file,
+			std::optional<QRectF> clip) {
+		auto svg = QSvgRenderer(file);
+		if (clip) {
+			p.save();
+			p.setClipRect(*clip, Qt::IntersectClip);
+		}
+		svg.render(&p, rect);
+		if (clip) {
+			p.restore();
+		}
+	};
+	const auto band = [&](qreal from, qreal till) {
+		return QRectF(
+			rect.x(),
+			rect.y() + rect.height() * from,
+			rect.width(),
+			rect.height() * (till - from));
+	};
+	part(u":/gui/links_subscription_arc.svg"_q, band(0., 37. / 72.));
+	part(u":/gui/links_subscription_dashes.svg"_q, band(28. / 72., 1.));
+	part(u":/gui/links_subscription.svg"_q, std::nullopt);
+}
 
 bool IsExpiredLink(const Api::InviteLink &data, TimeId now) {
 	return (data.expireDate > 0 && data.expireDate <= now)

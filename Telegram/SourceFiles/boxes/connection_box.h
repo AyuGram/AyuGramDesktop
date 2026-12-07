@@ -7,8 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
-#include "base/timer.h"
 #include "base/object_ptr.h"
+#include "base/timer.h"
 #include "core/core_settings_proxy.h"
 #include "mtproto/connection_abstract.h"
 #include "mtproto/mtproto_proxy_data.h"
@@ -82,9 +82,11 @@ public:
 
 	void deleteItem(int id);
 	void deleteItems();
+	void deleteItems(const base::flat_set<int> &ids);
 	void restoreItem(int id);
 	void shareItem(int id, bool qr);
 	void shareItems();
+	void shareItems(const base::flat_set<int> &ids);
 	void applyItem(int id);
 	void openBrowser(int id);
 	object_ptr<Ui::BoxContent> editItemBox(int id);

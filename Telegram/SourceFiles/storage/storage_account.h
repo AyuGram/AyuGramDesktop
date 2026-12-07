@@ -7,11 +7,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
-#include "base/timer.h"
 #include "base/flags.h"
-#include "storage/cache/storage_cache_database.h"
+#include "base/timer.h"
 #include "data/stickers/data_stickers_set.h"
 #include "data/data_drafts.h"
+#include "storage/cache/storage_cache_database.h"
 #include "webview/webview_common.h"
 
 class History;
@@ -57,6 +57,18 @@ struct MessageDraft {
 	TextWithTags textWithTags;
 	Data::WebPageDraft webpage;
 };
+
+[[nodiscard]] inline MessageDraft MessageDraftFrom(
+		const Data::Draft *draft) {
+	return draft
+		? MessageDraft{
+			draft->reply,
+			draft->suggest,
+			draft->textWithTags,
+			draft->webpage,
+		}
+		: MessageDraft();
+}
 
 struct MessageDraftSource {
 	Fn<MessageDraft()> draft;

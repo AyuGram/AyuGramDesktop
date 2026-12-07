@@ -13,10 +13,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/text/text.h"
 #include "ui/widgets/fields/input_field.h"
 
-#ifndef TDESKTOP_DISABLE_SPELLCHECK
 #include "boxes/dictionaries_manager.h"
 #include "spellcheck/spelling_highlighter.h"
-#endif // TDESKTOP_DISABLE_SPELLCHECK
 
 #include <QtGui/QClipboard>
 
@@ -115,6 +113,7 @@ void InitSpellchecker(
 	std::shared_ptr<Main::SessionShow> show);
 
 bool HasSendText(not_null<const Ui::InputField*> field);
+[[nodiscard]] bool HasSendText(const QString &text);
 
 void InitMessageFieldFade(
 	not_null<Ui::InputField*> field,
@@ -129,6 +128,7 @@ struct InlineBotQuery {
 InlineBotQuery ParseInlineBotQuery(
 	not_null<Main::Session*> session,
 	not_null<const Ui::InputField*> field);
+[[nodiscard]] TextWithEntities PreventInlineBotQuery(TextWithEntities text);
 
 struct AutocompleteQuery {
 	QString query;
@@ -210,7 +210,6 @@ struct FreezeInfoStyleOverride {
 	const style::FlatLabel *infoTitle = nullptr;
 	const style::FlatLabel *infoAbout = nullptr;
 };
-[[nodiscard]] FreezeInfoStyleOverride DarkFreezeInfoStyle();
 
 enum class FrozenWriteRestrictionType {
 	MessageField,
@@ -229,6 +228,10 @@ enum class FrozenWriteRestrictionType {
 void SelectTextInFieldWithMargins(
 	not_null<Ui::InputField*> field,
 	const TextSelection &selection);
+
+[[nodiscard]] TextSelection EditFieldSelection(
+	const TextWithTags &text,
+	TextSelection selection);
 
 [[nodiscard]] TextWithEntities PaidSendButtonText(tr::now_t, int stars);
 [[nodiscard]] rpl::producer<TextWithEntities> PaidSendButtonText(

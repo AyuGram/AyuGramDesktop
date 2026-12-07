@@ -8,14 +8,14 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "inline_bots/inline_bot_send_data.h"
 
 #include "api/api_text_entities.h"
+#include "data/data_channel.h"
 #include "data/data_document.h"
-#include "inline_bots/inline_bot_result.h"
-#include "iv/iv_rich_page.h"
-#include "storage/localstorage.h"
-#include "lang/lang_keys.h"
 #include "history/history.h"
 #include "history/history_item.h"
-#include "data/data_channel.h"
+#include "inline_bots/inline_bot_result.h"
+#include "iv/iv_rich_page.h"
+#include "lang/lang_keys.h"
+#include "storage/localstorage.h"
 #include "ui/text/format_values.h" // Ui::FormatPhone
 
 namespace InlineBots {
@@ -89,9 +89,11 @@ Data::SendError SendRichMessage::getErrorOnSend(
 }
 
 QString SendRichMessage::getLayoutDescription(const Result *owner) const {
-	return _summary.text.isEmpty()
-		? SendData::getLayoutDescription(owner)
-		: _summary.text;
+	auto result = SendData::getLayoutDescription(owner);
+	if (result.isEmpty()) {
+		return _summary.text;
+	}
+	return result;
 }
 
 SendDataCommon::SentMessageFields SendGeo::getSentMessageFields() const {
@@ -121,12 +123,14 @@ SendDataCommon::SentMessageFields SendVenue::getSentMessageFields() const {
 }
 
 SendDataCommon::SentMessageFields SendContact::getSentMessageFields() const {
-	return { .media = MTP_messageMediaContact(
-		MTP_string(_phoneNumber),
-		MTP_string(_firstName),
-		MTP_string(_lastName),
-		MTP_string(), // vcard
-		MTP_long(0)) }; // user_id
+	return {
+		.media = MTP_messageMediaContact(
+			MTP_string(_phoneNumber),
+			MTP_string(_firstName),
+			MTP_string(_lastName),
+			MTP_string(_vcard),
+			MTP_long(0)), // user_id
+	};
 }
 
 QString SendContact::getLayoutDescription(const Result *owner) const {

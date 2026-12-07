@@ -7,11 +7,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
-#include "ui/rp_widget.h"
-#include "info/info_wrap_widget.h"
-#include "dialogs/dialogs_key.h"
-#include "window/section_memento.h"
 #include "base/object_ptr.h"
+#include "dialogs/dialogs_key.h"
+#include "info/info_wrap_widget.h"
+#include "ui/rp_widget.h"
+#include "window/section_memento.h"
 
 namespace Api {
 struct WhoReadList;
@@ -82,6 +82,8 @@ public:
 	object_ptr<Ui::LayerWidget> createLayer(
 		not_null<Window::SessionController*> controller,
 		const QRect &geometry) override;
+	[[nodiscard]] bool opensLayer(const QRect &geometry) const;
+	[[nodiscard]] bool hasDyingContent() const;
 
 	rpl::producer<> removeRequests() const override {
 		return _removeRequests.events();
@@ -145,7 +147,6 @@ private:
 		Section section);
 
 	void removeThread(not_null<Data::Thread*> thread);
-	[[nodiscard]] bool hasDyingContent() const;
 	[[nodiscard]] History *removeDyingContent();
 
 	std::vector<std::shared_ptr<ContentMemento>> _stack;
@@ -169,10 +170,6 @@ public:
 	object_ptr<Ui::LayerWidget> createLayer(
 		not_null<Window::SessionController*> controller,
 		const QRect &geometry) override;
-
-	bool instant() const override {
-		return true;
-	}
 
 	object_ptr<WrapWidget> takeContent(
 		QWidget *parent,

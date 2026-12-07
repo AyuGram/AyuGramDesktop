@@ -404,7 +404,7 @@ Loaders::SetupLoaderResult Loaders::setupLoader(
 	}
 
 	bool isGoodId = false;
-	AudioPlayerLoader *l = nullptr;
+	auto l = (AudioPlayerLoader*)nullptr;
 	switch (audio.type()) {
 	case AudioMsgId::Type::Voice: l = _audioLoader.get(); isGoodId = (_audio == audio); break;
 	case AudioMsgId::Type::Song: l = _songLoader.get(); isGoodId = (_song == audio); break;
@@ -418,7 +418,7 @@ Loaders::SetupLoaderResult Loaders::setupLoader(
 
 	auto SpeedDependentPosition = Mixer::Track::SpeedDependentPosition;
 	if (!l) {
-		std::unique_ptr<AudioPlayerLoader> *loader = nullptr;
+		auto loader = (std::unique_ptr<AudioPlayerLoader>*)nullptr;
 		switch (audio.type()) {
 		case AudioMsgId::Type::Voice: _audio = audio; loader = &_audioLoader; break;
 		case AudioMsgId::Type::Song: _song = audio; loader = &_songLoader; break;
@@ -434,12 +434,14 @@ Loaders::SetupLoaderResult Loaders::setupLoader(
 				return {};
 			}
 			*loader = std::make_unique<ChildFFMpegLoader>(
-				std::move(track->externalData));
+				std::move(track->externalData),
+				Audio::DeviceFrequency());
 		} else {
 			*loader = std::make_unique<FFMpegLoader>(
 				track->file,
 				track->data,
-				bytes::vector());
+				bytes::vector(),
+				Audio::DeviceFrequency());
 		}
 		l = loader->get();
 
@@ -565,7 +567,7 @@ Mixer::Track *Loaders::checkLoader(AudioMsgId::Type type) {
 
 	auto track = mixer()->trackForType(type);
 	auto isGoodId = false;
-	AudioPlayerLoader *l = nullptr;
+	auto l = (AudioPlayerLoader*)nullptr;
 	switch (type) {
 	case AudioMsgId::Type::Voice: l = _audioLoader.get(); isGoodId = (track->state.id == _audio); break;
 	case AudioMsgId::Type::Song: l = _songLoader.get(); isGoodId = (track->state.id == _song); break;

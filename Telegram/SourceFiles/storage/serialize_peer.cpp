@@ -7,12 +7,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "storage/serialize_peer.h"
 
-#include "storage/serialize_common.h"
-#include "main/main_session.h"
 #include "data/data_channel.h"
 #include "data/data_chat.h"
-#include "data/data_user.h"
 #include "data/data_session.h"
+#include "data/data_user.h"
+#include "main/main_session.h"
+#include "storage/serialize_common.h"
 #include "ui/image/image.h"
 #include "ui/text/format_values.h" // Ui::FormatPhone
 
@@ -170,7 +170,7 @@ void writePeer(QDataStream &stream, not_null<PeerData*> peer) {
 			<< quint64(channel->accessHash())
 			<< qint32(channel->date)
 			<< qint32(0) // legacy - version
-			<< qint32(0)
+			<< qint32(channel->inNews() ? 1 : 0)
 			<< quint32(channel->flags())
 			<< channel->inviteLink();
 	}
@@ -371,7 +371,10 @@ PeerData *readPeer(
 			channel->date = date;
 
 			if (streamAppVersion >= 2008007) {
-				channel->setFlags(ChannelDataFlags::from_raw(flags));
+				// Always zero in modern streams before News reused it.
+				const auto inNews = (oldForbidden == 1);
+				channel->setFlags(ChannelDataFlags::from_raw(flags)
+					| (inNews ? ChannelDataFlag::InNews : ChannelDataFlag()));
 			} else {
 				using Saved = MTPDchannel::Flag;
 				using Flag = ChannelDataFlag;

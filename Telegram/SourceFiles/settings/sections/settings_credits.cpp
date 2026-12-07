@@ -9,9 +9,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "api/api_credits.h"
 #include "api/api_earn.h"
+#include "api/api_filter_updates.h"
 #include "api/api_statistics.h"
 #include "base/call_delayed.h"
-#include "base/invoke_queued.h"
 #include "boxes/gift_credits_box.h"
 #include "boxes/gift_premium_box.h"
 #include "boxes/star_gift_box.h"
@@ -29,10 +29,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "info/channel_statistics/earn/earn_format.h"
 #include "info/channel_statistics/earn/earn_icons.h"
 #include "info/channel_statistics/earn/info_channel_earn_list.h"
-#include "info/info_memento.h"
 #include "info/settings/info_settings_widget.h"
 #include "info/statistics/info_statistics_list_controllers.h"
+#include "info/info_memento.h"
 #include "lang/lang_keys.h"
+#include "main/main_account.h"
 #include "main/main_session.h"
 #include "settings/sections/settings_main.h"
 #include "settings/sections/settings_premium_common.h"
@@ -47,29 +48,30 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/effects/premium_graphics.h"
 #include "ui/effects/premium_top_bar.h"
 #include "ui/layers/generic_box.h"
-#include "ui/painter.h"
-#include "ui/rect.h"
 #include "ui/text/custom_emoji_instance.h"
 #include "ui/text/format_values.h"
 #include "ui/text/text_custom_emoji.h"
 #include "ui/text/text_utilities.h"
-#include "ui/vertical_list.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/slider_natural_width.h"
 #include "ui/widgets/sliding_tabs.h"
 #include "ui/wrap/fade_wrap.h"
 #include "ui/wrap/slide_wrap.h"
 #include "ui/wrap/vertical_layout.h"
+#include "ui/painter.h"
+#include "ui/rect.h"
+#include "ui/vertical_list.h"
 #include "window/window_session_controller.h"
+
+#include "styles/style_channel_earn.h"
 #include "styles/style_chat.h"
 #include "styles/style_credits.h"
 #include "styles/style_giveaway.h"
 #include "styles/style_info.h"
 #include "styles/style_layers.h"
+#include "styles/style_menu_icons.h"
 #include "styles/style_premium.h"
 #include "styles/style_settings.h"
-#include "styles/style_menu_icons.h"
-#include "styles/style_channel_earn.h"
 
 namespace Settings {
 namespace {
@@ -78,7 +80,9 @@ using namespace Builder;
 
 void BuildCurrencyWithdrawalSection(
 	not_null<Ui::VerticalLayout*> content,
-	not_null<Window::SessionController*> controller);
+	not_null<Window::SessionController*> controller,
+	rpl::producer<CreditsAmount> availableUpdates,
+	Fn<void()> withdrawn);
 
 void BuildCreditsButtons(
 	SectionBuilder &builder,
@@ -93,8 +97,32 @@ void BuildCreditsSectionContent(
 	QPointer<Ui::SettingsButton> *statsButton,
 	QPointer<Ui::SettingsButton> *giftButton,
 	QPointer<Ui::SettingsButton> *earnButton,
+	Fn<void(not_null<Ui::VerticalLayout*>)> setupWithdrawal,
 	Fn<void(not_null<Ui::VerticalLayout*>)> setupSubscriptions,
 	Fn<void(not_null<Ui::VerticalLayout*>)> setupHistory);
+
+[[nodiscard]] std::optional<CreditsAmount> SelfTonAvailableBalance(
+		not_null<Main::Session*> session,
+		const MTPUpdates &updates) {
+	auto result = std::optional<CreditsAmount>();
+	Api::ForEachUpdate(updates, [&](const MTPUpdate &update) {
+		update.match([&](const MTPDupdateStarsRevenueStatus &data) {
+			if (peerFromMTP(data.vpeer()) != session->userPeerId()) {
+				return;
+			}
+			const auto &status = data.vstatus().data();
+			const auto current = CreditsAmountFromTL(
+				status.vcurrent_balance());
+			const auto available = CreditsAmountFromTL(
+				status.vavailable_balance());
+			if (current.ton() && available.ton()) {
+				result = available;
+			}
+		}, [](const auto &) {
+		});
+	});
+	return result;
+}
 
 class Credits : public Section<Credits> {
 public:
@@ -118,8 +146,11 @@ public:
 
 private:
 	void setupContent();
+	void setupWithdrawal(not_null<Ui::VerticalLayout*> container);
 	void setupHistory(not_null<Ui::VerticalLayout*> container);
 	void setupSubscriptions(not_null<Ui::VerticalLayout*> container);
+	void setupRevenueUpdates();
+	void revenueChanged();
 
 	void visibleTopBottomUpdated(
 		int visibleTop,
@@ -140,6 +171,8 @@ private:
 
 	rpl::event_stream<> _showBack;
 	rpl::event_stream<> _showFinished;
+	rpl::event_stream<CreditsAmount> _availableUpdates;
+	rpl::event_stream<> _revenueChanges;
 	rpl::variable<QString> _buttonText;
 
 	QPointer<Ui::SettingsButton> _statsButton;
@@ -162,6 +195,9 @@ Credits::Credits(
 		: Ui::GenerateStars(st::creditsBalanceStarHeight, 1)) {
 	controller->session().giftBoxStickersPacks().tonLoad();
 	setupContent();
+	if (_creditsType == CreditsType::Ton) {
+		setupRevenueUpdates();
+	}
 	SetupSectionSwipeBack(this, &_showBack);
 
 	controller->session().premiumPossibleValue(
@@ -196,6 +232,31 @@ void Credits::setStepDataReference(std::any &data) {
 		) | rpl::map_to(true);
 		_wrap = std::move(my->wrapValue);
 	}
+}
+
+void Credits::setupRevenueUpdates() {
+	const auto session = &controller()->session();
+	session->account().mtpUpdates(
+	) | rpl::on_next([=](const MTPUpdates &updates) {
+		const auto available = SelfTonAvailableBalance(session, updates);
+		if (available) {
+			_availableUpdates.fire_copy(*available);
+			revenueChanged();
+		}
+	}, lifetime());
+}
+
+void Credits::revenueChanged() {
+	_revenueChanges.fire({});
+	controller()->session().credits().tonLoad(true);
+}
+
+void Credits::setupWithdrawal(not_null<Ui::VerticalLayout*> container) {
+	BuildCurrencyWithdrawalSection(
+		container,
+		controller(),
+		_availableUpdates.events(),
+		crl::guard(this, [=] { revenueChanged(); }));
 }
 
 void Credits::setupSubscriptions(not_null<Ui::VerticalLayout*> container) {
@@ -280,13 +341,14 @@ void Credits::setupHistory(not_null<Ui::VerticalLayout*> container) {
 
 	Ui::AddSkip(content, st::lineWidth * 6);
 
+	const auto lists = content->add(object_ptr<Ui::VerticalLayout>(content));
 	const auto currency = (_creditsType == CreditsType::Ton);
 
 	const auto fill = [=](
+			not_null<Ui::VerticalLayout*> inner,
 			const Data::CreditsStatusSlice &fullSlice,
 			const Data::CreditsStatusSlice &inSlice,
 			const Data::CreditsStatusSlice &outSlice) {
-		const auto inner = content;
 		if (fullSlice.list.empty()) {
 			return;
 		}
@@ -411,21 +473,46 @@ void Credits::setupHistory(not_null<Ui::VerticalLayout*> container) {
 		inner->resizeToWidth(container->width());
 	};
 
-	const auto apiLifetime = content->lifetime().make_state<rpl::lifetime>();
-	{
+	const auto replace = [=](
+			const Data::CreditsStatusSlice &fullSlice,
+			const Data::CreditsStatusSlice &inSlice,
+			const Data::CreditsStatusSlice &outSlice) {
+		const auto failed = [](const Data::CreditsStatusSlice &slice) {
+			return slice.list.empty()
+				&& !slice.allLoaded
+				&& slice.token.isEmpty();
+		};
+		const auto rendered = (lists->count() > 0);
+		if (failed(fullSlice)
+			|| (rendered && (failed(inSlice) || failed(outSlice)))) {
+			return;
+		}
+		fill(
+			lists->add(object_ptr<Ui::VerticalLayout>(lists)),
+			fullSlice,
+			inSlice,
+			outSlice);
+		while (lists->count() > 1) {
+			delete lists->widgetAt(0);
+		}
+	};
+
+	const auto requests = content->lifetime().make_state<rpl::lifetime>();
+	const auto load = [=] {
+		requests->destroy();
 		using Api = Api::CreditsHistory;
 		constexpr auto kFirstPageLimit = 20;
-		const auto apiFull = apiLifetime->make_state<Api>(
+		const auto apiFull = requests->make_state<Api>(
 			self,
 			true,
 			true,
 			currency);
-		const auto apiIn = apiLifetime->make_state<Api>(
+		const auto apiIn = requests->make_state<Api>(
 			self,
 			true,
 			false,
 			currency);
-		const auto apiOut = apiLifetime->make_state<Api>(
+		const auto apiOut = requests->make_state<Api>(
 			self,
 			false,
 			true,
@@ -433,11 +520,15 @@ void Credits::setupHistory(not_null<Ui::VerticalLayout*> container) {
 		apiFull->request({}, [=](Data::CreditsStatusSlice fullSlice) {
 			apiIn->request({}, [=](Data::CreditsStatusSlice inSlice) {
 				apiOut->request({}, [=](Data::CreditsStatusSlice outSlice) {
-					fill(fullSlice, inSlice, outSlice);
-					InvokeQueued(container, [=] { apiLifetime->destroy(); });
+					replace(fullSlice, inSlice, outSlice);
 				}, kFirstPageLimit);
 			}, kFirstPageLimit);
 		}, kFirstPageLimit);
+	};
+	load();
+	if (currency) {
+		_revenueChanges.events(
+		) | rpl::on_next(load, content->lifetime());
 	}
 }
 
@@ -596,6 +687,9 @@ void Credits::setupContent() {
 	}
 	Ui::AddSkip(content, st::lineWidth * 4);
 
+	const auto setupWithdraw = [=](not_null<Ui::VerticalLayout*> container) {
+		setupWithdrawal(container);
+	};
 	const auto setupSubs = [=](not_null<Ui::VerticalLayout*> container) {
 		setupSubscriptions(container);
 	};
@@ -624,6 +718,7 @@ void Credits::setupContent() {
 			statsButton,
 			giftButton,
 			earnButton,
+			setupWithdraw,
 			setupSubs,
 			setupHist);
 	};
@@ -781,14 +876,29 @@ class Currency {
 
 void BuildCurrencyWithdrawalSection(
 		not_null<Ui::VerticalLayout*> content,
-		not_null<Window::SessionController*> controller) {
+		not_null<Window::SessionController*> controller,
+		rpl::producer<CreditsAmount> availableUpdates,
+		Fn<void()> withdrawn) {
 	using namespace Info::ChannelEarn;
 	const auto self = controller->session().user();
 
-	const auto fill = [=](
-			not_null<Ui::VerticalLayout*> container,
-			CreditsAmount value,
-			float64 multiplier) {
+	struct State {
+		rpl::variable<CreditsAmount> available;
+		rpl::event_stream<> withdrawals;
+		float64 multiplier = 0.;
+		uint64 revision = 0;
+		bool loaded = false;
+		bool filled = false;
+		rpl::lifetime apiLifetime;
+	};
+	const auto wrap = content->add(
+		object_ptr<Ui::SlideWrap<Ui::VerticalLayout>>(
+			content,
+			object_ptr<Ui::VerticalLayout>(content)));
+	wrap->toggle(false, anim::type::instant);
+	const auto state = wrap->lifetime().make_state<State>();
+
+	const auto fill = [=](not_null<Ui::VerticalLayout*> container) {
 		Ui::AddSkip(container);
 		Ui::AddSkip(container);
 
@@ -806,12 +916,14 @@ void BuildCurrencyWithdrawalSection(
 				-m.top(),
 				m.right(),
 				m.bottom());
-			AddEmojiToMajor(majorLabel, rpl::single(value), {}, p);
+			AddEmojiToMajor(majorLabel, state->available.value(), {}, p);
 		}
 		majorLabel->setAttribute(Qt::WA_TransparentForMouseEvents);
 		const auto minorLabel = Ui::CreateChild<Ui::FlatLabel>(
 			labels,
-			MinorPart(value),
+			state->available.value() | rpl::map([](CreditsAmount value) {
+				return MinorPart(value);
+			}),
 			st::channelEarnBalanceMinorLabel);
 		minorLabel->setAttribute(Qt::WA_TransparentForMouseEvents);
 		rpl::combine(
@@ -833,10 +945,13 @@ void BuildCurrencyWithdrawalSection(
 		Ui::ToggleChildrenVisibility(labels, true);
 
 		Ui::AddSkip(container);
+		const auto multiplier = state->multiplier;
 		container->add(
 			object_ptr<Ui::FlatLabel>(
 				container,
-				ToUsd(value, multiplier, 0),
+				state->available.value() | rpl::map([=](CreditsAmount v) {
+					return ToUsd(v, multiplier, 0);
+				}),
 				st::channelEarnOverviewSubMinorLabel),
 			style::al_top);
 
@@ -854,7 +969,7 @@ void BuildCurrencyWithdrawalSection(
 
 		const auto label = Ui::CreateChild<Ui::FlatLabel>(
 			button,
-			tr::lng_channel_earn_balance_button(tr::now),
+			tr::lng_credits_currency_withdraw_button(tr::now),
 			st::channelEarnSemiboldLabel);
 		label->setTextColorOverride(stButton.textFg->c);
 		label->setAttribute(Qt::WA_TransparentForMouseEvents);
@@ -879,39 +994,59 @@ void BuildCurrencyWithdrawalSection(
 			Qt::WA_TransparentForMouseEvents,
 			!withdrawalEnabled);
 
-		Api::HandleWithdrawalButton(
-			{ .currencyReceiver = self },
+		Api::HandleWalletWithdrawalButton(
+			controller,
 			button,
-			controller->uiShow());
+			[=] { return state->available.current(); },
+			[=] { state->withdrawals.fire({}); });
 		Ui::ToggleChildrenVisibility(button, true);
 
 		Ui::AddSkip(container);
 		Ui::AddSkip(container);
 		Ui::AddSkip(container);
-		Ui::AddDividerText(
-			container,
-			tr::lng_credits_currency_summary_subtitle());
+		Ui::AddDivider(container);
 		Ui::AddSkip(container);
 	};
 
-	const auto wrap = content->add(
-		object_ptr<Ui::SlideWrap<Ui::VerticalLayout>>(
-			content,
-			object_ptr<Ui::VerticalLayout>(content)));
-	const auto apiLifetime = wrap->lifetime().make_state<rpl::lifetime>();
-	const auto api = apiLifetime->make_state<Api::EarnStatistics>(self);
-	wrap->toggle(false, anim::type::instant);
-	api->request() | rpl::on_error_done([] {
-	}, [=] {
-		if (!api->data().availableBalance.empty()) {
-			wrap->toggle(true, anim::type::normal);
-			fill(
-				wrap->entity(),
-				api->data().availableBalance,
-				api->data().usdRate);
+	const auto refresh = [=] {
+		const auto zero = CreditsAmount(0, CreditsType::Ton);
+		const auto shown = (state->available.current() > zero);
+		wrap->toggle(shown, anim::type::normal);
+		if (shown && !state->filled) {
+			state->filled = true;
+			fill(wrap->entity());
 			content->resizeToWidth(content->width());
 		}
-	}, *apiLifetime);
+	};
+	const auto load = [=] {
+		const auto revision = state->revision;
+		state->apiLifetime.destroy();
+		const auto api = state->apiLifetime.make_state<Api::EarnStatistics>(
+			self);
+		api->request() | rpl::on_error_done([] {
+		}, [=] {
+			if (state->revision == revision) {
+				state->available = api->data().availableBalance;
+			}
+			state->multiplier = api->data().usdRate;
+			state->loaded = true;
+			refresh();
+		}, state->apiLifetime);
+	};
+	std::move(
+		availableUpdates
+	) | rpl::on_next([=](CreditsAmount available) {
+		++state->revision;
+		state->available = available;
+		if (state->loaded) {
+			refresh();
+		}
+	}, wrap->lifetime());
+	state->withdrawals.events() | rpl::on_next([=] {
+		withdrawn();
+		load();
+	}, wrap->lifetime());
+	load();
 }
 
 void BuildCreditsButtons(
@@ -987,13 +1122,14 @@ void BuildCreditsSectionContent(
 		QPointer<Ui::SettingsButton> *statsButton,
 		QPointer<Ui::SettingsButton> *giftButton,
 		QPointer<Ui::SettingsButton> *earnButton,
+		Fn<void(not_null<Ui::VerticalLayout*>)> setupWithdrawal,
 		Fn<void(not_null<Ui::VerticalLayout*>)> setupSubscriptions,
 		Fn<void(not_null<Ui::VerticalLayout*>)> setupHistory) {
 	BuildCreditsButtons(builder, isCurrency, statsButton, giftButton, earnButton);
 
 	if (isCurrency) {
-		builder.add([](const WidgetContext &ctx) {
-			BuildCurrencyWithdrawalSection(ctx.container, ctx.controller);
+		builder.add([=](const WidgetContext &ctx) {
+			setupWithdrawal(ctx.container);
 			return SectionBuilder::WidgetToAdd{};
 		});
 	}

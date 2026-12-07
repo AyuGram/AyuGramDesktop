@@ -15,6 +15,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/painter.h"
 #include "ui/ui_utility.h"
 #include "wallet/wallet_card_angle.h"
+
 #include "styles/style_chat.h"
 #include "styles/style_chat_style.h"
 #include "styles/style_dialogs.h"
@@ -1656,7 +1657,7 @@ void FillComplexEllipse(
 		QPainter &p,
 		not_null<const ChatStyle*> st,
 		QRect rect) {
-	PainterHighQualityEnabler hq(p);
+	auto hq = PainterHighQualityEnabler(p);
 	p.setPen(Qt::NoPen);
 	p.setBrush(st->msgSelectOverlay());
 	p.drawEllipse(rect);

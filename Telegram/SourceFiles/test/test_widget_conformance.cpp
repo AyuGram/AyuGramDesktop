@@ -30,9 +30,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "test/test_widget_conformance_actions.h"
 #include "test/test_widget_conformance_bridge.h"
 #include "test/test_widget_conformance_context.h"
+#include "test/test_widget_conformance_death.h"
 #include "test/test_widget_conformance_hosts.h"
-#include "test/test_widget_conformance_paint_policy.h"
 #include "test/test_widget_conformance_pictures.h"
+#include "test/test_widget_conformance_profile.h"
 #include "test/test_widget_conformance_state.h"
 #include "test/test_widget_conformance_stop.h"
 #include "test/test_widget_fixture.h"
@@ -68,14 +69,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtWidgets/QApplication>
 #include <QtWidgets/QTextEdit>
 #include <QtWidgets/QWidget>
-
-#include <rpl/lifetime.h>
-
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <memory>
 #include <optional>
+#include <rpl/lifetime.h>
 #include <string>
 #include <vector>
 
@@ -721,7 +720,7 @@ namespace {
 	for (const auto &width : object.value(u"widths"_q).toArray()) {
 		widthListed = widthListed || (width.toDouble() == double(kWidth));
 	}
-	if (!widthListed) {
+	if (!widthListed && !ProfileSurface(object)) {
 		problems.push_back(
 			u"widths does not list %1"_q.arg(NumberText(kWidth)));
 	}
@@ -923,14 +922,15 @@ void AddRun(ConformanceState &state, int index, const QString &theme) {
 			});
 		}
 	}
+	PrepareProfileRun(test, run);
 	state.runs.push_back(std::move(run));
 }
 
 // For each selected theme, light first, every selected entry in manifest
 // order: an auto entry in both themes but its permanent omissions, a visual
-// entry only in its own themes. A well-formed run whose message context
-// this launch's chat cannot host, by its id's category, is omitted for a
-// launch on a fitting chat (|elsewhere|); nothing reads the account here.
+// entry only in its own themes. A well-formed run this launch cannot host
+// (ElsewhereReason()) is omitted for a launch that can (|elsewhere|);
+// nothing reads the account here.
 void SelectRuns(ConformanceState &state) {
 	const auto &args = state.args;
 	for (const auto &theme : args.themes) {
@@ -978,7 +978,7 @@ void SelectRuns(ConformanceState &state) {
 			}
 			const auto permanent = PermanentOmission(test, theme);
 			const auto partition = (permanent.isEmpty() && test.error.isEmpty())
-				? ChatPartition(test, args.chat)
+				? ElsewhereReason(test, args)
 				: QString();
 			if (permanent.isEmpty() && partition.isEmpty()) {
 				AddRun(state, i, theme);
@@ -1136,13 +1136,13 @@ void CaptureEnvironment(ConformanceState &state) {
 	const auto requested = 2 * matrix.autoTests;
 	const auto full = requested - matrix.permanentAuto;
 	auto result = QStringList();
-	result.push_back(u"auto: %1 light + %2 dark = %3 runs, each at %4 CSS "
-		u"px. The requested matrix is every auto test of the manifest in "
+	result.push_back(u"auto: %1 light + %2 dark = %3 runs, %4. The "
+		u"requested matrix is every auto test of the manifest in "
 		u"both themes: %5 x 2 = %6 runs."_q.arg(
 			NumberText(matrix.autoLight),
 			NumberText(matrix.autoDark),
 			NumberText(matrix.autoLight + matrix.autoDark),
-			NumberText(kWidth),
+			RunWidthsText(state, kWidth),
 			NumberText(matrix.autoTests),
 			NumberText(requested)));
 	for (const auto &omitted : state.omitted) {
@@ -1214,15 +1214,26 @@ void CaptureEnvironment(ConformanceState &state) {
 		u"each snapshot."_q.arg(NumberText(kCropScale)));
 	result.push_back(u"an entry with stops waits for its widget's death, "
 		u"never for done, as CLIENTS.md's step 4 asks: its result wait ends "
-		u"only at a fatal frozen notice, a stopped or failed runtime, the "
-		u"message gone or the %1 s bound. Its dead is the reason of the "
-		u"\"Died: \" line of its host's final or fresh runtime summary, "
-		u"WidgetDiagnostics::dead verbatim but cut at 240 characters, or, "
-		u"for a stop the desktop decided itself (a paint bound), which no "
-		u"host death carries, RendererCore's stop reason cut the same way, "
-		u"read in the log stage; a stop run that died with neither carries "
-		u"the runner refusal stop-reason-unmeasured. report.mjs alone judges "
-		u"whether dead starts with the entry's stops."_q.arg(
+		u"only at a charged death (a fatal frozen notice, or for a widget "
+		u"hosted in the widget helper a work's final charge), a stopped or "
+		u"failed runtime, the message gone or the %1 s bound. Its dead is "
+		u"the reason of the \"Died: \" line of its host's final or fresh "
+		u"runtime summary, WidgetDiagnostics::dead verbatim but cut at 240 "
+		u"characters, or, for a stop the desktop decided itself (a paint "
+		u"bound), which no host death carries, RendererCore's stop reason "
+		u"cut the same way, read in the log stage; a stop run that died "
+		u"with neither carries the runner refusal stop-reason-unmeasured. "
+		u"A widget hosted in the widget helper dies only of a charge the "
+		u"runtime made of one of its works, read again from the final "
+		u"reading after the removal (also when its log stage was skipped), "
+		u"and its summary's \"Died: \" line, which every host of an ended "
+		u"helper prints, gives its dead only through the record of the "
+		u"work a fresh or final summary was sampled from "
+		u"(log.summaryWork), never through the desktop's own stop: a "
+		u"stalled run's or a refusal's recorded reason, an ordinary "
+		u"death's own line; a charge with no such cause has the dead "
+		u"\"charged, reason unmeasured\". report.mjs alone judges whether "
+		u"dead starts with the entry's stops."_q.arg(
 			NumberText(kResultBound / 1000)));
 	auto uncaptioned = QStringList();
 	for (const auto &test : state.tests) {
@@ -1230,7 +1241,7 @@ void CaptureEnvironment(ConformanceState &state) {
 			uncaptioned.push_back(test.id);
 		}
 	}
-	result.push_back(u"every run's message but those of the manifest's "
+	result.push_back(u"chat runs: every run's message but those of the "
 		u"safeArea entries ([%1]) has its manifest id as its text, the "
 		u"caption below the widget, so the desktop itself gives its host "
 		u"CLIENTS.md's all-0 content safe area and draws the time in the "
@@ -1240,7 +1251,8 @@ void CaptureEnvironment(ConformanceState &state) {
 		u"safeArea.applied is the content safe area each construction of the "
 		u"run's host got, and safeArea.caption the text (null for none); the "
 		u"manifest's safeArea numbers are its reference picture's, not "
-		u"expectations. A run that is no safeArea entry and got a nonzero area "
+		u"expectations. A chat run that is no safeArea entry and got "
+		u"a nonzero area "
 		u"carries safe-area-not-zero, and a loaded run without a reading "
 		u"safe-area-unmeasured. Every run's host is watched with an empty "
 		u"override, which changes no option; with the watch's onChange set, "
@@ -1290,7 +1302,14 @@ void CaptureEnvironment(ConformanceState &state) {
 		{ u"violations"_q, r.violations },
 		{ u"ackQueries"_q, r.ackQueries },
 		{ u"ackResults"_q, r.ackResults },
+		{ u"renderedHosts"_q, r.renderedHosts },
 		{ u"fatalFrozen"_q, r.fatalFrozen },
+		{ u"hostedSelected"_q, r.hostedSelected },
+		{ u"hostedFinal"_q, r.hostedFinal },
+		{ u"desktopCharges"_q, r.desktopCharges },
+		{ u"sparedRuns"_q, r.sparedRuns },
+		{ u"unaffectedRuns"_q, r.unaffectedRuns },
+		{ u"counts"_q, WidgetTapCounts(r) },
 	};
 }
 
@@ -1370,7 +1389,12 @@ void CaptureEnvironment(ConformanceState &state) {
 		{ u"received"_q, log.received },
 		{ u"chars"_q, log.chars },
 		{ u"summaryChars"_q, int(log.summary.size()) },
+		{ u"summaryWork"_q, QString::number(run.summaryWork) },
+		{ u"summaryOwn"_q, run.summaryOwn },
 		{ u"deathLine"_q, run.deathLine },
+		{ u"deathMeasured"_q, run.deathMeasured },
+		{ u"desktopStop"_q, run.desktopStop },
+		{ u"sampledRun"_q, SampledRunValue(run) },
 		{ u"summary"_q, run.summaryRead
 			? QJsonValue(ConformanceSummaryObject(run.summary))
 			: QJsonValue(QJsonValue::Null) },
@@ -1455,11 +1479,6 @@ void CaptureEnvironment(ConformanceState &state) {
 			{ u"detail"_q, refusal.detail },
 		});
 	}
-	const auto dead = !run.died
-		? QJsonValue(QJsonValue::Null)
-		: run.dead.isEmpty()
-		? QJsonValue(u"died, reason not observed"_q)
-		: QJsonValue(run.dead);
 	const auto &reported = ReportedResult(run);
 	auto resultObject = ResultObject(reported);
 	resultObject.insert(u"retained"_q, (&reported != &run.result));
@@ -1468,7 +1487,7 @@ void CaptureEnvironment(ConformanceState &state) {
 		{ u"theme"_q, run.theme },
 		{ u"width"_q, (run.width > 0) ? run.width : kWidth },
 		{ u"loaded"_q, run.loaded },
-		{ u"dead"_q, dead },
+		{ u"dead"_q, DeadValue(run) },
 		{ u"checks"_q, reported.present ? reported.checks : QJsonArray() },
 		{ u"stages"_q, stages },
 		{ u"observed"_q, host.observed },
@@ -1539,13 +1558,14 @@ void CaptureEnvironment(ConformanceState &state) {
 [[nodiscard]] QJsonArray OmittedArray(const ConformanceState &state) {
 	auto result = QJsonArray();
 	for (const auto &omitted : state.omitted) {
-		result.push_back(QJsonObject{
+		const auto entry = QJsonObject{
 			{ u"id"_q, omitted.id },
 			{ u"theme"_q, omitted.theme },
 			{ u"width"_q, kWidth },
 			{ u"reason"_q, omitted.reason },
 			{ u"elsewhere"_q, omitted.elsewhere },
-		});
+		};
+		result.push_back(ProfileOmittedEntry(state, omitted, entry));
 	}
 	return result;
 }
@@ -1885,6 +1905,7 @@ void PrepareOutput(ConformanceState &state) {
 	cut.progress = u"injected"_q;
 	control.runs.push_back(std::move(done));
 	control.runs.push_back(std::move(cut));
+	control.runs.push_back(ProfileModelRun());
 	control.omitted.push_back({
 		.id = u"auto/z"_q,
 		.theme = u"dark"_q,
@@ -1912,7 +1933,7 @@ void PrepareOutput(ConformanceState &state) {
 	const auto staged = (stages.size() == 2);
 	const auto cropped = staged ? stages[0].toObject() : QJsonObject();
 	const auto refused = staged ? stages[1].toObject() : QJsonObject();
-	const auto modelled = (runs.size() == 1)
+	const auto modelled = (runs.size() == 2)
 		&& (entry.value(u"id"_q).toString() == u"auto/x"_q)
 		&& entry.value(u"theme"_q).isString()
 		&& entry.value(u"width"_q).isDouble()
@@ -1984,6 +2005,7 @@ void PrepareOutput(ConformanceState &state) {
 			{ u"omittedRuns"_q, file.value(u"omittedRuns"_q) },
 			{ u"notes"_q, notes },
 		})));
+	rows.push_back(CheckProfileRecord(file));
 	return rows;
 }
 
@@ -2208,22 +2230,28 @@ void PrepareOutput(ConformanceState &state) {
 // Defined with the totals, which it controls.
 [[nodiscard]] WidgetOpsSelfCheckRow CheckTotalsCoverage();
 
-// The tap's own scanner checks, the played bot's, the tap's probe-fixture
-// checks, the pin's paint-policy fixture rows, then the pure result
-// reader, summary reader, observation, run file, message context and bot
-// table, selection, host reading, desktop stop, picture and totals
-// controls; every row is one Check.
+// |row| as one Check, counted among the self-check's rows and, failing,
+// named among its failures.
+void TakeSelfCheckRow(
+		ConformanceState &state,
+		const WidgetOpsSelfCheckRow &row) {
+	Check(row.passed, row.name, row.details);
+	++state.selfCheckRows;
+	if (!row.passed) {
+		state.selfCheckFailed.push_back(row.name);
+	}
+}
+
+// The tap's own scanner checks but its exchange leg, which the stage plays
+// apart (TakeExchangeRows()), the played bot's, the tap's probe-fixture
+// checks, then the pure result reader, summary reader, observation, run
+// file, message context and bot table, selection, host reading, death
+// reading, picture and totals controls; every row is one Check.
 void RunSelfChecks(ConformanceState &state) {
-	auto failed = QStringList();
-	auto count = 0;
 	const auto take = [&](const WidgetOpsSelfCheckRow &row) {
-		Check(row.passed, row.name, row.details);
-		++count;
-		if (!row.passed) {
-			failed.push_back(row.name);
-		}
+		TakeSelfCheckRow(state, row);
 	};
-	auto scanner = RunWidgetOpsSelfCheck();
+	auto scanner = RunWidgetOpsSelfCheck(WidgetOpsExchangeLeg::Apart);
 	for (const auto &row : scanner.rows) {
 		take(row);
 	}
@@ -2243,9 +2271,6 @@ void RunSelfChecks(ConformanceState &state) {
 			take(row);
 		}
 	}
-	for (const auto &row : RunPaintPolicyFixture(state.args.package)) {
-		take(row);
-	}
 	for (const auto &row : CheckResultReader()) {
 		take(row);
 	}
@@ -2262,8 +2287,9 @@ void RunSelfChecks(ConformanceState &state) {
 		take(SelfCheckRow(row.passed, row.name, row.details));
 	}
 	take(CheckSelection());
+	take(CheckProfileSelection({ ParseTest, SelectRuns, RunFileObject }));
 	take(CheckHostReadings());
-	for (const auto &row : RunDesktopStopCheck()) {
+	for (const auto &row : RunDeathReadingCheck()) {
 		take(SelfCheckRow(row.passed, row.name, row.details));
 	}
 	for (const auto &row : RunPictureCheck()) {
@@ -2271,8 +2297,16 @@ void RunSelfChecks(ConformanceState &state) {
 	}
 	take(CheckRunFileHost());
 	take(CheckTotalsCoverage());
-	state.selfCheckRows = count;
-	state.selfCheckFailed = failed;
+}
+
+// The scanner's exchange leg's |rows|, once its thread has played them,
+// each as RunSelfChecks() takes its rows; the self-check is then done.
+void TakeExchangeRows(
+		ConformanceState &state,
+		const std::vector<WidgetOpsSelfCheckRow> &rows) {
+	for (const auto &row : rows) {
+		TakeSelfCheckRow(state, row);
+	}
 	state.selfChecked = true;
 }
 
@@ -2335,8 +2369,11 @@ void ReadChatFocus(ConformanceRun &run) {
 // ---------------------------------------------------------------------
 // One run.
 
+// The host's post-load query and the renderer's answer, or for a hosted
+// host its own rendered acknowledgment, which a Release harness sees.
 [[nodiscard]] bool HostLoaded(const WidgetOpsReading &reading) {
-	return (reading.ackQueries > 0) && (reading.ackResults > 0);
+	return ((reading.ackQueries > 0) && (reading.ackResults > 0))
+		|| (reading.renderedHosts > 0);
 }
 
 // A group run is refused, never injected, when the loaded chat turns out
@@ -2403,20 +2440,14 @@ void CheckInjected(const ConformanceState &state, ConformanceRun &run) {
 	return (wait == ResultWait::Initial) ? kResultBound : kDoneBound;
 }
 
-[[nodiscard]] QString DeathText(bool frozen) {
-	return frozen
-		? u"the host sent a fatal frozen notice"_q
-		: u"the runtime stopped the widget"_q;
-}
-
 void StartResultWait(ConformanceRun &run) {
 	run.progress = u"waiting for the result"_q;
 	const auto shown = run.loadShow.get();
-	if (!shown || !shown->shown()) {
+	if (shown && !shown->shown()) {
 		AddRefusal(
 			run,
 			u"load-show-refused"_q,
-			(shown && shown->finished)
+			shown->finished
 				? (ChatListShowRefusalName(shown->refusal)
 					+ u" - "_q
 					+ shown->reason)
@@ -2434,7 +2465,7 @@ void StartResultWait(ConformanceRun &run) {
 	RefreshResult(run);
 	auto &message = *run.message;
 	const auto reading = ReadWidgetOps(*message.tap);
-	const auto runtime = FixtureOwnRuntime(*state.fixture, message.id);
+	const auto runtime = RunRuntime(state, run);
 	const auto current = runtime ? runtime->state() : RuntimeState::Idle;
 	const auto &result = run.result;
 	message.wait.details = u"status=[%1] present=%2 error=[%3] generation=%4 "
@@ -2445,13 +2476,16 @@ void StartResultWait(ConformanceRun &run) {
 			NumberText(result.generation),
 			NumberText(result.updates),
 			runtime ? RuntimeStateName(current) : u"no-runtime"_q)
-		+ u" ackQueries=%1 ackResults=%2 frozen=%3"_q.arg(
-			NumberText(reading.ackQueries),
-			NumberText(reading.ackResults),
-			NumberText(reading.fatalFrozen));
+		+ u" ackQueries=%1 ackResults=%2 rendered=%3 frozen=%4 "
+			u"desktopCharges=%5"_q.arg(
+				NumberText(reading.ackQueries),
+				NumberText(reading.ackResults),
+				NumberText(reading.renderedHosts),
+				NumberText(reading.fatalFrozen),
+				NumberText(reading.desktopCharges));
 	return WantedStatus(state, run, wait)
-		|| (reading.fatalFrozen > 0)
-		|| !WidgetFixtureItem(*state.fixture, message.id)
+		|| WidgetTapCharged(reading)
+		|| !RunHostPresent(state, run)
 		|| (current == RuntimeState::Stopped)
 		|| (current == RuntimeState::Failed)
 		|| FixtureBoundReached(message.wait, WaitBound(wait));
@@ -2462,14 +2496,14 @@ void StartResultWait(ConformanceRun &run) {
 		const ConformanceState &state,
 		const ConformanceRun &run,
 		ResultWait wait,
-		bool frozen,
+		bool charged,
 		const Tgw::Runtime *runtime) {
 	const auto current = runtime ? runtime->state() : RuntimeState::Idle;
 	return WantedStatus(state, run, wait)
 		? run.result.status
-		: frozen
+		: charged
 		? u"died"_q
-		: !WidgetFixtureItem(*state.fixture, run.message->id)
+		: !RunHostPresent(state, run)
 		? u"gone"_q
 		: !runtime
 		? u"no-runtime"_q
@@ -2484,6 +2518,9 @@ void StartResultWait(ConformanceRun &run) {
 // is not kWidth and a scheme that is not the run's theme are measured
 // runner refusals, never conditions waited for.
 void ReadView(const ConformanceState &state, ConformanceRun &run) {
+	if (run.profile) {
+		return ReadProfilePage(run);
+	}
 	auto &view = run.view;
 	view = ViewReading();
 	view.read = true;
@@ -2529,19 +2566,15 @@ void ReadView(const ConformanceState &state, ConformanceRun &run) {
 			u"the widget loaded, but its runtime showed no core to read "
 				u"the width of"_q);
 	}
-	if (!view.scheme.isEmpty() && (view.scheme != run.theme)) {
-		AddRefusal(
-			run,
-			u"scheme-mismatch"_q,
-			u"the renderer was given the [%1] scheme in a %2 run"_q.arg(
-				view.scheme,
-				run.theme));
-	} else if (view.scheme.isEmpty() && run.loaded && !run.died) {
-		AddRefusal(
-			run,
-			u"scheme-unmeasured"_q,
-			u"the widget loaded, but its newest host's renderer has no "
-				u"scheme reading"_q);
+	const auto target = run.theme.toStdString();
+	const auto theme = CheckWidgetTheme(latest, target);
+	const auto detail = QString::fromStdString(theme.detail);
+	if (theme.verdict == WidgetThemeVerdict::Wrong) {
+		AddRefusal(run, u"scheme-mismatch"_q, detail);
+	} else if ((theme.verdict == WidgetThemeVerdict::Unobserved)
+		&& run.loaded
+		&& !run.died) {
+		AddRefusal(run, u"scheme-unmeasured"_q, detail);
 	}
 }
 
@@ -2549,24 +2582,24 @@ void RecordResult(const ConformanceState &state, ConformanceRun &run) {
 	RefreshResult(run);
 	auto &message = *run.message;
 	const auto reading = ReadWidgetOps(*message.tap);
-	const auto runtime = FixtureOwnRuntime(*state.fixture, message.id);
+	const auto runtime = RunRuntime(state, run);
 	const auto current = runtime ? runtime->state() : RuntimeState::Idle;
-	const auto frozen = (reading.fatalFrozen > 0);
+	const auto charged = WidgetTapCharged(reading);
 	const auto stopped = runtime && (current == RuntimeState::Stopped);
 	run.resultMs = crl::now() - message.wait.started;
 	run.runtimeState = runtime
 		? RuntimeStateName(current)
 		: u"no-runtime"_q;
 	run.loaded = HostLoaded(reading);
-	run.died = frozen || stopped;
+	run.died = charged || stopped;
 	if (run.died) {
-		run.dead = DeathText(frozen);
+		run.dead = DeathPlaceholder(charged);
 	}
 	run.resultOutcome = WaitOutcome(
 		state,
 		run,
 		ResultWait::Initial,
-		frozen,
+		charged,
 		runtime);
 	run.progress = u"result: "_q + run.resultOutcome;
 	ReadView(state, run);
@@ -2579,51 +2612,31 @@ void RecordDone(const ConformanceState &state, ConformanceRun &run) {
 	RefreshResult(run);
 	auto &message = *run.message;
 	const auto reading = ReadWidgetOps(*message.tap);
-	const auto runtime = FixtureOwnRuntime(*state.fixture, message.id);
-	const auto frozen = (reading.fatalFrozen > 0);
+	const auto runtime = RunRuntime(state, run);
+	const auto charged = WidgetTapCharged(reading);
 	const auto stopped = runtime
 		&& (runtime->state() == RuntimeState::Stopped);
 	run.doneMs = crl::now() - message.wait.started;
 	run.loaded = run.loaded || HostLoaded(reading);
-	if (!run.died && (frozen || stopped)) {
+	if (!run.died && (charged || stopped)) {
 		run.died = true;
-		run.dead = DeathText(frozen);
+		run.dead = DeathPlaceholder(charged);
 	}
 	run.doneOutcome = WaitOutcome(
 		state,
 		run,
 		ResultWait::AfterActions,
-		frozen,
+		charged,
 		runtime);
 	run.progress = u"after the actions: "_q + run.doneOutcome;
-}
-
-// The "Died: " line Summarize() puts first, read only from a summary of
-// the host the log was requested for. "terminated" is the runtime's own
-// retirement, not a death. True when it took the host's reason.
-[[nodiscard]] bool ReadDeath(ConformanceRun &run) {
-	const auto &log = run.message->log;
-	const auto own = (log.summaryState == WidgetLogSummary::Fresh)
-		|| (log.summaryState == WidgetLogSummary::Final);
-	const auto first = own
-		? log.summary.section(QChar('\n'), 0, 0)
-		: QString();
-	if (!first.startsWith(u"Died: "_q)) {
-		return false;
-	}
-	run.deathLine = first;
-	const auto reason = first.mid(6).trimmed();
-	if (reason == u"terminated"_q) {
-		return false;
-	}
-	run.died = true;
-	run.dead = reason;
-	return true;
 }
 
 // The card's height in CSS px, CLIENTS.md's end bubble height, while the
 // list's own view still shows it, and the core's content height beside it.
 void ReadHeight(const ConformanceState &state, ConformanceRun &run) {
+	if (run.profile) {
+		return ReadProfileHeight(run);
+	}
 	const auto view = FixtureOwnView(*state.fixture, run.message->id);
 	const auto card = view ? WidgetCardLocal(view) : QRect();
 	if (!card.isEmpty()) {
@@ -2655,35 +2668,27 @@ void ReadBridgeAndErrors(ConformanceRun &run, int hosts) {
 
 void RecordLog(const ConformanceState &state, ConformanceRun &run) {
 	auto &message = *run.message;
-	FinishRuntimeLog(*state.fixture, message);
+	const auto runtime = RunRuntime(state, run);
+	FinishRuntimeLog(message, runtime);
 	RefreshResult(run);
 	const auto reading = ReadWidgetOps(*message.tap);
 	run.loaded = run.loaded || HostLoaded(reading);
-	if ((reading.fatalFrozen > 0) && !run.died) {
-		run.died = true;
-		run.dead = DeathText(true);
-	}
 	// A stop the desktop decided itself may come after RecordDone().
-	const auto desktopStop = ReadDeath(run)
-		? QString()
-		: ReadDesktopStop(*state.fixture, message, reading.fatalFrozen);
-	if (!desktopStop.isEmpty()) {
-		run.died = true;
-		run.dead = desktopStop;
-	}
+	ReadDeath(
+		run,
+		message.log,
+		reading,
+		ReadDesktopStop(runtime, message, reading.fatalFrozen));
 	ReadSafeAreas(run);
 	const auto &test = state.tests[run.test];
-	for (const auto &refusal : {
-			SafeAreaRefusal(test.safeArea, run.safeAreas, run.loaded),
-			StopRefusal(
-				test.stops,
-				run.died,
-				run.deathLine,
-				!desktopStop.isEmpty()) }) {
-		if (!refusal.name.isEmpty()) {
-			AddRefusal(run, refusal.name, refusal.detail);
-		}
+	const auto refusal = SafeAreaRefusal(
+		test.safeArea || test.profile,
+		run.safeAreas,
+		run.loaded);
+	if (!refusal.name.isEmpty()) {
+		AddRefusal(run, refusal.name, refusal.detail);
 	}
+	RefuseUnmeasuredStop(run, test.stops);
 	ReadHeight(state, run);
 	ReadBridgeAndErrors(run, reading.factoriesSelected);
 	run.measured = true;
@@ -2693,6 +2698,8 @@ void RecordLog(const ConformanceState &state, ConformanceRun &run) {
 		{ u"run"_q, run.key },
 		{ u"source"_q, log.source },
 		{ u"summaryState"_q, SummaryStateName(log.summaryState) },
+		{ u"summaryWork"_q, QString::number(run.summaryWork) },
+		{ u"deathLine"_q, run.deathLine },
 		{ u"summary"_q, ConformanceSummaryObject(run.summary) },
 		{ u"pending"_q, log.pending },
 		{ u"waitedMs"_q, qint64(crl::now() - message.wait.started) },
@@ -2703,8 +2710,10 @@ void RecordLog(const ConformanceState &state, ConformanceRun &run) {
 }
 
 // The final reading once the hosts finished, or the bound; a run is
-// complete only with that reading final. Hosts that did not finish stop
-// every later injection.
+// complete only with that reading final, and its death is read again from
+// it (ReconcileDeath()) before its row, also when a fixture refusal skipped
+// its log stage, so a hosted charge is never left out of its row. Hosts
+// that did not finish stop every later injection.
 void FinalizeRun(ConformanceState &state, ConformanceRun &run) {
 	const auto &message = *run.message;
 	run.barrierMs = crl::now() - message.removedAt;
@@ -2712,17 +2721,14 @@ void FinalizeRun(ConformanceState &state, ConformanceRun &run) {
 		? ReadWidgetOps(*message.tap)
 		: WidgetOpsReading();
 	run.readingFinal = message.tap && WidgetTapFinished(run.reading);
-	run.itemGone = !WidgetFixtureItem(*state.fixture, message.id);
+	ReconcileDeath(run, state.tests[run.test].stops);
+	run.itemGone = !RunHostPresent(state, run);
 	if (!run.readingFinal && state.abort.isEmpty()) {
 		state.abort = u"not run: the hosts of %1 had not finished %2 ms "
-			u"after its removal (factories %3 of %4 released, wrappers %5 "
-			u"of %6 destroyed), so no later run was started"_q.arg(
+			u"after its removal (%3), so no later run was started"_q.arg(
 				run.key,
 				NumberText(run.barrierMs),
-				NumberText(run.reading.factoriesReleased),
-				NumberText(run.reading.factoriesSelected),
-				NumberText(run.reading.wrappersDestroyed),
-				NumberText(run.reading.wrappersBuilt));
+				WidgetTapCounts(run.reading));
 	}
 	run.completed = run.measured
 		&& run.readingFinal
@@ -2979,8 +2985,8 @@ void RecordSnapshot(const ConformanceState &state, ConformanceRun &run) {
 	Row(u"CONFORMANCE_SNAPSHOT"_q, row);
 }
 
-// Focus, injection, the load show and the result wait: everything a run
-// does before its actions.
+// Focus, injection and the load show, or a profile run's page stages
+// instead, then the result wait: everything a run does before its actions.
 void AppendRunStart(
 		not_null<Runner*> runner,
 		const std::shared_ptr<ConformanceState> &state,
@@ -2993,6 +2999,29 @@ void AppendRunStart(
 	const auto skip = [=] {
 		return RunSkip(*state, entry());
 	};
+	const auto resultWait = [&] {
+		runner->add({
+			.name = prefix
+				+ u"wait for the result, a death or "
+				u"a failure"_q,
+			.skipReason = skip,
+			.run = [=] { StartResultWait(entry()); },
+			.until = [=] {
+				const auto wait = ResultWait::Initial;
+				return ResultDecided(*state, entry(), wait);
+			},
+			.then = [=] { RecordResult(*state, entry()); },
+			.timeout = kResultBound + kDefaultStageTimeout,
+			.timeoutDetails = [=] {
+				return entry().message->wait.details;
+			},
+		});
+	};
+	if (entry().profile) {
+		AppendProfileRunStart(runner, state, index);
+		resultWait();
+		return;
+	}
 	runner->add({
 		.name = prefix + u"focus the chat's input field"_q,
 		.skipReason = skip,
@@ -3038,23 +3067,7 @@ void AppendRunStart(
 		.skipReason = skip,
 		.timeout = kShowTimeout,
 	});
-	runner->add({
-		.name = prefix + u"wait for the result, a death or a failure"_q,
-		.skipReason = skip,
-		.run = [=] {
-			StartResultWait(entry());
-		},
-		.until = [=] {
-			return ResultDecided(*state, entry(), ResultWait::Initial);
-		},
-		.then = [=] {
-			RecordResult(*state, entry());
-		},
-		.timeout = kResultBound + kDefaultStageTimeout,
-		.timeoutDetails = [=] {
-			return entry().message->wait.details;
-		},
-	});
+	resultWait();
 }
 
 // CLIENTS.md's wait for done after the actions, which go right before it;
@@ -3099,7 +3112,7 @@ void AppendSnapshot(
 		not_null<Runner*> runner,
 		const std::shared_ptr<ConformanceState> &state,
 		int index) {
-	if (state->runs[index].stages.empty()) {
+	if (state->runs[index].stages.empty() || state->runs[index].profile) {
 		return;
 	}
 	const auto key = state->runs[index].key;
@@ -3176,34 +3189,33 @@ void AppendRunEnd(
 		const std::shared_ptr<ConformanceState> &state,
 		int index) {
 	const auto prefix = Prefixed(state->runs[index].key + u": "_q);
+	const auto names = RunEndStageNames(state->runs[index]);
 	const auto entry = [=]() -> ConformanceRun& {
 		return state->runs[index];
 	};
 	runner->add({
-		.name = prefix + u"read the runtime log and the card height"_q,
+		.name = prefix + names.log,
 		.skipReason = [=] {
 			return RunSkip(*state, entry());
 		},
-		.run = [=] {
-			RequestRuntimeLog(*state->fixture, entry().message);
-		},
-		.until = [=] {
-			return RuntimeLogDecided(*state->fixture, *entry().message);
-		},
+		.run = [=] { RequestRunLog(*state, entry()); },
+		.until = [=] { return RunLogDecided(*state, entry()); },
 		.then = [=] {
 			RecordLog(*state, entry());
 		},
 		.timeout = kWidgetLogBound + kDefaultStageTimeout,
 	});
 	runner->add({
-		.name = prefix + u"remove the message and wait for its hosts"_q,
+		.name = prefix + names.removal,
 		.skipReason = [=] {
-			return RunInjected(*state, entry())
+			const auto armed = ProfileRunArmed(entry());
+			return (armed || RunInjected(*state, entry()))
 				? QString()
 				: u"nothing was armed or injected for this run"_q;
 		},
 		.run = [=] {
 			entry().progress = u"removing"_q;
+			CloseProfileRun(*state, entry(), u"end"_q);
 			if (entry().bot) {
 				DisarmWidgetBot(entry().message->key);
 			}
@@ -3578,7 +3590,7 @@ void CountCompleted(Tallies &tallies, const ConformanceRun &run) {
 		tallies.notLoaded.push_back(run.key);
 	}
 	if (run.died) {
-		tallies.dead.push_back(run.key + u": "_q + run.dead);
+		tallies.dead.push_back(DeadEntry(run));
 	}
 	if (run.resultOutcome == u"bound"_q) {
 		tallies.bound.push_back(run.key);
@@ -3593,7 +3605,7 @@ void CountCompleted(Tallies &tallies, const ConformanceRun &run) {
 	}
 	if (run.chatFocused && *run.chatFocused) {
 		++tallies.focused;
-	} else {
+	} else if (!run.profile) {
 		tallies.unfocused.push_back(run.key + (run.chatFocused
 			? (u": the window's focus child is "_q + run.focusHolder)
 			: u": unmeasured, the field was never focused"_q));
@@ -3786,7 +3798,8 @@ void CheckTallies(const ConformanceState &state, const Tallies &tallies) {
 			u"through its load (chatFocused)"_q),
 		u"focused=%1 not=[%2]"_q.arg(
 			NumberText(tallies.focused),
-			tallies.unfocused.join(u"; "_q)));
+			tallies.unfocused.join(u"; "_q))
+			+ ProfileFocusNote(state));
 	Check(
 		tallies.refused.isEmpty(),
 		Prefixed(u"no completed run carries a runner refusal"_q),
@@ -3958,15 +3971,19 @@ void AppendWidgetConformance(
 	SelectPictures(*state);
 
 	// Registered before anything is changed: every path that reaches
-	// Runner::finish() stops the watcher, ends a pointer sequence still
-	// running, keeps the taps' last readings, disarms every played bot by
-	// its run's kept key (their records stay with the runs), runs the same
-	// idempotent release, then writes the run file when the totals stage
-	// did not, so no selected run goes unreported.
+	// Runner::finish() stops the self-check's exchange leg, without waiting
+	// for it, stops the watcher, ends a pointer sequence still running,
+	// keeps the taps' last readings, closes the profile pages, disarms
+	// every played bot by its run's kept key (their records stay with the
+	// runs), runs the same idempotent release, then writes the run file
+	// when the totals stage did not, so no selected run goes unreported.
+	const auto exchanges = std::make_shared<WidgetOpsExchanges>();
 	runner->onFinish([=] {
+		exchanges->stop();
 		StopWatcher(*state);
 		AbortRunActions(*state, u"onFinish"_q);
 		SaveReadings(*state);
+		CloseProfileRuns(*state, u"onFinish"_q);
 		for (const auto &run : state->runs) {
 			if (run.bot) {
 				DisarmWidgetBot(run.message->key);
@@ -3987,6 +4004,18 @@ void AppendWidgetConformance(
 			u"self-check"_q),
 		.run = [=] {
 			RunSelfChecks(*state);
+			exchanges->start();
+		},
+		.until = [=] {
+			return exchanges->ready();
+		},
+		.then = [=] {
+			TakeExchangeRows(*state, exchanges->take());
+		},
+		.timeout = kWidgetOpsExchangesTimeout,
+		.timeoutDetails = [] {
+			return u"the scanner's exchange leg is still playing on its "
+				u"thread"_q;
 		},
 	});
 	runner->add({

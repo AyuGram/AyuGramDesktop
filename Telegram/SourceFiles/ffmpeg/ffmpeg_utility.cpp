@@ -11,10 +11,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/options.h"
 #include "logs.h"
 
-#if !defined Q_OS_WIN && !defined Q_OS_MAC
+#if !defined Q_OS_WIN && !defined Q_OS_MACOS
 #include "base/platform/linux/base_linux_library.h"
 #include <deque>
-#endif // !Q_OS_WIN && !Q_OS_MAC
+#endif // !Q_OS_WIN && !Q_OS_MACOS
 
 #include <QImage>
 #include <cmath>
@@ -31,7 +31,7 @@ extern "C" {
 #include <libavutil/display.h>
 } // extern "C"
 
-#if !defined Q_OS_WIN && !defined Q_OS_MAC
+#if !defined Q_OS_WIN && !defined Q_OS_MACOS
 extern "C" {
 void _libvdpau_so_tramp_resolve_all(void) __attribute__((weak));
 void _libva_drm_so_tramp_resolve_all(void) __attribute__((weak));
@@ -39,7 +39,7 @@ void _libva_x11_so_tramp_resolve_all(void) __attribute__((weak));
 void _libva_so_tramp_resolve_all(void) __attribute__((weak));
 void _libdrm_so_tramp_resolve_all(void) __attribute__((weak));
 } // extern "C"
-#endif // !Q_OS_WIN && !Q_OS_MAC
+#endif // !Q_OS_WIN && !Q_OS_MACOS
 
 namespace FFmpeg {
 namespace {
@@ -166,7 +166,7 @@ void PremultiplyLine(uchar *dst, const uchar *src, int intsCount) {
 #endif // !DESKTOP_APP_DISABLE_PRIVATE_QT_API && QT_STATIC
 }
 
-#if !defined Q_OS_WIN && !defined Q_OS_MAC
+#if !defined Q_OS_WIN && !defined Q_OS_MACOS
 [[nodiscard]] auto CheckHwLibs() {
 	auto list = std::deque{
 		AV_PIX_FMT_CUDA,
@@ -193,7 +193,39 @@ void PremultiplyLine(uchar *dst, const uchar *src, int intsCount) {
 	}
 	return list;
 }
-#endif // !Q_OS_WIN && !Q_OS_MAC
+#endif // !Q_OS_WIN && !Q_OS_MACOS
+
+[[nodiscard]] const auto &HwFormats() {
+#if defined Q_OS_WIN || defined Q_OS_MACOS
+	static const auto list = std::array{
+#ifdef Q_OS_WIN
+		AV_PIX_FMT_D3D11,
+		AV_PIX_FMT_DXVA2_VLD,
+		AV_PIX_FMT_CUDA,
+#elif defined Q_OS_MACOS // Q_OS_WIN
+		AV_PIX_FMT_VIDEOTOOLBOX,
+#endif // Q_OS_WIN || Q_OS_MACOS
+	};
+#else // Q_OS_WIN || Q_OS_MACOS
+	static const auto list = CheckHwLibs();
+#endif // !Q_OS_WIN && !Q_OS_MACOS
+	return list;
+}
+
+[[nodiscard]] bool HasHwConfig(not_null<const AVCodec*> codec) {
+	for (auto i = 0;; ++i) {
+		const auto config = avcodec_get_hw_config(codec, i);
+		if (!config) {
+			return false;
+		} else if (config->methods & AV_CODEC_HW_CONFIG_METHOD_HW_DEVICE_CTX) {
+			for (const auto format : HwFormats()) {
+				if (format == config->pix_fmt) {
+					return true;
+				}
+			}
+		}
+	}
+}
 
 [[nodiscard]] bool InitHw(AVCodecContext *context, AVHWDeviceType type) {
 	AVCodecContext *parent = static_cast<AVCodecContext*>(context->opaque);
@@ -228,7 +260,7 @@ void PremultiplyLine(uchar *dst, const uchar *src, int intsCount) {
 		AVCodecContext *context,
 		const enum AVPixelFormat *formats) {
 	const auto has = [&](enum AVPixelFormat format) {
-		const enum AVPixelFormat *p = nullptr;
+		auto p = (const enum AVPixelFormat*)nullptr;
 		for (p = formats; *p != AV_PIX_FMT_NONE; p++) {
 			if (*p == format) {
 				return true;
@@ -236,20 +268,7 @@ void PremultiplyLine(uchar *dst, const uchar *src, int intsCount) {
 		}
 		return false;
 	};
-#if defined Q_OS_WIN || defined Q_OS_MAC
-	const auto list = std::array{
-#ifdef Q_OS_WIN
-		AV_PIX_FMT_D3D11,
-		AV_PIX_FMT_DXVA2_VLD,
-		AV_PIX_FMT_CUDA,
-#elif defined Q_OS_MAC // Q_OS_WIN
-		AV_PIX_FMT_VIDEOTOOLBOX,
-#endif // Q_OS_WIN || Q_OS_MAC
-	};
-#else // Q_OS_WIN || Q_OS_MAC
-	static const auto list = CheckHwLibs();
-#endif // !Q_OS_WIN && !Q_OS_MAC
-	for (const auto format : list) {
+	for (const auto format : HwFormats()) {
 		if (!has(format)) {
 			continue;
 		}
@@ -259,14 +278,14 @@ void PremultiplyLine(uchar *dst, const uchar *src, int intsCount) {
 			case AV_PIX_FMT_D3D11: return AV_HWDEVICE_TYPE_D3D11VA;
 			case AV_PIX_FMT_DXVA2_VLD: return AV_HWDEVICE_TYPE_DXVA2;
 			case AV_PIX_FMT_CUDA: return AV_HWDEVICE_TYPE_CUDA;
-#elif defined Q_OS_MAC // Q_OS_WIN
+#elif defined Q_OS_MACOS // Q_OS_WIN
 			case AV_PIX_FMT_VIDEOTOOLBOX:
 				return AV_HWDEVICE_TYPE_VIDEOTOOLBOX;
-#else // Q_OS_WIN || Q_OS_MAC
+#else // Q_OS_WIN || Q_OS_MACOS
 			case AV_PIX_FMT_VAAPI: return AV_HWDEVICE_TYPE_VAAPI;
 			case AV_PIX_FMT_VDPAU: return AV_HWDEVICE_TYPE_VDPAU;
 			case AV_PIX_FMT_CUDA: return AV_HWDEVICE_TYPE_CUDA;
-#endif // Q_OS_WIN || Q_OS_MAC
+#endif // Q_OS_WIN || Q_OS_MACOS
 			}
 			return AV_HWDEVICE_TYPE_NONE;
 		}();
@@ -296,7 +315,7 @@ template <AVPixelFormat Required>
 enum AVPixelFormat GetFormatImplementation(
 		AVCodecContext *ctx,
 		const enum AVPixelFormat *pix_fmts) {
-	const enum AVPixelFormat *p = nullptr;
+	auto p = (const enum AVPixelFormat*)nullptr;
 	for (p = pix_fmts; *p != -1; p++) {
 		if (*p == Required) {
 			return *p;
@@ -415,8 +434,8 @@ FormatPointer MakeWriteFormatPointer(
 #endif
 		int64_t(*seek)(void *opaque, int64_t offset, int whence),
 		const QByteArray &format) {
-	const AVOutputFormat *found = nullptr;
-	void *i = nullptr;
+	auto found = (const AVOutputFormat*)nullptr;
+	auto i = (void*)nullptr;
 	while ((found = av_muxer_iterate(&i))) {
 		if (found->name == format) {
 			break;
@@ -460,11 +479,23 @@ void FormatDeleter::operator()(AVFormatContext *value) {
 	}
 }
 
-const AVCodec *FindDecoder(not_null<AVCodecContext*> context) {
+const AVCodec *FindDecoder(
+		not_null<AVCodecContext*> context,
+		bool preferHw) {
 	// Force libvpx-vp9, because we need alpha channel support.
-	return (context->codec_id == AV_CODEC_ID_VP9)
-		? avcodec_find_decoder_by_name("libvpx-vp9")
-		: avcodec_find_decoder(context->codec_id);
+	if (context->codec_id == AV_CODEC_ID_VP9) {
+		return avcodec_find_decoder_by_name("libvpx-vp9");
+	} else if (preferHw) {
+		auto opaque = (void*)nullptr;
+		while (const auto codec = av_codec_iterate(&opaque)) {
+			if (codec->id == context->codec_id
+				&& av_codec_is_decoder(codec)
+				&& HasHwConfig(codec)) {
+				return codec;
+			}
+		}
+	}
+	return avcodec_find_decoder(context->codec_id);
 }
 
 int64_t MaxPixelsForAreaLimit(int64_t area) {
@@ -482,13 +513,12 @@ CodecPointer MakeCodecPointer(CodecDescriptor descriptor) {
 		LogError(u"avcodec_alloc_context3"_q);
 		return {};
 	}
-	const auto stream = descriptor.stream;
-	error = avcodec_parameters_to_context(context, stream->codecpar);
+	error = avcodec_parameters_to_context(context, descriptor.parameters);
 	if (error) {
 		LogError(u"avcodec_parameters_to_context"_q, error);
 		return {};
 	}
-	context->pkt_timebase = stream->time_base;
+	context->pkt_timebase = descriptor.timeBase;
 	if ((descriptor.videoMaxArea > 0)
 		&& (context->codec_type == AVMEDIA_TYPE_VIDEO)) {
 		context->max_pixels = MaxPixelsForAreaLimit(
@@ -503,11 +533,14 @@ CodecPointer MakeCodecPointer(CodecDescriptor descriptor) {
 	}
 	av_opt_set_int(context, "refcounted_frames", 1, 0);
 
-	const auto codec = FindDecoder(context);
+	const auto codec = FindDecoder(context, descriptor.hwAllowed);
 	if (!codec) {
 		LogError(u"avcodec_find_decoder"_q, context->codec_id);
 		return {};
 	}
+	const auto software = descriptor.hwAllowed
+		? FindDecoder(context)
+		: codec;
 
 	if (descriptor.hwAllowed) {
 		context->get_format = GetHwFormat;
@@ -519,6 +552,33 @@ CodecPointer MakeCodecPointer(CodecDescriptor descriptor) {
 
 	if ((error = avcodec_open2(context, codec, nullptr))) {
 		LogError(u"avcodec_open2"_q, error);
+		if (software && software != codec) {
+			descriptor.hwAllowed = false;
+			return MakeCodecPointer(descriptor);
+		}
+		return {};
+	}
+	return result;
+}
+
+void CodecParametersDeleter::operator()(AVCodecParameters *value) {
+	if (value) {
+		avcodec_parameters_free(&value);
+	}
+}
+
+CodecParametersPointer CopyCodecParameters(
+		not_null<const AVCodecParameters*> parameters) {
+	CodecParametersPointer result(avcodec_parameters_alloc());
+	if (!result) {
+		LogError(u"avcodec_parameters_alloc"_q);
+		return {};
+	}
+	const AvErrorWrap error(avcodec_parameters_copy(
+		result.get(),
+		parameters));
+	if (error) {
+		LogError(u"avcodec_parameters_copy"_q, error);
 		return {};
 	}
 	return result;

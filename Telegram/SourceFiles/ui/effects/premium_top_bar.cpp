@@ -8,16 +8,17 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/effects/premium_top_bar.h"
 
 #include "lottie/lottie_icon.h"
-#include "ui/color_contrast.h"
-#include "ui/painter.h"
+#include "ui/effects/premium_coin.h"
+#include "ui/effects/premium_diamond.h"
 #include "ui/effects/premium_graphics.h"
 #include "ui/effects/premium_star.h"
 #include "ui/effects/premium_star_particles.h"
-#include "ui/effects/premium_diamond.h"
-#include "ui/effects/premium_coin.h"
 #include "ui/widgets/labels.h"
 #include "ui/wrap/fade_wrap.h"
+#include "ui/color_contrast.h"
+#include "ui/painter.h"
 #include "ui/rect.h"
+
 #include "styles/style_layers.h"
 #include "styles/style_premium.h"
 
@@ -66,7 +67,7 @@ void TopBarAbstract::setRoundEdges(bool value) {
 void TopBarAbstract::paintEdges(QPainter &p, const QBrush &brush) const {
 	const auto r = rect();
 	if (_roundEdges) {
-		PainterHighQualityEnabler hq(p);
+		auto hq = PainterHighQualityEnabler(p);
 		const auto radius = st::boxRadius;
 		p.setPen(Qt::NoPen);
 		p.setBrush(brush);
@@ -450,7 +451,7 @@ void TopBar::paintEvent(QPaintEvent *e) {
 	const auto titlePathRect = _titlePath.boundingRect();
 
 	// Title.
-	PainterHighQualityEnabler hq(p);
+	auto hq = PainterHighQualityEnabler(p);
 	p.setOpacity(1.);
 	p.setFont(_titleFont);
 	const auto fullStarRect = starRect(1., 1.);

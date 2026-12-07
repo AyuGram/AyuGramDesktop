@@ -7,27 +7,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "info/info_memento.h"
 
-#include "info/global_media/info_global_media_widget.h"
-#include "info/profile/info_profile_widget.h"
-#include "info/profile/tabs/adapters/info_profile_tab_media.h"
-#include "info/profile/tabs/info_profile_tabs_host.h"
-#include "info/media/info_media_widget.h"
-#include "info/members/info_members_widget.h"
-#include "info/common_groups/info_common_groups_widget.h"
-#include "info/saved/info_saved_sublists_widget.h"
-#include "info/settings/info_settings_widget.h"
-#include "info/similar_peers/info_similar_peers_widget.h"
-#include "info/reactions_list/info_reactions_list_widget.h"
-#include "info/requests_list/info_requests_list_widget.h"
-#include "info/community/info_community_widget.h"
-#include "info/community_requests/info_community_requests_widget.h"
-#include "info/peer_gifts/info_peer_gifts_widget.h"
-#include "info/polls/info_polls_list_widget.h"
-#include "info/polls/info_polls_results_widget.h"
-#include "info/info_section_widget.h"
-#include "info/info_layer_widget.h"
-#include "info/info_controller.h"
-#include "ui/ui_utility.h"
 #include "boxes/peer_list_box.h"
 #include "data/data_channel.h"
 #include "data/data_chat.h"
@@ -36,7 +15,28 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_saved_sublist.h"
 #include "data/data_session.h"
 #include "history/view/history_view_chat_section.h"
+#include "info/common_groups/info_common_groups_widget.h"
+#include "info/community/info_community_widget.h"
+#include "info/community_requests/info_community_requests_widget.h"
+#include "info/global_media/info_global_media_widget.h"
+#include "info/media/info_media_widget.h"
+#include "info/members/info_members_widget.h"
+#include "info/peer_gifts/info_peer_gifts_widget.h"
+#include "info/polls/info_polls_list_widget.h"
+#include "info/polls/info_polls_results_widget.h"
+#include "info/profile/tabs/adapters/info_profile_tab_media.h"
+#include "info/profile/tabs/info_profile_tabs_host.h"
+#include "info/profile/info_profile_widget.h"
+#include "info/reactions_list/info_reactions_list_widget.h"
+#include "info/requests_list/info_requests_list_widget.h"
+#include "info/saved/info_saved_sublists_widget.h"
+#include "info/settings/info_settings_widget.h"
+#include "info/similar_peers/info_similar_peers_widget.h"
+#include "info/info_controller.h"
+#include "info/info_layer_widget.h"
+#include "info/info_section_widget.h"
 #include "main/main_session.h"
+#include "ui/ui_utility.h"
 
 namespace Info {
 namespace {
@@ -429,16 +429,20 @@ object_ptr<Window::SectionWidget> Memento::createWidget(
 object_ptr<Ui::LayerWidget> Memento::createLayer(
 		not_null<Window::SessionController*> controller,
 		const QRect &geometry) {
+	if (opensLayer(geometry)) {
+		return object_ptr<LayerWidget>(controller, this);
+	}
+	return nullptr;
+}
+
+bool Memento::opensLayer(const QRect &geometry) const {
 	// A layer would leave the dying thread's section in the main column.
 	const auto pruning = ranges::any_of(_prunedThreads, [](const auto &weak) {
 		return !weak.empty();
 	});
-	if (!pruning
+	return !pruning
 		&& !hasDyingContent()
-		&& geometry.width() >= LayerWidget::MinimalSupportedWidth()) {
-		return object_ptr<LayerWidget>(controller, this);
-	}
-	return nullptr;
+		&& (geometry.width() >= LayerWidget::MinimalSupportedWidth());
 }
 
 std::vector<std::shared_ptr<ContentMemento>> Memento::takeStack() {
@@ -477,8 +481,8 @@ object_ptr<Window::SectionWidget> MoveMemento::createWidget(
 		parent,
 		controller,
 		wrap,
-		this);
-	result->setGeometry(geometry);
+		this,
+		geometry);
 	return result;
 }
 

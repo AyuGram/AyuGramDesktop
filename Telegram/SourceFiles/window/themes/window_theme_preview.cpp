@@ -11,22 +11,23 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "lang/lang_keys.h"
 #include "lottie/lottie_icon.h"
 #include "platform/platform_window_title.h"
+#include "ui/chat/chat_style.h"
+#include "ui/chat/chat_theme.h"
+#include "ui/chat/message_bubble.h"
 #include "ui/text/text_options.h"
 #include "ui/text/text_utilities.h"
-#include "ui/empty_userpic.h"
 #include "ui/emoji_config.h"
+#include "ui/empty_userpic.h"
 #include "ui/painter.h"
 #include "ui/rect.h"
-#include "ui/chat/chat_theme.h"
-#include "ui/chat/chat_style.h"
-#include "ui/chat/message_bubble.h"
-#include "styles/style_chat_style.h"
-#include "styles/style_widgets.h"
-#include "styles/style_media_view.h"
+
 #include "styles/style_chat.h"
 #include "styles/style_chat_helpers.h"
+#include "styles/style_chat_style.h"
 #include "styles/style_dialogs.h"
 #include "styles/style_info.h"
+#include "styles/style_media_view.h"
+#include "styles/style_widgets.h"
 
 namespace Window {
 namespace Theme {
@@ -429,7 +430,7 @@ QImage Generator::generate() {
 
 	{
 		Painter p(&result);
-		PainterHighQualityEnabler hq(p);
+		auto hq = PainterHighQualityEnabler(p);
 		_p = &p;
 		setTextPalette(st::defaultTextPalette);
 
@@ -533,7 +534,7 @@ void Generator::paintHistoryBackground() {
 		}
 	}
 	if (!tiled) {
-		PainterHighQualityEnabler hq(*_p);
+		auto hq = PainterHighQualityEnabler(*_p);
 
 		auto fill = QSize(_topBar.width(), _body.height());
 		const auto rects = Ui::ComputeChatBackgroundRects(
@@ -622,7 +623,7 @@ void Generator::paintComposeArea() {
 	_p->setPen(pen);
 	_p->setBrush(Qt::NoBrush);
 
-	PainterHighQualityEnabler hq(*_p);
+	auto hq = PainterHighQualityEnabler(*_p);
 	const auto skipx = emojiIcon.width() / 4;
 	const auto skipy = emojiIcon.height() / 4;
 	const auto inner = QRect(
@@ -679,7 +680,7 @@ void Generator::paintDialogs() {
 	_p->setPen(pen);
 	_p->setBrush(st::dialogsFilter.textBg[_palette]);
 	{
-		PainterHighQualityEnabler hq(*_p);
+		auto hq = PainterHighQualityEnabler(*_p);
 		const auto radius = st::dialogsFilter.borderRadius
 			- (st::dialogsFilter.border / 2.);
 		_p->drawRoundedRect(

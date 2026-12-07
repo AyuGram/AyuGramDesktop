@@ -7,36 +7,36 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "data/data_channel.h"
 
+#include "api/api_chat_invite.h"
 #include "api/api_credits.h"
 #include "api/api_global_privacy.h"
+#include "api/api_invite_links.h"
 #include "api/api_share_themes.h"
 #include "api/api_statistics.h"
+#include "apiwrap.h"
 #include "base/timer_rpl.h"
+#include "base/unixtime.h"
+#include "core/application.h"
 #include "data/components/credits.h"
+#include "data/notify/data_notify_settings.h"
 #include "data/data_changes.h"
 #include "data/data_channel_admins.h"
-#include "data/data_user.h"
 #include "data/data_chat.h"
-#include "data/data_session.h"
-#include "data/data_stories.h"
 #include "data/data_folder.h"
 #include "data/data_forum.h"
 #include "data/data_forum_icons.h"
-#include "data/data_histories.h"
 #include "data/data_group_call.h"
+#include "data/data_histories.h"
 #include "data/data_message_reactions.h"
 #include "data/data_saved_messages.h"
+#include "data/data_session.h"
+#include "data/data_stories.h"
+#include "data/data_user.h"
 #include "data/data_wall_paper.h"
-#include "data/notify/data_notify_settings.h"
-#include "main/main_session.h"
-#include "main/session/send_as_peers.h"
-#include "base/unixtime.h"
-#include "core/application.h"
 #include "history/history.h"
 #include "history/history_item.h"
-#include "api/api_chat_invite.h"
-#include "api/api_invite_links.h"
-#include "apiwrap.h"
+#include "main/session/send_as_peers.h"
+#include "main/main_session.h"
 #include "storage/storage_account.h"
 #include "tgw/tgw_storage.h"
 #include "ui/unread_badge.h"
@@ -221,6 +221,7 @@ void ChannelData::setFlags(ChannelDataFlags which) {
 		? mgInfo->takeMonoforumData()
 		: nullptr;
 	const auto wasIn = amIn();
+	const auto wasParticipant = amParticipant();
 	if ((diff & Flag::MonoforumAdmin) && (which & Flag::MonoforumAdmin)) {
 		mgInfo->ensureMonoforum(this);
 	} else if ((diff & Flag::Forum) && (which & Flag::Forum)) {
@@ -231,14 +232,6 @@ void ChannelData::setFlags(ChannelDataFlags which) {
 		if (const auto chat = getMigrateFromChat()) {
 			session().changes().peerUpdated(chat, UpdateFlag::Migration);
 			session().changes().peerUpdated(this, UpdateFlag::Migration);
-		}
-
-		if (wasIn && !amIn()) {
-			crl::on_main(&session(), [=] {
-				if (!amIn()) {
-					Core::App().closeChatFromWindows(this);
-				}
-			});
 		}
 
 		// A membership change in a community member chat moves its history
@@ -252,6 +245,20 @@ void ChannelData::setFlags(ChannelDataFlags which) {
 					community->session().api().reloadFullPeer(community);
 				}
 			}
+		}
+	}
+	if ((diff & (Flag::Left | Flag::Forbidden | Flag::InNews))
+		&& wasParticipant) {
+		const auto lostAccess = [=] {
+			return !amParticipant()
+				&& (wasIn || isForbidden() || !isPublic());
+		};
+		if (lostAccess()) {
+			crl::on_main(&session(), [=] {
+				if (lostAccess()) {
+					Core::App().closeChatFromWindows(this);
+				}
+			});
 		}
 	}
 	if (diff & (Flag::Forum
@@ -1640,6 +1647,9 @@ void ApplyCommunityUpdate(
 		QVector<MTPlong>());
 	if (const auto info = channel->communityInfo()) {
 		info->applyLinkedPeers(update.vlinked_peers().v);
+	}
+	if (const auto settings = update.vnotify_settings()) {
+		channel->owner().notifySettings().apply(channel, *settings);
 	}
 	channel->fullUpdated();
 }

@@ -7,24 +7,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "storage/storage_account.h"
 
-#include "storage/localstorage.h"
-#include "storage/storage_domain.h"
-#include "storage/storage_encryption.h"
-#include "storage/storage_clear_legacy.h"
-#include "storage/cache/storage_cache_types.h"
-#include "storage/details/storage_file_utilities.h"
-#include "storage/details/storage_settings_scheme.h"
-#include "storage/serialize_common.h"
-#include "storage/serialize_peer.h"
-#include "storage/serialize_document.h"
-#include "main/main_account.h"
-#include "main/main_domain.h"
-#include "main/main_session.h"
-#include "mtproto/mtproto_config.h"
-#include "mtproto/mtproto_dc_options.h"
-#include "mtproto/mtp_instance.h"
-#include "lang/lang_keys.h"
-#include "history/history.h"
 #include "core/application.h"
 #include "core/core_settings.h"
 #include "core/file_location.h"
@@ -32,14 +14,32 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/components/recent_inline_bots.h"
 #include "data/components/recent_money_recipients.h"
 #include "data/components/recent_peers.h"
-#include "settings/settings_recent_searches.h"
 #include "data/components/top_peers.h"
 #include "data/stickers/data_stickers.h"
-#include "data/data_session.h"
 #include "data/data_document.h"
-#include "data/data_user.h"
 #include "data/data_drafts.h"
+#include "data/data_session.h"
+#include "data/data_user.h"
 #include "export/export_settings.h"
+#include "history/history.h"
+#include "lang/lang_keys.h"
+#include "main/main_account.h"
+#include "main/main_domain.h"
+#include "main/main_session.h"
+#include "mtproto/mtp_instance.h"
+#include "mtproto/mtproto_config.h"
+#include "mtproto/mtproto_dc_options.h"
+#include "settings/settings_recent_searches.h"
+#include "storage/cache/storage_cache_types.h"
+#include "storage/details/storage_file_utilities.h"
+#include "storage/details/storage_settings_scheme.h"
+#include "storage/localstorage.h"
+#include "storage/serialize_common.h"
+#include "storage/serialize_document.h"
+#include "storage/serialize_peer.h"
+#include "storage/storage_clear_legacy.h"
+#include "storage/storage_domain.h"
+#include "storage/storage_encryption.h"
 #include "webview/webview_interface.h"
 #include "window/themes/window_theme.h"
 
@@ -826,6 +826,9 @@ void Account::reset() {
 	_botStoragesMap.clear();
 	_botStoragesNotReadMap.clear();
 	_prefsKey = _locationsKey = _trustedPeersKey = 0;
+	_prefs.clear();
+	_prefsChanged = false;
+	_writePrefsTimer.cancel();
 	_recentStickersKeyOld = 0;
 	_installedStickersKey = 0;
 	_featuredStickersKey = 0;
@@ -4018,6 +4021,22 @@ void Account::writePrefImpl<bool>(std::string_view key, bool value) {
 }
 
 template <>
+std::optional<int> Account::readPrefImpl<int>(std::string_view key) {
+	if (const auto data = readPrefGeneric(key)) {
+		auto ok = false;
+		if (const auto result = data->toInt(&ok); ok) {
+			return result;
+		}
+	}
+	return {};
+}
+
+template <>
+void Account::writePrefImpl<int>(std::string_view key, int value) {
+	writePrefGeneric(key, QByteArray::number(value));
+}
+
+template <>
 std::optional<QString> Account::readPrefImpl<QString>(
 		std::string_view key) {
 	if (const auto data = readPrefGeneric(key)) {
@@ -4031,6 +4050,19 @@ void Account::writePrefImpl<QString>(
 		std::string_view key,
 		QString value) {
 	writePrefGeneric(key, value.toUtf8());
+}
+
+template <>
+std::optional<QByteArray> Account::readPrefImpl<QByteArray>(
+		std::string_view key) {
+	return readPrefGeneric(key);
+}
+
+template <>
+void Account::writePrefImpl<QByteArray>(
+		std::string_view key,
+		QByteArray value) {
+	writePrefGeneric(key, std::move(value));
 }
 
 } // namespace Storage

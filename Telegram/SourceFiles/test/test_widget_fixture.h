@@ -43,6 +43,10 @@ namespace Ui {
 class ElasticScroll;
 } // namespace Ui
 
+namespace Window {
+class SessionController;
+} // namespace Window
+
 // The live-chat fixture the widget attack audit (test_widget_attacks.cpp)
 // and the widget conformance runner share: a Test chat shown in its legacy
 // HistoryInner of the primary window, shown normally and kept exposed
@@ -111,13 +115,19 @@ enum class WidgetLogSummary {
 // The runtime log of one message. |text| is Runtime::logText() as the
 // callback or the fallback gave it, |source| how ("requestLog", "logText",
 // "logText-at-bound" or "unavailable"), |summary| the raw Summarize() text
-// Tgw::Runtime::_summary held, with |summaryState|. |pending| means the
-// runtime kept the callback, |received| that a full log was taken.
+// Tgw::Runtime::_summary held, with |summaryState|. |summaryWork| is the
+// key of the host that summary was sampled from, read with it
+// (Tgw::Runtime::_summaryHost, the RendererCore::workId() of that host's
+// core), whether or not the summary has a "Died: " line; 0 without a
+// summary. A hosted summary's death is read against that work's own
+// WidgetHostedRun alone (ReadHostedDeath()). |pending| means the runtime
+// kept the callback, |received| that a full log was taken.
 struct WidgetRuntimeLog {
 	QString text;
 	QString source;
 	QString summary;
 	WidgetLogSummary summaryState = WidgetLogSummary::Absent;
+	uint64 summaryWork = 0;
 	int chars = 0;
 	bool pending = false;
 	bool received = false;
@@ -248,6 +258,12 @@ void AppendWidgetFixtureClose(
 // The gated session, history and list, or null once gone.
 [[nodiscard]] Main::Session *WidgetFixtureSession(
 	const WidgetFixture &fixture);
+// The primary window's session controller the baseline captured, the one
+// showing the fixture's chat, or null before the baseline or once gone.
+// The conformance runner's profile runs open and close a bot's profile
+// through it; the fixture itself never shows a section with it.
+[[nodiscard]] Window::SessionController *WidgetFixtureNavigation(
+	const WidgetFixture &fixture);
 [[nodiscard]] History *WidgetFixtureHistory(const WidgetFixture &fixture);
 [[nodiscard]] QWidget *WidgetFixtureList(const WidgetFixture &fixture);
 // The fixture session's message |id|, or null.
@@ -263,6 +279,12 @@ void AppendWidgetFixtureClose(
 [[nodiscard]] std::shared_ptr<WidgetFixtureMessage> AddWidgetFixtureMessage(
 	WidgetFixture &fixture,
 	const QString &name);
+
+// |data|, a widget's HTML, packed as the server packs a widget payload,
+// PHP gzcompress($html, 9): zlib at its best compression, which
+// Tgw::UnpackPayload() inflates. Empty when zlib refuses. The payload
+// InjectWidgetMessage() sends.
+[[nodiscard]] QByteArray PackWidgetPayload(const QByteArray &data);
 
 // Starts |message|'s wait, arms the tap (and the host watch |watchHost|
 // asks for) for the id the injection uses and adds a local outgoing
@@ -309,19 +331,25 @@ void HideFixtureLayers(
 	WidgetFixtureMessage &message,
 	const QString &when);
 
-// Hides layers, disarms the tap and the host watch and destroys the message
-// by id.
+// Hides layers, disarms the tap and the host watch, destroys the message by
+// id and fires the history change the removal parks, so the list's next
+// reading has no row and no height for it. Call it from a stage's run, never
+// from an until.
 void RemoveFixtureMessage(
 	WidgetFixture &fixture,
 	WidgetFixtureMessage &message);
 
-// No factory call and no wrapper of the reading's tap is pending.
-[[nodiscard]] bool WidgetTapFinished(const WidgetOpsReading &reading);
+// The counts WidgetTapFinished() of test_widget_ops.h compares, for a
+// diagnostic: "factories 1 of 2 released, wrappers 1 of 1 destroyed,
+// hosted works 0 of 1 final".
+[[nodiscard]] QString WidgetTapCounts(const WidgetOpsReading &reading);
 
-// An until after RemoveFixtureMessage(): no tap, the tap finished, or
-// kWidgetBarrierBound passed since the removal. True at the bound as well:
-// a caller that needs the message's hosts gone checks
-// WidgetTapFinished(ReadWidgetOps(*message.tap)) after it.
+// An until after RemoveFixtureMessage(): no tap, the tap finished
+// (WidgetTapFinished() of test_widget_ops.h), or kWidgetBarrierBound
+// passed since the removal. True at the bound as well, where the reading
+// is incomplete, never a finished barrier: a caller checks
+// WidgetTapFinished(ReadWidgetOps(*message.tap)) after it and reports
+// WidgetTapCounts() when that is false.
 [[nodiscard]] bool FixtureBarrierDecided(const WidgetFixtureMessage &message);
 
 // Starts the wait and asks the runtime of the list's own view for its log.
@@ -342,6 +370,28 @@ void FinishRuntimeLog(
 	const WidgetFixture &fixture,
 	WidgetFixtureMessage &message);
 
+// The same three for |runtime|, the runtime the caller resolved for
+// |message|'s host, or null: the forms above pass FixtureOwnRuntime() of
+// |message|'s id. A caller passes the runtime of the same host to each;
+// the callback holds that runtime weakly as well.
+void RequestRuntimeLog(
+	const std::shared_ptr<WidgetFixtureMessage> &message,
+	Tgw::Runtime *runtime);
+[[nodiscard]] bool RuntimeLogDecided(
+	const WidgetFixtureMessage &message,
+	const Tgw::Runtime *runtime);
+void FinishRuntimeLog(
+	WidgetFixtureMessage &message,
+	const Tgw::Runtime *runtime);
+
+// Whether |log|'s summary is the one of the host the request was made for
+// (`summaryState` Fresh or Final): the only summary whose "Died: " line and
+// `summaryWork` may describe that host, so the only one a reader takes a
+// cause from. A Stale or Absent one documents what the runtime held then,
+// possibly an older host's death, and both evidence packs keep it raw
+// without taking a cause, a saved one included, from it.
+[[nodiscard]] bool WidgetLogSummaryOwn(const WidgetRuntimeLog &log);
+
 // The list's own view of |id|, found through the history's blocks and
 // accepted only when the HistoryInner's itemTop() places it, and its
 // runtime.
@@ -361,6 +411,12 @@ void FinishRuntimeLog(
 [[nodiscard]] QString WidgetDesktopStop(
 	const WidgetFixture &fixture,
 	FullMsgId id,
+	quintptr core,
+	int fatalFrozen);
+// The same for |runtime|, the runtime the caller resolved for the host, in
+// place of the list's own runtime of an id; null reads no stop.
+[[nodiscard]] QString WidgetDesktopStop(
+	const Tgw::Runtime *runtime,
 	quintptr core,
 	int fatalFrozen);
 

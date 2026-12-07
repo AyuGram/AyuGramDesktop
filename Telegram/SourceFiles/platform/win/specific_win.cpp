@@ -143,28 +143,21 @@ void DeleteMyModules() {
 		return;
 	}
 	const auto modules = exe.substr(0, last + 1) + L"modules";
-	const auto deleteOne = [&](const wchar_t *name, const wchar_t *arch) {
-		const auto path = modules + L'\\' + arch + L'\\' + name;
-		DeleteFile(path.c_str());
-	};
-	const auto deleteBoth = [&](const wchar_t *name) {
-		deleteOne(name, L"x86");
-		deleteOne(name, L"x64");
-	};
-	const auto removeOne = [&](const std::wstring &name) {
-		const auto path = modules + L'\\' + name;
-		RemoveDirectory(path.c_str());
-	};
-	const auto removeBoth = [&](const std::wstring &name) {
-		removeOne(L"x86\\" + name);
-		removeOne(L"x64\\" + name);
-	};
-	deleteBoth(L"d3d\\d3dcompiler_47.dll");
-
-	removeBoth(L"d3d");
-	removeOne(L"x86");
-	removeOne(L"x64");
+	for (const auto arch : { L"x86", L"x64", L"arm64" }) {
+		const auto folder = modules + L'\\' + arch;
+		DeleteFile((folder + L"\\d3d\\d3dcompiler_47.dll").c_str());
+		DeleteFile((folder + L"\\TelegramWidgetHelper.exe").c_str());
+		RemoveDirectory((folder + L"\\d3d").c_str());
+		RemoveDirectory(folder.c_str());
+	}
 	RemoveDirectory(modules.c_str());
+}
+
+void DeleteMyStartLogs() {
+	Logs::closeMain();
+	for (auto i = 0; i != 10; ++i) {
+		QFile::remove(cWorkingDir() + u"log_start%1.txt"_q.arg(i));
+	}
 }
 
 bool ManageAppLink(
@@ -272,6 +265,7 @@ void psDoCleanup() {
 		psSendToMenu(false, true);
 		AppUserModelId::CleanupShortcut();
 		DeleteMyModules();
+		DeleteMyStartLogs();
 	} catch (...) {
 	}
 }
@@ -760,6 +754,67 @@ QString LocalizedCurrencyName(
 		: QString(reinterpret_cast<const QChar*>(name), length);
 }
 
+CoreCounts CountCores() {
+	using Info = SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX;
+	auto size = DWORD();
+	if (GetLogicalProcessorInformationEx(RelationProcessorCore, nullptr, &size)
+		|| GetLastError() != ERROR_INSUFFICIENT_BUFFER) {
+		return {};
+	}
+	auto buffer = std::vector<std::byte>(size);
+	if (!GetLogicalProcessorInformationEx(
+			RelationProcessorCore,
+			reinterpret_cast<Info*>(buffer.data()),
+			&size)) {
+		return {};
+	}
+	auto fastest = -1;
+	auto result = CoreCounts();
+	for (auto offset = DWORD(); offset < size;) {
+		const auto info = reinterpret_cast<const Info*>(
+			buffer.data() + offset);
+		if (!info->Size || info->Size > size - offset) {
+			break;
+		} else if (info->Relationship == RelationProcessorCore) {
+			const auto efficiency = int(info->Processor.EfficiencyClass);
+			++result.physical;
+			if (efficiency > fastest) {
+				fastest = efficiency;
+				result.performance = 1;
+			} else if (efficiency == fastest) {
+				++result.performance;
+			}
+		}
+		offset += info->Size;
+	}
+	return result;
+}
+
+std::vector<QString> KeyboardLanguages() {
+	auto result = std::vector<QString>();
+	const auto add = [&](HKL layout) {
+		WCHAR name[LOCALE_NAME_MAX_LENGTH] = { 0 };
+		const auto length = LCIDToLocaleName(
+			MAKELCID(LOWORD(layout), SORT_DEFAULT),
+			name,
+			LOCALE_NAME_MAX_LENGTH,
+			0);
+		if (length > 1) {
+			result.push_back(QString::fromWCharArray(name, length - 1));
+		}
+	};
+	add(GetKeyboardLayout(0));
+	const auto count = GetKeyboardLayoutList(0, nullptr);
+	if (count > 0) {
+		auto list = std::vector<HKL>(count);
+		list.resize(GetKeyboardLayoutList(count, list.data()));
+		for (const auto layout : list) {
+			add(layout);
+		}
+	}
+	return result;
+}
+
 void LaunchMaps(const Data::LocationPoint &point, Fn<void()> fail) {
 	const auto aar = base::WinRT::TryCreateInstance<
 		IApplicationAssociationRegistration
@@ -802,7 +857,7 @@ void psSendToMenu(bool send, bool silent) {
 		"You can disable send to menu item in Telegram settings.");
 }
 
-// Stub while we still support Windows 7.
+// Stubs while we still support Windows 7.
 extern "C" {
 
 STDAPI GetDpiForMonitor(
@@ -812,6 +867,14 @@ STDAPI GetDpiForMonitor(
 		_Out_ UINT *dpiY) {
 	return Dlls::GetDpiForMonitor
 		? Dlls::GetDpiForMonitor(hmonitor, dpiType, dpiX, dpiY)
+		: E_FAIL;
+}
+
+STDAPI GetScaleFactorForMonitor(
+		_In_ HMONITOR hMon,
+		_Out_ DEVICE_SCALE_FACTOR *pScale) {
+	return Dlls::GetScaleFactorForMonitor
+		? Dlls::GetScaleFactorForMonitor(hMon, pScale)
 		: E_FAIL;
 }
 

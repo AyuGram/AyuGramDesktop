@@ -8,8 +8,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "iv/iv_rich_page_quote.h"
 
 #include "base/algorithm.h"
-#include "iv/iv_rich_page.h"
 #include "iv/markdown/iv_markdown_prepare_native_blocks.h"
+#include "iv/iv_rich_page.h"
 
 #include <algorithm>
 #include <limits>
@@ -471,7 +471,7 @@ RichQuotePoint RichQuoteModel::labelPoint(
 	const auto &owner = _pieces[label.piece];
 	const auto from = begin(_labelPieces) + label.from;
 	const auto till = begin(_labelPieces) + label.till;
-	const Piece *piece = nullptr;
+	auto piece = (const Piece*)nullptr;
 	if (atEnd) {
 		const auto after = std::lower_bound(
 			from,
@@ -517,7 +517,7 @@ bool RichQuoteModel::valid(const RichPage &page) const {
 		return false;
 	}
 	auto pieces = 0;
-	const RichQuoteNode *previous = nullptr;
+	auto previous = (const RichQuoteNode*)nullptr;
 	auto previousPageTill = 0;
 	for (auto i = 0, count = int(_nodes.size()); i != count; ++i) {
 		const auto &node = _nodes[i];

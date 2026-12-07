@@ -7,22 +7,22 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "data/data_replies_list.h"
 
+#include "apiwrap.h"
+#include "core/application.h"
+#include "data/data_changes.h"
+#include "data/data_channel.h"
+#include "data/data_forum.h"
+#include "data/data_forum_topic.h"
+#include "data/data_histories.h"
+#include "data/data_messages.h"
+#include "data/data_session.h"
+#include "data/data_unread_value.h"
 #include "history/history.h"
 #include "history/history_item.h"
 #include "history/history_item_helpers.h"
-#include "main/main_session.h"
-#include "data/data_histories.h"
-#include "data/data_session.h"
-#include "data/data_changes.h"
-#include "data/data_channel.h"
-#include "data/data_messages.h"
-#include "data/data_forum.h"
-#include "data/data_forum_topic.h"
-#include "data/data_unread_value.h"
-#include "window/notifications_manager.h"
-#include "core/application.h"
 #include "lang/lang_keys.h"
-#include "apiwrap.h"
+#include "main/main_session.h"
+#include "window/notifications_manager.h"
 
 // AyuGram includes
 #include "ayu/ayu_settings.h"
@@ -523,6 +523,17 @@ void RepliesList::applyDifferenceTooLong() {
 		_skippedAfter = std::nullopt;
 		_listChanges.fire({});
 	}
+}
+
+void RepliesList::markJustCreated() {
+	Expects(!_creating);
+
+	_skippedBefore = _skippedAfter = 0;
+	_list.clear();
+	if (lookupRoot()) {
+		_list.push_back(_rootId);
+	}
+	_fullCount = int(_list.size());
 }
 
 void RepliesList::changeUnreadCountByPost(MsgId id, int delta) {

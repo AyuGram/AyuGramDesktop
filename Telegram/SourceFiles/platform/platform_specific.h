@@ -75,6 +75,12 @@ void LaunchMaps(const Data::LocationPoint &point, Fn<void()> fail);
 [[nodiscard]] QString LocalizedCurrencyName(
 	const QString &currency,
 	const QString &languageId);
+struct CoreCounts {
+	int physical = 0;
+	int performance = 0;
+};
+[[nodiscard]] CoreCounts CountCores();
+[[nodiscard]] std::vector<QString> KeyboardLanguages();
 
 #if QT_VERSION < QT_VERSION_CHECK(6, 5, 0)
 [[nodiscard]] std::optional<bool> IsDarkMode();
@@ -90,8 +96,8 @@ void finish();
 
 #ifdef Q_OS_WIN
 #include "platform/win/specific_win.h"
-#elif defined Q_OS_MAC // Q_OS_WIN
+#elif defined Q_OS_MACOS // Q_OS_WIN
 #include "platform/mac/specific_mac.h"
-#else // Q_OS_WIN || Q_OS_MAC
+#else // Q_OS_WIN || Q_OS_MACOS
 #include "platform/linux/specific_linux.h"
-#endif // else for Q_OS_WIN || Q_OS_MAC
+#endif // else for Q_OS_WIN || Q_OS_MACOS

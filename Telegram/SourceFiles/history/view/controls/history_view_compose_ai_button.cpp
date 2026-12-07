@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "ui/effects/ripple_animation.h"
 #include "ui/painter.h"
+
 #include "styles/style_chat_helpers.h"
 
 namespace HistoryView::Controls {
@@ -69,7 +70,7 @@ void ComposeAiButton::setPremiumStar(
 
 void ComposeAiButton::paintEvent(QPaintEvent *e) {
 	Painter p(this);
-	PainterHighQualityEnabler hq(p);
+	auto hq = PainterHighQualityEnabler(p);
 
 	const auto over = isDown() || isOver() || forceRippled();
 	paintRipple(p, _st.rippleAreaPosition);

@@ -326,6 +326,8 @@ private:
 		Ui::BotWebView::SendPreparedMessageRequest request) override;
 	void botRequestChat(
 		Ui::BotWebView::RequestChatRequest request) override;
+	void botShareToStory(
+		Ui::BotWebView::ShareStoryRequest request) override;
 	void botSetEmojiStatus(
 		Ui::BotWebView::SetEmojiStatusRequest request) override;
 	void botDownloadFile(
@@ -410,8 +412,6 @@ public:
 		_attachBotsUpdates.fire({});
 	}
 	[[nodiscard]] bool disclaimerAccepted(
-		const AttachWebViewBot &bot) const;
-	[[nodiscard]] bool showMainMenuNewBadge(
 		const AttachWebViewBot &bot) const;
 
 	void removeFromMenu(

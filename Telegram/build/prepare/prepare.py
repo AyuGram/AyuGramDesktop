@@ -60,8 +60,6 @@ thirdPartyDir = os.path.realpath(os.path.join(rootDir, 'ThirdParty'))
 usedPrefix = os.path.realpath(os.path.join(libsDir, 'local'))
 
 optionsList = [
-    'qt5',
-    'qt6',
     'skip-release',
     'build-stackwalk',
     'qt-asserts',
@@ -532,12 +530,12 @@ if customRunCommand:
 stage('patches', """
     git clone https://github.com/desktop-app/patches.git
     cd patches
-    git checkout a59fc82462fb2987e9f0ee1498e2db694410ae81
+    git checkout cb0462cbe5e54f7db94d91a5986ecd32ce65943b
 mac:
     sed -i '' "s/10.13/$MACOSX_DEPLOYMENT_TARGET/g" macos_meson_*.txt
     git clone https://github.com/desktop-app/qt6_highsierra_patches.git qt6_highsierra
     cd qt6_highsierra
-    git checkout 7387476bb3b7200d3b044015696cb3c28f78593c
+    git checkout df21d71753b075f205e595effb7575b3435012c6
 """)
 
 stage('msys64', """
@@ -765,19 +763,38 @@ mac:
 """)
 
 stage('opus', """
-    git clone -b v1.5.2 https://github.com/xiph/opus.git
+    mkdir opus
     cd opus
+    curl -fL -o opus.tar.gz https://downloads.xiph.org/releases/opus/opus-1.6.1.tar.gz
+win:
+    powershell -Command "if ((Get-FileHash opus.tar.gz -Algorithm SHA256).Hash -ne '6ffcb593207be92584df15b32466ed64bbec99109f007c82205f0194572411a1') { exit 1 }"
+mac:
+    echo "6ffcb593207be92584df15b32466ed64bbec99109f007c82205f0194572411a1  opus.tar.gz" | shasum -a 256 -c -
+common:
+    tar -xzf opus.tar.gz --strip-components=1
+    cmake -E rm opus.tar.gz
+win32_win64:
+    SET "CFLAGS=/DUSE_WEIGHTS_FILE"
+winarm:
+    # MSVC doesn't define __ARM_NEON, but the Opus DNN code requires it.
+    SET "CFLAGS=/DUSE_WEIGHTS_FILE /D__ARM_NEON"
 win:
     cmake -B out . ^
         -DCMAKE_INSTALL_PREFIX=%LIBS_DIR%/local ^
-        -DOPUS_STATIC_RUNTIME=ON
+        -DOPUS_STATIC_RUNTIME=ON ^
+winarm:
+        -DOPUS_PRESUME_NEON=ON ^
+win:
+        -DOPUS_DRED=ON
     cmake --build out --config Debug
     cmake --build out --config Release
     cmake --install out --config Release
 mac:
-    CFLAGS="$UNGUARDED" CPPFLAGS="$UNGUARDED" cmake -B build . \\
+    CFLAGS="$UNGUARDED -DUSE_WEIGHTS_FILE" CPPFLAGS="$UNGUARDED" cmake -B build . \\
         -D CMAKE_OSX_ARCHITECTURES="x86_64;arm64" \\
-        -D CMAKE_INSTALL_PREFIX:STRING=$USED_PREFIX
+        -D CMAKE_BUILD_TYPE=Release \\
+        -D CMAKE_INSTALL_PREFIX:STRING=$USED_PREFIX \\
+        -D OPUS_DRED=ON
     cmake --build build
     cmake --install build
 """)
@@ -843,8 +860,10 @@ win:
 
 # Somehow in x86 Debug build dav1d crashes on AV1 10bpc videos.
 stage('dav1d', """
+depends:patches/dav1d.patch
     git clone -b 1.5.4 https://code.videolan.org/videolan/dav1d.git
     cd dav1d
+    git apply ../patches/dav1d.patch
 win32:
     SET "TARGET=x86"
     SET "DAV1D_ASM_DISABLE=-Denable_asm=false"
@@ -1187,13 +1206,13 @@ stage('regex', """
 """)
 
 stage('ffmpeg', """
-    git clone -b n8.1.3 https://github.com/FFmpeg/FFmpeg.git ffmpeg
+    git clone -b release/8.1 https://github.com/FFmpeg/FFmpeg.git ffmpeg
     cd ffmpeg
+    git checkout e22a4510c982b048945052bd6a503475014b7ba0
+depends:cache_keys/opus
 depends:patches/ffmpeg/*.patch
 win:
-    for %%i in (..\\patches\\ffmpeg\\*.patch) do (
-        git apply "%%i" || exit /b 1
-    )
+    for /f "delims=" %%i in ('dir /b /a-d /on ..\\patches\\ffmpeg\\*.patch') do (git apply "..\\patches\\ffmpeg\\%%i" || exit /b 1)
 mac:
     find ../patches/ffmpeg -type f -name '*.patch' -print0 | sort -z | xargs -0 git apply
 win:
@@ -1220,31 +1239,32 @@ mac:
         --enable-cross-compile \
         --target-os=darwin \
         --arch="$arch" \
-        --extra-cflags="$MIN_VER -arch $arch $UNGUARDED -DCONFIG_SAFE_BITSTREAM_READER=1 -I$USED_PREFIX/include" \
-        --extra-cxxflags="$MIN_VER -arch $arch $UNGUARDED -DCONFIG_SAFE_BITSTREAM_READER=1 -I$USED_PREFIX/include" \
+        --extra-cflags="$MIN_VER -arch $arch $UNGUARDED -I$USED_PREFIX/include" \
+        --extra-cxxflags="$MIN_VER -arch $arch $UNGUARDED -I$USED_PREFIX/include" \
         --extra-ldflags="$MIN_VER -arch $arch $USED_PREFIX/lib/libopus.a -lc++" \
         --disable-programs \
         --disable-doc \
         --disable-network \
+        --disable-autodetect \
         --disable-everything \
         --enable-protocol=file \
         --enable-libdav1d \
         --enable-libopenh264 \
         --enable-libopus \
         --enable-libvpx \
+        --enable-videotoolbox \
+        --enable-hwaccel=av1_videotoolbox \
         --enable-hwaccel=h264_videotoolbox \
         --enable-hwaccel=hevc_videotoolbox \
         --enable-hwaccel=mpeg1_videotoolbox \
         --enable-hwaccel=mpeg2_videotoolbox \
         --enable-hwaccel=mpeg4_videotoolbox \
         --enable-decoder=aac \
-        --enable-decoder=aac_at \
         --enable-decoder=aac_fixed \
         --enable-decoder=aac_latm \
         --enable-decoder=aasc \
         --enable-decoder=ac3 \
         --enable-decoder=alac \
-        --enable-decoder=alac_at \
         --enable-decoder=av1 \
         --enable-decoder=eac3 \
         --enable-decoder=flac \
@@ -1259,39 +1279,30 @@ mac:
         --enable-decoder=mp2 \
         --enable-decoder=mp2float \
         --enable-decoder=mp3 \
-        --enable-decoder=mp3adu \
-        --enable-decoder=mp3adufloat \
         --enable-decoder=mp3float \
         --enable-decoder=mp3on4 \
         --enable-decoder=mp3on4float \
+        --enable-decoder=mpeg1video \
+        --enable-decoder=mpeg2video \
         --enable-decoder=mpeg4 \
         --enable-decoder=msmpeg4v2 \
         --enable-decoder=msmpeg4v3 \
         --enable-decoder=opus \
         --enable-decoder=pcm_alaw \
-        --enable-decoder=pcm_alaw_at \
         --enable-decoder=pcm_f32be \
         --enable-decoder=pcm_f32le \
         --enable-decoder=pcm_f64be \
         --enable-decoder=pcm_f64le \
-        --enable-decoder=pcm_lxf \
         --enable-decoder=pcm_mulaw \
-        --enable-decoder=pcm_mulaw_at \
         --enable-decoder=pcm_s16be \
-        --enable-decoder=pcm_s16be_planar \
         --enable-decoder=pcm_s16le \
-        --enable-decoder=pcm_s16le_planar \
         --enable-decoder=pcm_s24be \
-        --enable-decoder=pcm_s24daud \
         --enable-decoder=pcm_s24le \
-        --enable-decoder=pcm_s24le_planar \
         --enable-decoder=pcm_s32be \
         --enable-decoder=pcm_s32le \
-        --enable-decoder=pcm_s32le_planar \
         --enable-decoder=pcm_s64be \
         --enable-decoder=pcm_s64le \
         --enable-decoder=pcm_s8 \
-        --enable-decoder=pcm_s8_planar \
         --enable-decoder=pcm_u16be \
         --enable-decoder=pcm_u16le \
         --enable-decoder=pcm_u24be \
@@ -1315,27 +1326,25 @@ mac:
         --enable-filter=atempo \
         --enable-parser=aac \
         --enable-parser=aac_latm \
+        --enable-parser=ac3 \
         --enable-parser=flac \
         --enable-parser=gif \
         --enable-parser=h264 \
         --enable-parser=hevc \
         --enable-parser=mpeg4video \
         --enable-parser=mpegaudio \
+        --enable-parser=mpegvideo \
         --enable-parser=opus \
         --enable-parser=vorbis \
         --enable-demuxer=aac \
         --enable-demuxer=flac \
         --enable-demuxer=gif \
-        --enable-demuxer=h264 \
-        --enable-demuxer=hevc \
         --enable-demuxer=matroska \
-        --enable-demuxer=m4v \
         --enable-demuxer=mov \
         --enable-demuxer=mp3 \
         --enable-demuxer=ogg \
         --enable-demuxer=wav \
         --enable-muxer=mp4 \
-        --enable-muxer=ogg \
         --enable-muxer=opus \
         --enable-muxer=wav \
         --enable-muxer=webm
@@ -1442,7 +1451,7 @@ stage('openal-soft', """
     git clone https://github.com/telegramdesktop/openal-soft.git
     cd openal-soft
 win:
-    git checkout 00cb9b649c
+    git checkout d9dc53ab10
     cmake -B build . ^
         -D LIBTYPE:STRING=STATIC ^
         -D FORCE_STATIC_VCRT=ON ^
@@ -1453,8 +1462,8 @@ win:
 release:
     cmake --build build --config RelWithDebInfo
 mac:
-    git checkout coreaudio_device_uid
-    CFLAGS=$UNGUARDED CPPFLAGS=$UNGUARDED cmake -B build . \\
+    git checkout 650b967eb5
+    CFLAGS=$UNGUARDED CPPFLAGS=$UNGUARDED CXXFLAGS=$UNGUARDED cmake -B build . \\
         -D CMAKE_BUILD_TYPE=RelWithDebInfo \\
         -D CMAKE_INSTALL_PREFIX:PATH=$USED_PREFIX \\
         -D ALSOFT_EXAMPLES=OFF \\
@@ -1535,7 +1544,8 @@ release:
     ninja -C out/Release%FolderPostfix% common crash_generation_client exception_handler
     cd tools\\windows\\dump_syms
     gyp dump_syms.gyp --format=msvs
-    msbuild -m dump_syms.vcxproj /property:Configuration=Release /property:Platform="x64" %ToolsetProp%
+    # dump_syms requires ATL; not used by Telegram.
+    if not "%SKIP_DUMPSYMS%"=="1" msbuild -m dump_syms.vcxproj /property:Configuration=Release /property:Platform="x64" %ToolsetProp%
 win:
     deactivate
 mac:
@@ -1605,13 +1615,13 @@ release:
     lipo -create Release.arm64/libcrashpad_client.a Release.x86_64/libcrashpad_client.a -output Release/libcrashpad_client.a
 """)
 
-if win and qt >= '6':
+if win:
     # Windows 7 and 8 support for qtbase, and the ANGLE backend Qt 6 dropped.
     stage('qt6_windows7', """
 win32_win64:
     git clone https://github.com/desktop-app/qt6_windows7_patches.git qt6_windows7
     cd qt6_windows7
-    git checkout 9ce1ffe051161a22f7e78f715b042c773f868e59
+    git checkout fd8d5035b25bce04b849b6f87818ad3a2ba66c7d
 """)
 
 if win:
@@ -1628,84 +1638,12 @@ release:
     cmake --build out --config Release
 """)
 
-if qt < '6':
-    stage('qt_' + qt, """
-    git clone -b v$QT-lts-lgpl https://github.com/qt/qt5.git qt_$QT
-    cd qt_$QT
-    git submodule update --init --recursive --progress qtbase qtimageformats qtsvg
-depends:patches/qtbase_""" + qt + """/*.patch
-depends:patches/qtsvg_""" + qt + """/*.patch
-win:
-    cd qtbase
-    setlocal enabledelayedexpansion
-    for /r %%i in (..\\..\\patches\\qtbase_%QT%\\*) do (
-        git apply %%i -v
-        if errorlevel 1 (
-            echo ERROR: Applying patch %%~nxi failed!
-            exit /b 1
-        )
-    )
-    cd ..\\qtsvg
-    for %%i in (..\\..\\patches\\qtsvg_%QT%\\*) do git apply %%i -v || exit /b 1
-    cd ..
-
-    SET CONFIGURATIONS=-debug
-release:
-    SET CONFIGURATIONS=-debug-and-release
-win:
-    """ + removeDir('"%LIBS_DIR%\\Qt-' + qt + '"') + """
-    SET ANGLE_DIR=%LIBS_DIR%\\tg_angle
-    SET ANGLE_LIBS_DIR=%ANGLE_DIR%\\out
-    SET MOZJPEG_DIR=%LIBS_DIR%\\mozjpeg
-    SET OPENSSL_DIR=%LIBS_DIR%\\openssl3
-    SET OPENSSL_LIBS_DIR=%OPENSSL_DIR%\\out
-    SET ZLIB_LIBS_DIR=%LIBS_DIR%\\zlib
-    SET WEBP_DIR=%LIBS_DIR%\\libwebp
-    configure -prefix "%LIBS_DIR%\\Qt-%QT%" ^
-        %CONFIGURATIONS% ^
-        -force-debug-info ^
-        -opensource ^
-        -confirm-license ^
-        -static ^
-        -static-runtime ^
-        -opengl es2 -no-angle ^
-        -I "%ANGLE_DIR%\\include" ^
-        -D "KHRONOS_STATIC=" ^
-        -D "DESKTOP_APP_QT_STATIC_ANGLE=" ^
-        QMAKE_LIBS_OPENGL_ES2_DEBUG="%ANGLE_LIBS_DIR%\\Debug\\tg_angle.lib %ZLIB_LIBS_DIR%\\Debug\\libzsd.lib d3d9.lib dxgi.lib dxguid.lib" ^
-        QMAKE_LIBS_OPENGL_ES2_RELEASE="%ANGLE_LIBS_DIR%\\Release\\tg_angle.lib %ZLIB_LIBS_DIR%\\Release\\libzs.lib d3d9.lib dxgi.lib dxguid.lib" ^
-        -egl ^
-        QMAKE_LIBS_EGL_DEBUG="%ANGLE_LIBS_DIR%\\Debug\\tg_angle.lib %ZLIB_LIBS_DIR%\\Debug\\libzsd.lib d3d9.lib dxgi.lib dxguid.lib Gdi32.lib User32.lib" ^
-        QMAKE_LIBS_EGL_RELEASE="%ANGLE_LIBS_DIR%\\Release\\tg_angle.lib %ZLIB_LIBS_DIR%\\Release\\libzs.lib d3d9.lib dxgi.lib dxguid.lib Gdi32.lib User32.lib" ^
-        -openssl-linked ^
-        -I "%OPENSSL_DIR%\\include" ^
-        OPENSSL_LIBS_DEBUG="%OPENSSL_LIBS_DIR%.dbg\\libssl.lib %OPENSSL_LIBS_DIR%.dbg\\libcrypto.lib Ws2_32.lib Gdi32.lib Advapi32.lib Crypt32.lib User32.lib" ^
-        OPENSSL_LIBS_RELEASE="%OPENSSL_LIBS_DIR%\\libssl.lib %OPENSSL_LIBS_DIR%\\libcrypto.lib Ws2_32.lib Gdi32.lib Advapi32.lib Crypt32.lib User32.lib" ^
-        -I "%MOZJPEG_DIR%" ^
-        LIBJPEG_LIBS_DEBUG="%MOZJPEG_DIR%\\Debug\\jpeg-static.lib" ^
-        LIBJPEG_LIBS_RELEASE="%MOZJPEG_DIR%\\Release\\jpeg-static.lib" ^
-        -system-webp ^
-        -I "%WEBP_DIR%\\src" ^
-        -L "%WEBP_DIR%\\out\\release-static\\$X8664\\lib" ^
-        -mp ^
-        -no-feature-netlistmgr ^
-        -nomake examples ^
-        -nomake tests ^
-        -platform win32-msvc
-
-    rem jom -jN occasionally fails to create the shared mkspecs\\modules-inst
-    rem directory due to a race in qmake's mkpath under parallel builds; the
-    rem build is incremental, so simply retrying picks up where it stopped.
-    jom -j%NUMBER_OF_PROCESSORS% || jom -j%NUMBER_OF_PROCESSORS%
-    jom -j%NUMBER_OF_PROCESSORS% install
-""")
-else: # qt > '6'
-    qtAngleCmake = os.path.realpath(os.path.join(
-        scriptPath, '../../../cmake/external/angle/qt.cmake')).replace('\\', '/')
-    # checkouts share Libraries, so the cache key gets the content, not the path
-    modifiedEnv['QT_ANGLE_CMAKE'] = qtAngleCmake
-    branch = 'v$QT' + ('-lts-lgpl' if qt.startswith('6.2.') else '')
-    stage('qt_' + qt, """
+qtAngleCmake = os.path.realpath(os.path.join(
+    scriptPath, '../../../cmake/external/angle/qt.cmake')).replace('\\', '/')
+# checkouts share Libraries, so the cache key gets the content, not the path
+modifiedEnv['QT_ANGLE_CMAKE'] = qtAngleCmake
+branch = 'v$QT' + ('-lts-lgpl' if qt.startswith('6.2.') else '')
+stage('qt_' + qt, """
     git clone -b """ + branch + """ https://github.com/qt/qt5.git qt_$QT
     cd qt_$QT
     git submodule update --init --recursive --progress qtbase qtimageformats qtshadertools qtsvg
@@ -1713,6 +1651,8 @@ depends:patches/qtbase_""" + qt + """/*.patch
 depends:patches/qtsvg_""" + qt + """/*.patch
 win32_win64:
 depends:qt6_windows7/*.patch
+mac:
+depends:patches/qt6_highsierra/*.patch
 version:""" + computeFileHash(qtAngleCmake) + """
 mac:
     if [ -d "../patches/qt6_highsierra" ]; then
@@ -1793,8 +1733,6 @@ win_asserts:
 win:
     """ + removeDir('"%LIBS_DIR%\\Qt' + qt + '"') + """
     SET MOZJPEG_DIR=%LIBS_DIR%\\mozjpeg
-    SET OPENSSL_DIR=%LIBS_DIR%\\openssl3
-    SET OPENSSL_LIBS_DIR=%OPENSSL_DIR%\\out
     SET ZLIB_LIBS_DIR=%LIBS_DIR%\\zlib
     SET WEBP_DIR=%LIBS_DIR%\\libwebp
     SET LCMS2_DIR=%LIBS_DIR%\\liblcms2
@@ -1807,7 +1745,7 @@ win:
         -static ^
         -static-runtime ^
         -feature-c++20 ^
-        -openssl linked ^
+        -no-openssl ^
         -system-webp ^
         -system-zlib ^
         -system-libjpeg ^
@@ -1826,12 +1764,6 @@ win32_win64:
         -D CMAKE_PROJECT_QtBase_INCLUDE:FILEPATH="%QT_ANGLE_CMAKE%" ^
         -D DESKTOP_APP_ANGLE_DIR:PATH="%LIBS_DIR%\\tg_angle" ^
 win:
-        -D OPENSSL_FOUND=1 ^
-        -D OPENSSL_INCLUDE_DIR="%OPENSSL_DIR%\\include" ^
-        -D LIB_EAY_DEBUG="%OPENSSL_LIBS_DIR%.dbg\\libcrypto.lib" ^
-        -D SSL_EAY_DEBUG="%OPENSSL_LIBS_DIR%.dbg\\libssl.lib" ^
-        -D LIB_EAY_RELEASE="%OPENSSL_LIBS_DIR%\\libcrypto.lib" ^
-        -D SSL_EAY_RELEASE="%OPENSSL_LIBS_DIR%\\libssl.lib" ^
         -D JPEG_FOUND=1 ^
         -D JPEG_INCLUDE_DIR="%MOZJPEG_DIR%" ^
         -D JPEG_LIBRARY_DEBUG="%MOZJPEG_DIR%\\Debug\\jpeg-static.lib" ^
@@ -1859,8 +1791,9 @@ win:
 stage('tg_owt', """
     git clone https://github.com/desktop-app/tg_owt.git
     cd tg_owt
-    git checkout 020feec5c040fdae2cf752c2c2be62ddde7c236d
+    git checkout a9aea5d1b0bb02a9646941906d671186e9b8bace
     git submodule update --init --recursive
+depends:cache_keys/opus
 win:
     SET MOZJPEG_PATH=$LIBS_DIR/mozjpeg
     SET OPUS_PATH=$USED_PREFIX/include/opus
@@ -1954,27 +1887,6 @@ release:
     lipo -create Release.arm64/libtg_owt.a Release.x86_64/libtg_owt.a -output Release/libtg_owt.a
 """)
 
-stage('ada', """
-    git clone -b v3.2.9 https://github.com/ada-url/ada.git
-    cd ada
-win:
-    cmake -B out . ^
-        -D ADA_TESTING=OFF ^
-        -D ADA_TOOLS=OFF ^
-        -D ADA_INCLUDE_URL_PATTERN=OFF ^
-        -D CMAKE_MSVC_RUNTIME_LIBRARY="MultiThreaded$<$<CONFIG:Debug>:Debug>"
-    cmake --build out --config Debug
-    cmake --build out --config Release
-mac:
-    CFLAGS="$UNGUARDED" CPPFLAGS="$UNGUARDED" cmake -B build . \\
-        -D ADA_TESTING=OFF \\
-        -D ADA_TOOLS=OFF \\
-        -D CMAKE_OSX_ARCHITECTURES="x86_64;arm64" \\
-        -D CMAKE_INSTALL_PREFIX:STRING=$USED_PREFIX
-    cmake --build build
-    cmake --install build
-""")
-
 stage('tde2e', """
     git clone https://github.com/tdlib/td.git tde2e
     cd tde2e
@@ -2059,46 +1971,91 @@ release:
 # that skips them and cannot rebuild tdesktop_rust. The version re-clones
 # them once over such a cache. The revisions are named here because the
 # umbrella stage has to see them, see there.
-tlottieRevision = '92df98dc20'
+# Both fetch the pin into an empty tree: the Windows batch finds git in the
+# current directory first, so no git may run inside an unpinned checkout.
+tlottieRevision = '92df98dc209bc39b1e567ec74a8c86a0af5239de'
 walletEngineRevision = 'e59e0d89d7ee90c388bf36e3334c5b276f396697'
 stage('tlottie', """
-version: 2
-    git clone https://github.com/dkaraush/tlottie.git
+version: 4
+    git init tlottie
     cd tlottie
-    git checkout """ + tlottieRevision + """
+    git remote add origin https://github.com/dkaraush/tlottie.git
+    git fetch --depth=1 origin """ + tlottieRevision + """
+    git checkout FETCH_HEAD
 """)
 
 stage('wallet-engine', """
-version: 2
+version: 4
 depends:patches/wallet-engine.patch
 win:
     SET "GIT_LFS_SKIP_SMUDGE=1"
 mac:
     export GIT_LFS_SKIP_SMUDGE=1
 win_mac:
-    git clone https://github.com/i582/wallet-engine.git
+    git init wallet-engine
     cd wallet-engine
-    git checkout """ + walletEngineRevision + """
+    git remote add origin https://github.com/i582/wallet-engine.git
+    git fetch --depth=1 origin """ + walletEngineRevision + """
+    git checkout FETCH_HEAD
     git apply ../patches/wallet-engine.patch
+""")
+
+tinyasrRevision = 'e034289132667fa8e87dd8d474a4dc59d447b2dc'
+tinylidRevision = 'dc720ee2289ff0cbf5959a888294be1b928ac072'
+stage('tinyasr', """
+    git init tinyasr
+    cd tinyasr
+    git remote add origin https://github.com/dkaraush/tinyasr.git
+    git sparse-checkout set --cone include src
+    git fetch --depth=1 --filter=blob:none origin """ + tinyasrRevision + """
+    git checkout FETCH_HEAD
+""")
+
+stage('tinylid', """
+    git init tinylid
+    cd tinylid
+    git remote add origin https://github.com/dkaraush/tinylid.git
+    git fetch --depth=1 origin """ + tinylidRevision + """
+    git checkout FETCH_HEAD
+""")
+
+tmathRevision = '07d318749f99f6fb876d94191fb816595eb32eb3'
+stage('tmath', """
+    git init tmath
+    cd tmath
+    git remote add origin https://github.com/desktop-app/tmath.git
+    git fetch --depth=1 origin """ + tmathRevision + """
+    git checkout FETCH_HEAD
+""")
+
+tmarkdownRevision = 'dd7cf4866be733acc1e22becc257143f4720c198'
+stage('tmarkdown', """
+    git init tmarkdown
+    cd tmarkdown
+    git remote add origin https://github.com/desktop-app/tmarkdown.git
+    git fetch --depth=1 origin """ + tmarkdownRevision + """
+    git checkout FETCH_HEAD
 """)
 
 # Every Rust library is built into one archive. A Rust staticlib carries its
 # own copy of the standard library, so building them separately defines the
 # runtime symbols that must stay global twice, which the linker refuses, and
 # duplicates the rest of std in the binary. The umbrella crate is generated
-# here rather than kept in a repository of its own: it is two dependency lines
-# and two re-exports, and the pinned revisions stay visible in the stages
-# above. The profile lives on the command line because a dependency's own
-# [profile] is ignored by cargo; lto and panic cannot be set per package, so
-# they are stated once, while opt-level keeps the level each library asked for.
-# The commands below never name the pinned revisions, they only point cargo
-# at the two checkouts, so nothing in this stage's key would change when one
+# here rather than kept in a repository of its own: it is a dependency line
+# and a re-export per library, and the pinned revisions stay visible in the
+# stages above. The profile lives on the command line because a dependency's
+# own [profile] is ignored by cargo; lto and panic cannot be set per package,
+# so they are stated once, while opt-level keeps the level each library asked
+# for. On macOS the proc macros stay unstripped: rustc's strip can misalign
+# their string table, which macOS 27 refuses to load when built with SDK 27 or
+# newer. The commands below never name the pinned revisions, they only point
+# cargo at the checkouts, so nothing in this stage's key would change when one
 # of them is repinned and a warm cache would keep the previous binding. The
 # revisions ride in the version for that, and the counter in front of them
 # flushes a cache whose generated source the CI prune had already deleted.
 # The wallet-engine patch rewrites those sources, so it is a dependency here.
 stage('tdesktop_rust', """
-version: 2.""" + tlottieRevision + '.' + walletEngineRevision + """
+version: 3.""" + tlottieRevision + '.' + walletEngineRevision + '.' + tinyasrRevision + '.' + tinylidRevision + '.' + tmathRevision + '.' + tmarkdownRevision + """
 depends:patches/wallet-engine.patch
 win:
     SET "RUSTUP_HOME=%THIRDPARTY_DIR%\\rust\\rustup"
@@ -2121,8 +2078,16 @@ win:
     cd tdesktop_rust
     echo pub use ::tlottie;> src\\lib.rs
     echo pub use ::wallet_engine;>> src\\lib.rs
+    echo pub use ::tinyasr;>> src\\lib.rs
+    echo pub use ::tinylid;>> src\\lib.rs
+    echo pub use ::tmath_c;>> src\\lib.rs
+    echo pub use ::tmarkdown_c;>> src\\lib.rs
     cargo add --path ..\\tlottie --features c-api
     cargo add --path ..\\wallet-engine
+    cargo add --path ..\\tinyasr --features c-api
+    cargo add --path ..\\tinylid --features c-api
+    cargo add --path ..\\tmath\\ffi
+    cargo add --path ..\\tmarkdown\\ffi
     cargo rustc --lib --release ^
         --crate-type staticlib --crate-type cdylib ^
         %RUST_BUILD_STD% ^
@@ -2132,11 +2097,20 @@ win:
         --config "profile.release.codegen-units=1" ^
         --config "profile.release.panic='unwind'" ^
         --config "profile.release.package.tlottie.opt-level=3" ^
+        --config "profile.release.package.tinyasr.opt-level=3" ^
+        --config "profile.release.package.tinylid.opt-level=3" ^
+        --config "profile.release.package.tmath.opt-level=3" ^
+        --config "profile.release.package.tmarkdown.opt-level=3" ^
         --config "target.%RUST_TARGET%.rustflags=['-C','target-feature=+crt-static']" ^
         -- --print native-static-libs
-    mkdir out\\lib out\\include out\\include\\tlottie out\\include\\wallet_engine out\\src out\\src\\wallet_engine
+    mkdir out\\lib out\\include out\\include\\tlottie out\\include\\wallet_engine out\\include\\tinyasr out\\include\\tinylid out\\include\\tmath out\\include\\tmarkdown out\\src out\\src\\wallet_engine
     copy target\\%RUST_TARGET%\\release\\tdesktop_rust.lib out\\lib\\tdesktop_rust.lib
     copy ..\\tlottie\\include\\tlottie.h out\\include\\tlottie\\tlottie.h
+    copy ..\\tinyasr\\include\\tinyasr.h out\\include\\tinyasr\\tinyasr.h
+    copy ..\\tinylid\\include\\tinylid.h out\\include\\tinylid\\tinylid.h
+    copy ..\\tmath\\include\\tmath.h out\\include\\tmath\\tmath.h
+    xcopy /E /I /Y /Q ..\\tmath\\replay out\\include\\tmath
+    copy ..\\tmarkdown\\include\\tmarkdown.h out\\include\\tmarkdown\\tmarkdown.h
     cargo run --manifest-path ..\\wallet-engine\\bindgen\\cpp\\bindgen\\Cargo.toml --locked -- ^
         --library --out-dir out\\include\\wallet_engine ^
         target\\%RUST_TARGET%\\release\\tdesktop_rust.dll
@@ -2148,9 +2122,13 @@ mac:
     export PATH=$CARGO_HOME/bin:$PATH
     cargo new --lib --vcs none tdesktop_rust
     cd tdesktop_rust
-    printf 'pub use ::tlottie;\\npub use ::wallet_engine;\\n' > src/lib.rs
+    printf 'pub use ::tlottie;\\npub use ::wallet_engine;\\npub use ::tinyasr;\\npub use ::tinylid;\\npub use ::tmath_c;\\npub use ::tmarkdown_c;\\n' > src/lib.rs
     cargo add --path ../tlottie --features c-api
     cargo add --path ../wallet-engine
+    cargo add --path ../tinyasr --features c-api
+    cargo add --path ../tinylid --features c-api
+    cargo add --path ../tmath/ffi
+    cargo add --path ../tmarkdown/ffi
     buildOneArch() {
         cargo rustc --lib --release \\
             --crate-type staticlib --crate-type cdylib \\
@@ -2160,13 +2138,23 @@ mac:
             --config "profile.release.codegen-units=1" \\
             --config "profile.release.panic='unwind'" \\
             --config "profile.release.package.tlottie.opt-level=3" \\
+            --config "profile.release.package.tinyasr.opt-level=3" \\
+            --config "profile.release.package.tinylid.opt-level=3" \\
+            --config "profile.release.package.tmath.opt-level=3" \\
+            --config "profile.release.package.tmarkdown.opt-level=3" \\
+            --config "profile.release.build-override.strip=false" \\
             -- --print native-static-libs
     }
     buildOneArch aarch64-apple-darwin
     buildOneArch x86_64-apple-darwin
-    mkdir -p $USED_PREFIX/lib $USED_PREFIX/include/tlottie $USED_PREFIX/include/wallet_engine $USED_PREFIX/src/wallet_engine
+    mkdir -p $USED_PREFIX/lib $USED_PREFIX/include/tlottie $USED_PREFIX/include/wallet_engine $USED_PREFIX/include/tinyasr $USED_PREFIX/include/tinylid $USED_PREFIX/include/tmath $USED_PREFIX/include/tmarkdown $USED_PREFIX/src/wallet_engine
     lipo -create target/aarch64-apple-darwin/release/libtdesktop_rust.a target/x86_64-apple-darwin/release/libtdesktop_rust.a -output $USED_PREFIX/lib/libtdesktop_rust.a
     cp ../tlottie/include/tlottie.h $USED_PREFIX/include/tlottie/tlottie.h
+    cp ../tinyasr/include/tinyasr.h $USED_PREFIX/include/tinyasr/tinyasr.h
+    cp ../tinylid/include/tinylid.h $USED_PREFIX/include/tinylid/tinylid.h
+    cp ../tmath/include/tmath.h $USED_PREFIX/include/tmath/
+    cp -R ../tmath/replay/. $USED_PREFIX/include/tmath/
+    cp ../tmarkdown/include/tmarkdown.h $USED_PREFIX/include/tmarkdown/
     cargo run --manifest-path ../wallet-engine/bindgen/cpp/bindgen/Cargo.toml --locked -- \\
         --library --out-dir $USED_PREFIX/include/wallet_engine \\
         target/aarch64-apple-darwin/release/libtdesktop_rust.dylib

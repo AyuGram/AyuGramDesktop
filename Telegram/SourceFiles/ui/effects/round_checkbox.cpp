@@ -8,10 +8,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/effects/round_checkbox.h"
 
 #include "lang/lang_keys.h"
+#include "ui/effects/outline_segments.h"
+#include "ui/painter.h"
 #include "ui/rp_widget.h"
 #include "ui/ui_utility.h"
-#include "ui/painter.h"
-#include "ui/effects/outline_segments.h"
+
 #include "styles/style_calls.h"
 #include "styles/style_dialogs.h"
 #include "styles/style_widgets.h"
@@ -84,7 +85,7 @@ QPixmap PrepareOuterWide(const style::RoundCheckbox *st) {
 	result.fill(Qt::transparent);
 	{
 		auto p = QPainter(&result);
-		PainterHighQualityEnabler hq(p);
+		auto hq = PainterHighQualityEnabler(p);
 
 		p.setPen(Qt::NoPen);
 		p.setBrush(st->border);
@@ -107,7 +108,7 @@ QPixmap PrepareInner(const style::RoundCheckbox *st, bool displayInactive) {
 	result.fill(Qt::transparent);
 	{
 		auto p = QPainter(&result);
-		PainterHighQualityEnabler hq(p);
+		auto hq = PainterHighQualityEnabler(p);
 
 		p.setPen(Qt::NoPen);
 		p.setBrush(st->bgActive);
@@ -215,7 +216,7 @@ QPixmap CheckCaches::paintFrame(
 		: (1. - (1. - progress) / st->fgDuration);
 	{
 		auto p = QPainter(&result);
-		PainterHighQualityEnabler hq(p);
+		auto hq = PainterHighQualityEnabler(p);
 
 		if (!frames.displayInactive) {
 			const auto outerMaxScale = (size - st->width) / float64(size);
@@ -279,7 +280,7 @@ void RoundCheckbox::paint(QPainter &p, int x, int y, int outerWidth, float64 mas
 	auto cacheFrom = QRect(0, 0, cacheSize, cacheSize);
 	auto inactiveTo = WideDestRect(&_st, x, y, masterScale);
 
-	PainterHighQualityEnabler hq(p);
+	auto hq = PainterHighQualityEnabler(p);
 	if (!_inactiveCacheBg.isNull()) {
 		p.drawPixmap(inactiveTo, _inactiveCacheBg, cacheFrom);
 	}
@@ -346,7 +347,7 @@ void RoundCheckbox::prepareInactiveCache() {
 	auto cacheFg = cacheBg;
 	if (_st.bgInactive) {
 		auto p = QPainter(&cacheBg);
-		PainterHighQualityEnabler hq(p);
+		auto hq = PainterHighQualityEnabler(p);
 
 		p.setPen(Qt::NoPen);
 		p.setBrush(_st.bgInactive);
@@ -356,7 +357,7 @@ void RoundCheckbox::prepareInactiveCache() {
 
 	{
 		auto p = QPainter(&cacheFg);
-		PainterHighQualityEnabler hq(p);
+		auto hq = PainterHighQualityEnabler(p);
 
 		auto pen = _st.border->p;
 		pen.setWidth(_st.width);
@@ -430,7 +431,7 @@ void RoundImageCheckbox::paintFrame(
 		auto to = QRect(userpicLeft, userpicTop, userpicRadius * 2, userpicRadius * 2);
 		auto from = QRect(QPoint(0, 0), _wideCache.size());
 
-		PainterHighQualityEnabler hq(p);
+		auto hq = PainterHighQualityEnabler(p);
 		p.drawPixmapLeft(to, outerWidth, _wideCache, from);
 	} else {
 		auto userpicRadius = checked() ? _st.imageSmallRadius : _st.imageRadius;
@@ -441,8 +442,9 @@ void RoundImageCheckbox::paintFrame(
 	}
 
 	if (selectionLevel > 0) {
-		PainterHighQualityEnabler hq(p);
-		p.setOpacity(std::clamp(selectionLevel, 0., 1.));
+		auto hq = PainterHighQualityEnabler(p);
+		const auto opacity = p.opacity();
+		p.setOpacity(opacity * std::clamp(selectionLevel, 0., 1.));
 		p.setBrush(Qt::NoBrush);
 		const auto segments = int(_segments.size());
 		const auto rect = style::rtlrect(
@@ -475,7 +477,7 @@ void RoundImageCheckbox::paintFrame(
 			PaintLiveBadge(p, x, y, _st.imageRadius * 2);
 		}
 
-		p.setOpacity(1.);
+		p.setOpacity(opacity);
 	}
 	if (_st.check.size > 0) {
 		auto iconLeft = x + 2 * _st.imageRadius + _st.selectWidth - _st.check.size;

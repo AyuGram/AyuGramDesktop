@@ -185,11 +185,11 @@ using ControlPhase = WidgetFixture::ControlPhase;
 using FixtureRelease = WidgetFixture::FixtureRelease;
 
 // The test-only private-member accessor of test_chat_show.cpp, kept
-// file-private here: the card rectangle of HtmlWidget, the interactive
-// core's cached frame and the card area it was cut for, whether
+// file-private here: the card rectangle of HtmlWidget, the card area the
+// interactive core's cached frame was cut for, whether
 // Runtime::requestLog() kept its callback, and the raw Summarize() text
-// Runtime::applySample() stored with whether it was its host's last. Every
-// use only reads.
+// Runtime::applySample() stored with the host it sampled and whether it
+// was that host's last. Every use only reads.
 template <typename Tag, typename Tag::type Member>
 struct PrivateMember {
 	friend typename Tag::type Get(Tag) {
@@ -203,13 +203,6 @@ struct HtmlCardRectTag {
 };
 
 template struct PrivateMember<HtmlCardRectTag, &HtmlWidget::cardRect>;
-
-struct CoreFrameTag {
-	using type = QImage Tgw::RendererCore::*;
-	friend type Get(CoreFrameTag);
-};
-
-template struct PrivateMember<CoreFrameTag, &Tgw::RendererCore::_frame>;
 
 struct CoreFrameAreaTag {
 	using type = QSize Tgw::RendererCore::*;
@@ -242,6 +235,15 @@ struct RuntimeSummaryLastTag {
 template struct PrivateMember<
 	RuntimeSummaryLastTag,
 	&Tgw::Runtime::_summaryLast>;
+
+struct RuntimeSummaryHostTag {
+	using type = uint64 Tgw::Runtime::*;
+	friend type Get(RuntimeSummaryHostTag);
+};
+
+template struct PrivateMember<
+	RuntimeSummaryHostTag,
+	&Tgw::Runtime::_summaryHost>;
 
 // The fixture's own bounded waits. Each ends in a named reading inside its
 // stage's until, and the stage timeout is the bound plus
@@ -763,7 +765,9 @@ void CheckLegacyOpened(WidgetFixture &state) {
 // The legacy list recounts a pending history layout in HistoryWidget's
 // paint, and History::addNewItem leaves it to whoever calls
 // Data::Session::sendHistoryChangeNotifications next. This is that call,
-// made only in the injecting stage, never from an until.
+// made after an injection and after a removal (whose
+// HistoryItem::removeMainView() parks the change the same way
+// History::addNewItem does), from a stage's run, never from an until.
 void ProcessPendingLayout(History *history) {
 	if (history && history->hasPendingResizedItems()) {
 		history->owner().notifyHistoryChangeDelayed(history);
@@ -1006,8 +1010,10 @@ void CheckOneColumn(WidgetFixture &state) {
 		&& IsClientMsgId(item->id);
 }
 
+} // namespace
+
 // The widget payload as the server packs it, PHP gzcompress($html, 9).
-[[nodiscard]] QByteArray Zlib(const QByteArray &data) {
+QByteArray PackWidgetPayload(const QByteArray &data) {
 	auto stream = z_stream();
 	if (deflateInit2(
 			&stream,
@@ -1034,6 +1040,8 @@ void CheckOneColumn(WidgetFixture &state) {
 	result.resize(qsizetype(stream.total_out));
 	return result;
 }
+
+namespace {
 
 // Each set flag, and each present field even when it is empty or zero.
 [[nodiscard]] MTPDmessageMediaWidget::Flags MediaFlags(
@@ -1148,12 +1156,16 @@ void CheckOneColumn(WidgetFixture &state) {
 }
 
 // The read-only part of the runtime log: the raw Summarize() text the
-// runtime holds now, as |reading| says it was read.
+// runtime holds now with the key of the host it was sampled from, as
+// |reading| says it was read.
 void ReadSummary(
 		WidgetRuntimeLog &log,
 		const Tgw::Runtime *runtime,
 		WidgetLogSummary reading) {
 	log.summary = runtime ? (runtime->*Get(RuntimeSummaryTag())) : QString();
+	log.summaryWork = log.summary.isEmpty()
+		? 0
+		: (runtime->*Get(RuntimeSummaryHostTag()));
 	log.summaryState = log.summary.isEmpty()
 		? WidgetLogSummary::Absent
 		: reading;
@@ -1720,6 +1732,11 @@ Main::Session *WidgetFixtureSession(const WidgetFixture &fixture) {
 	return fixture.session.get();
 }
 
+Window::SessionController *WidgetFixtureNavigation(
+		const WidgetFixture &fixture) {
+	return fixture.navigation.get();
+}
+
 History *WidgetFixtureHistory(const WidgetFixture &fixture) {
 	return fixture.history.get();
 }
@@ -1759,7 +1776,7 @@ QString InjectWidgetMessage(
 	message.html = html;
 	message.fields = fields;
 	const auto history = state.history.get();
-	const auto payload = Zlib(message.html);
+	const auto payload = PackWidgetPayload(message.html);
 	auto missing = InjectionMissing(state, message);
 	if (payload.isEmpty() || (Tgw::UnpackPayload(payload) != message.html)) {
 		missing.push_back(u"the zlib payload does not unpack to the file's "
@@ -1934,15 +1951,23 @@ void RemoveFixtureMessage(
 	HideFixtureLayers(state, message, u"before the removal"_q);
 	DisarmMessage(message);
 	if (const auto item = WidgetFixtureItem(state, message.id)) {
+		const auto history = item->history();
 		item->destroy();
+		ProcessPendingLayout(history);
 	}
 	message.removed = true;
 	message.removedAt = crl::now();
 }
 
-bool WidgetTapFinished(const WidgetOpsReading &reading) {
-	return (reading.factoriesReleased == reading.factoriesSelected)
-		&& (reading.wrappersDestroyed == reading.wrappersBuilt);
+QString WidgetTapCounts(const WidgetOpsReading &reading) {
+	return u"factories %1 of %2 released, wrappers %3 of %4 destroyed, "
+		"hosted works %5 of %6 final"_q.arg(
+			QString::number(reading.factoriesReleased),
+			QString::number(reading.factoriesSelected),
+			QString::number(reading.wrappersDestroyed),
+			QString::number(reading.wrappersBuilt),
+			QString::number(reading.hostedFinal),
+			QString::number(reading.hostedSelected));
 }
 
 bool FixtureBarrierDecided(const WidgetFixtureMessage &message) {
@@ -1954,9 +1979,27 @@ bool FixtureBarrierDecided(const WidgetFixtureMessage &message) {
 void RequestRuntimeLog(
 		const WidgetFixture &state,
 		const std::shared_ptr<WidgetFixtureMessage> &shared) {
+	RequestRuntimeLog(shared, FixtureOwnRuntime(state, shared->id));
+}
+
+bool RuntimeLogDecided(
+		const WidgetFixture &state,
+		const WidgetFixtureMessage &message) {
+	const auto runtime = FixtureOwnRuntime(state, message.id);
+	return RuntimeLogDecided(message, runtime);
+}
+
+void FinishRuntimeLog(
+		const WidgetFixture &state,
+		WidgetFixtureMessage &message) {
+	FinishRuntimeLog(message, FixtureOwnRuntime(state, message.id));
+}
+
+void RequestRuntimeLog(
+		const std::shared_ptr<WidgetFixtureMessage> &shared,
+		Tgw::Runtime *runtime) {
 	auto &message = *shared;
 	StartFixtureWait(message.wait);
-	const auto runtime = FixtureOwnRuntime(state, message.id);
 	if (!runtime) {
 		return;
 	}
@@ -1990,23 +2033,20 @@ void RequestRuntimeLog(
 }
 
 bool RuntimeLogDecided(
-		const WidgetFixture &state,
-		const WidgetFixtureMessage &message) {
-	if (message.log.received) {
-		return true;
-	}
-	const auto runtime = FixtureOwnRuntime(state, message.id);
-	return !runtime
+		const WidgetFixtureMessage &message,
+		const Tgw::Runtime *runtime) {
+	return message.log.received
+		|| !runtime
 		|| !(runtime->*Get(RuntimeLogDoneTag()))
 		|| FixtureBoundReached(message.wait, kWidgetLogBound);
 }
 
 void FinishRuntimeLog(
-		const WidgetFixture &state,
-		WidgetFixtureMessage &message) {
+		WidgetFixtureMessage &message,
+		const Tgw::Runtime *runtime) {
 	auto &log = message.log;
 	if (!log.received) {
-		if (const auto runtime = FixtureOwnRuntime(state, message.id)) {
+		if (runtime) {
 			log.text = runtime->logText();
 			log.source = u"logText-at-bound"_q;
 			ReadSummary(log, runtime, WidgetLogSummary::Stale);
@@ -2016,6 +2056,11 @@ void FinishRuntimeLog(
 		}
 	}
 	log.chars = int(log.text.size());
+}
+
+bool WidgetLogSummaryOwn(const WidgetRuntimeLog &log) {
+	return (log.summaryState == WidgetLogSummary::Fresh)
+		|| (log.summaryState == WidgetLogSummary::Final);
 }
 
 // The list's own view of the message: found through the history's blocks,
@@ -2043,14 +2088,21 @@ Tgw::Runtime *FixtureOwnRuntime(const WidgetFixture &state, FullMsgId id) {
 	return view ? Tgw::FindRuntime(view) : nullptr;
 }
 
-// Runtime::core(), never interactive(): a stopped runtime has no
-// interactive core, and its still keeps the watched core's address.
 QString WidgetDesktopStop(
 		const WidgetFixture &state,
 		FullMsgId id,
 		quintptr core,
 		int fatalFrozen) {
 	const auto runtime = FixtureOwnRuntime(state, id);
+	return WidgetDesktopStop(runtime, core, fatalFrozen);
+}
+
+// Runtime::core(), never interactive(): a stopped runtime has no
+// interactive core, and its still keeps the watched core's address.
+QString WidgetDesktopStop(
+		const Tgw::Runtime *runtime,
+		quintptr core,
+		int fatalFrozen) {
 	const auto current = runtime ? runtime->core() : nullptr;
 	if (!core
 		|| (fatalFrozen > 0)
@@ -2096,8 +2148,7 @@ WidgetCardReading ReadWidgetCard(not_null<const Element*> view) {
 	result.core = reinterpret_cast<quintptr>(core);
 	result.attached = core->attached();
 	result.accepts = core->acceptsInput();
-	const auto &frame = core->*Get(CoreFrameTag());
-	result.frame = !frame.isNull();
+	result.frame = (core->frameBytes() > 0);
 	result.frameArea = core->*Get(CoreFrameAreaTag());
 	result.frameAtCard = result.frame
 		&& !result.card.isEmpty()

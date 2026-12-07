@@ -117,8 +117,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "wallet/wallet_diamond_flight.h"
 #include "wallet/wallet_fiat.h"
 #include "wallet/wallet_gift_move_presentation.h"
+#include "wallet/wallet_info_island.h"
 #include "wallet/wallet_key_protection.h"
 #include "wallet/wallet_move_to_gifts.h"
+#include "wallet/wallet_onchain_gift_presentation.h"
 #include "wallet/wallet_onramp.h"
 #include "wallet/wallet_palette.h"
 #include "wallet/wallet_rates.h"
@@ -126,6 +128,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "wallet/wallet_send_preparation.h"
 #include "wallet/wallet_sending_effects.h"
 #include "wallet/wallet_session.h"
+#include "wallet/wallet_staking.h"
 #include "wallet/wallet_ton_connect.h"
 #include "wallet/wallet_ton_connect_box.h"
 #include "wallet/wallet_unlock.h"
@@ -236,8 +239,6 @@ constexpr auto kRowEmojiDiamondBottom = 62. / 72.;
 
 class BalanceInk;
 class Card;
-class InfoIsland;
-class InfoIslandEntry;
 class SendingHistoryRow;
 struct SendingRow;
 
@@ -348,7 +349,7 @@ private:
 
 	void setupContent();
 	void setupPinned();
-	void setupInfoIsland();
+	void setupInfoIsland(not_null<StakingCountdown*> staking);
 	void setupWaltEntry(not_null<InfoIsland*> island);
 	void setupEarningsEntry(not_null<InfoIsland*> island);
 	void setupOldWalletEntry(not_null<InfoIsland*> island);
@@ -557,54 +558,6 @@ private:
 
 };
 
-class InfoIslandEntry final : public Ui::SettingsButton {
-public:
-	InfoIslandEntry(
-		QWidget *parent,
-		rpl::producer<QString> text,
-		const style::SettingsButton &st);
-	InfoIslandEntry(
-		QWidget *parent,
-		std::nullptr_t,
-		const style::SettingsButton &st);
-
-	void setRounding(RectParts corners, int radius);
-	void setMinimalHeight(int height);
-
-protected:
-	int resizeGetHeight(int newWidth) override;
-	QImage prepareRippleMask() const override;
-
-private:
-	RectParts _corners;
-	int _radius = 0;
-	int _minimalHeight = 0;
-
-};
-
-class InfoIsland final : public Ui::VerticalLayout {
-public:
-	explicit InfoIsland(QWidget *parent);
-
-	not_null<Ui::SlideWrap<InfoIslandEntry>*> add(
-		object_ptr<InfoIslandEntry> entry);
-	[[nodiscard]] rpl::producer<bool> anyShownValue() const;
-
-protected:
-	int resizeGetHeight(int newWidth) override;
-
-private:
-	void refreshRounding();
-	void paintPill(QPainter &p);
-	[[nodiscard]] QRect pillRect() const;
-
-	std::vector<Ui::SlideWrap<InfoIslandEntry>*> _entries;
-	Ui::MultiSlideTracker _tracker;
-	Ui::BoxShadow _shadow;
-	QMargins _extend;
-
-};
-
 [[nodiscard]] int PillRadius(QRect pill) {
 	return std::min({
 		st::walletCardRadius,
@@ -612,6 +565,8 @@ private:
 		pill.height() / 2,
 	});
 }
+
+} // namespace
 
 InfoIslandEntry::InfoIslandEntry(
 	QWidget *parent,
@@ -779,6 +734,8 @@ void InfoIsland::paintPill(QPainter &p) {
 			st::shadowFg);
 	}
 }
+
+namespace {
 
 KeyContext::KeyContext(
 	std::shared_ptr<Main::SessionShow> show,
@@ -1260,6 +1217,8 @@ struct HistoryRowContent {
 	RowAvatar avatar = RowAvatar::Out;
 	PeerData *peer = nullptr;
 	bool itemAmount = false;
+	TransferOnchainGift onchainGift = TransferOnchainGift::None;
+	bool noAmount = false;
 	QString collectible;
 	std::optional<CollectibleRecord> collectibleRecord;
 
@@ -1702,6 +1661,9 @@ void PaintHistoryRowChipArtwork(
 		int outerWidth,
 		const HistoryRowChipState &state,
 		const std::shared_ptr<CollectibleMedia> &media) {
+	if (state.key.isEmpty()) {
+		return;
+	}
 	const auto side = st::walletRowIconSize;
 	const auto radius = st::walletCollectibleThumbRadius;
 	const auto rtl = style::RightToLeft();
@@ -1728,11 +1690,12 @@ void PaintHistoryRowChipText(
 		int outerWidth,
 		const HistoryRowChipState &state) {
 	const auto side = st::walletRowIconSize;
+	const auto artwork = state.key.isEmpty() ? 0 : side;
 	const auto plate = std::min(state.natural, outerWidth);
 	const auto rtl = style::RightToLeft();
 	const auto plateLeft = rtl ? (outerWidth - plate) : 0;
 	const auto available = plate
-		- side
+		- artwork
 		- st::walletChipTextSkip
 		- st::walletChipPadding.right();
 	if (available <= 0) {
@@ -1740,7 +1703,7 @@ void PaintHistoryRowChipText(
 	}
 	const auto textLeft = rtl
 		? (plateLeft + st::walletChipPadding.right())
-		: (side + st::walletChipTextSkip);
+		: (artwork + st::walletChipTextSkip);
 	const auto titleHeight = st::walletCollectibleTitleStyle.font->height;
 	const auto subtitleHeight = st::walletRowDateLabel.style.font->height;
 	const auto top = (side
@@ -1767,15 +1730,20 @@ void PaintHistoryRowChipText(
 void TrackHistoryRowChip(
 		not_null<HistoryRowChipState*> state,
 		std::shared_ptr<CollectibleMedia> media,
-		QString address,
-		const std::optional<CollectibleRecord> &record,
+		const HistoryRowContent &content,
 		Fn<void()> repaint,
 		rpl::lifetime &lifetime) {
+	const auto &address = content.collectible;
+	const auto &record = content.collectibleRecord;
+	const auto action = content.onchainGift;
+	const auto amountNano = content.amountNano;
 	const auto served = record && record->gift;
 	const auto key = served ? media->resolveServed(*record) : address;
 	state->key = key;
 	const auto refresh = [=] {
-		const auto view = media->view(key);
+		const auto view = key.isEmpty()
+			? CollectibleView{ .name = tr::lng_wallet_chip_gift(tr::now) }
+			: media->view(key);
 		state->kind = view.kind;
 		using Kind = Gram::NftKind;
 		state->title.setMarkedText(
@@ -1785,10 +1753,12 @@ void TrackHistoryRowChip(
 				: (view.kind == Kind::TelegramNumber)
 				? Ui::Text::Semibold(Ui::FormatPhone(view.key))
 				: CollectibleTitleText(view)));
-		state->subtitle.setText(
-			st::walletRowDateLabel.style,
-			CollectibleKindText(view));
-		state->natural = st::walletRowIconSize
+		SetCollectibleChipSubtitle(
+			state->subtitle,
+			view,
+			action,
+			amountNano);
+		state->natural = (key.isEmpty() ? 0 : st::walletRowIconSize)
 			+ st::walletChipTextSkip
 			+ std::max(state->title.maxWidth(), state->subtitle.maxWidth())
 			+ st::walletChipPadding.right();
@@ -1801,7 +1771,7 @@ void TrackHistoryRowChip(
 	) | rpl::filter(mine) | rpl::on_next(refresh, lifetime);
 	media->repaint(
 	) | rpl::filter(mine) | rpl::on_next(repaint, lifetime);
-	if (!served) {
+	if (!served && !key.isEmpty()) {
 		media->resolveBackground(address);
 	}
 	refresh();
@@ -1811,8 +1781,7 @@ void AddHistoryRowChip(
 		not_null<Ui::VerticalLayout*> inner,
 		not_null<HistoryRowButton*> button,
 		std::shared_ptr<CollectibleMedia> media,
-		QString address,
-		const std::optional<CollectibleRecord> &record) {
+		const HistoryRowContent &content) {
 	Ui::AddSkip(inner, st::walletChipTopSkip);
 	const auto chip = inner->add(object_ptr<Ui::FixedHeightWidget>(
 		inner,
@@ -1838,8 +1807,7 @@ void AddHistoryRowChip(
 	TrackHistoryRowChip(
 		state,
 		media,
-		address,
-		record,
+		content,
 		repaint,
 		chip->lifetime());
 }
@@ -1870,7 +1838,7 @@ not_null<Ui::RpWidget*> AddHistoryRow(
 	minor->setAttribute(Qt::WA_TransparentForMouseEvents);
 	if (content.itemAmount) {
 		SetRowItemAmount(major, minor, content.incoming, content.failed);
-	} else {
+	} else if (!content.noAmount) {
 		SetRowAmount(
 			major,
 			minor,
@@ -1901,14 +1869,11 @@ not_null<Ui::RpWidget*> AddHistoryRow(
 		inner,
 		content.date,
 		st::walletRowDateLabel));
-	const auto hasChip = content.itemAmount && (media != nullptr);
+	const auto hasChip = (content.itemAmount
+		|| (content.onchainGift != TransferOnchainGift::None))
+		&& (media != nullptr);
 	if (hasChip) {
-		AddHistoryRowChip(
-			inner,
-			button,
-			media,
-			content.collectible,
-			content.collectibleRecord);
+		AddHistoryRowChip(inner, button, media, content);
 	}
 
 	const auto circle = Ui::CreateChild<Ui::RpWidget>(wrap);
@@ -2335,8 +2300,7 @@ void SendingHistoryRow::setContent(HistoryRowContent content) {
 			TrackHistoryRowChip(
 				&_chip,
 				_media,
-				_content.collectible,
-				_content.collectibleRecord,
+				_content,
 				[=] { _surface->update(); },
 				_chipLifetime);
 		}
@@ -3214,47 +3178,57 @@ not_null<SendingHistoryRow*> AddSendingHistoryRow(
 	const auto date = item.date
 		? langDateTime(base::unixtime::parse(*item.date))
 		: QString();
-	if (ShowsCollectible(item)) {
-		const auto telegram = ShowsGiftMove(item);
+	if (ShowsCollectible(item)
+		|| ShowsOnchainGift(item)
+		|| ShowsStaking(item)) {
+		const auto look = ShowsStaking(item)
+			? ComputeStakingRowLook(item)
+			: ComputeCollectibleRowLook(item);
+		const auto service = !look.service.isEmpty();
 		const auto peer = item.counterpartyPeer
 			? session->data().peerLoaded(PeerId(item.counterpartyPeer))
 			: nullptr;
-		const auto hasCounterparty = !telegram && !item.counterparty.isEmpty();
+		const auto hasCounterparty = !service && !item.counterparty.isEmpty();
 		const auto domain = hasCounterparty
 			? item.counterpartyName.trimmed()
 			: QString();
-		const auto kindText = CollectibleRowKindText(item);
-		const auto titleIsKind = !telegram && !peer && !hasCounterparty;
+		const auto titleIsKind = !service && !peer && !hasCounterparty;
 		const auto statusText = RowStatusSubtitle(item.status);
 		const auto titleAddress = (!peer && domain.isEmpty() && hasCounterparty)
 			? CounterpartyAddress(item)
 			: QString();
 		return {
-			.title = (telegram
-				? tr::lng_wallet_row_telegram(tr::now)
+			.title = (service
+				? look.service
 				: peer
 				? peer->name()
 				: !domain.isEmpty()
 				? domain
 				: hasCounterparty
 				? ShortAddressForm(titleAddress)
-				: kindText),
+				: look.kind),
 			.address = titleAddress,
 			.subtitle = (!statusText.isEmpty()
 				? statusText
 				: titleIsKind
 				? QString()
-				: kindText),
+				: look.kind),
 			.date = date,
-			.incoming = item.incoming,
+			.amountNano = look.amountNano,
+			.incoming = look.incoming,
 			.failed = (item.status == TransferItem::Status::Failure),
 			.avatar = (peer
 				? RowAvatar::Peer
-				: item.incoming
+				: look.neutral
+				? RowAvatar::Gear
+				: look.incoming
 				? RowAvatar::In
 				: RowAvatar::Out),
 			.peer = peer,
-			.itemAmount = true,
+			.itemAmount = look.itemAmount,
+			.onchainGift = item.onchainGift,
+			.noAmount = (item.onchainGift == TransferOnchainGift::Reprice)
+				|| ShowsStakingRequest(item),
 			.collectible = item.collectible,
 			.collectibleRecord = item.collectibleRecord,
 		};
@@ -3368,13 +3342,15 @@ not_null<SendingHistoryRow*> AddSendingHistoryRow(
 	};
 }
 
+} // namespace
+
 // WHY: it plays once when the box finishes showing and a click replays it
 // once it has stopped, with no pointer cursor or anything else saying so,
 // because finding that out is the whole of it.
 void AddWalletLottie(
 		not_null<Ui::GenericBox*> box,
-		const style::margins &margin = style::margins(),
-		Ui::VerticalLayout *container = nullptr) {
+		const style::margins &margin,
+		Ui::VerticalLayout *container) {
 	const auto into = container ? container : box->verticalLayout().get();
 	const auto size = st::walletDetailsLottieSize;
 	auto icon = Settings::CreateLottieIcon(
@@ -3413,7 +3389,8 @@ void AddDetailsAmountHeader(
 		const TransferItem &item,
 		int topSkip,
 		int bottomSkip,
-		rpl::producer<FiatRate> rate = nullptr) {
+		rpl::producer<FiatRate> rate,
+		const QString &unit) {
 	const auto container = layout->add(
 		object_ptr<Ui::RpWidget>(layout),
 		style::margins(0, topSkip, 0, bottomSkip),
@@ -3444,10 +3421,12 @@ void AddDetailsAmountHeader(
 	// one header only makes the line harder to read.
 	const auto ticker = Ui::CreateChild<Ui::FlatLabel>(
 		container,
-		tr::lng_action_gram_transfer_ticker(
-			tr::now,
-			lt_count,
-			std::abs(item.amountNano / float64(Ui::kNanosInOne))).toUpper(),
+		unit.isEmpty()
+			? tr::lng_action_gram_transfer_ticker(
+				tr::now,
+				lt_count,
+				std::abs(item.amountNano / float64(Ui::kNanosInOne))).toUpper()
+			: unit,
 		st::walletDetailsTickerLabel);
 	ticker->show();
 	const auto subdued = (item.status == TransferItem::Status::Pending)
@@ -3523,6 +3502,8 @@ void AddDetailsAmountHeader(
 		ticker->sizeValue()
 	) | rpl::on_next(relayout, container->lifetime());
 }
+
+namespace {
 
 void AddDetailsCollectibleHeader(
 		not_null<Ui::VerticalLayout*> layout,
@@ -3815,6 +3796,8 @@ namespace {
 		const TransferItem &a,
 		const TransferItem &b) {
 	return (ShowsCollectible(a) == ShowsCollectible(b))
+		&& (a.onchainGift == b.onchainGift)
+		&& (ShowsStakingRequest(a) == ShowsStakingRequest(b))
 		&& (a.collectible == b.collectible)
 		&& (a.collectibleRecord == b.collectibleRecord)
 		&& (a.amountNano == b.amountNano)
@@ -3883,27 +3866,6 @@ void ShowNetworkFeesAbout(
 	}));
 }
 
-[[nodiscard]] TextWithEntities GramMark(
-		Ui::Text::CustomEmojiHelper &helper,
-		const style::font &font) {
-	auto descriptor = Ui::Text::PaletteDependentEmoji{
-		.factory = [=] {
-			return Ui::Earn::IconCurrencyTwoTone(
-				font,
-				st::windowActiveTextFg->c);
-		},
-	};
-	const auto image = descriptor.factory();
-	const auto alignedTop = Ui::Earn::AlignedMarkTop(font, image);
-	const auto emojiY = (font->height - st::emojiSize) / 2;
-	const auto lineShift = Ui::Fixed(font->ascent) - font->fascent;
-	const auto naturalTop = (lineShift + emojiY).toInt()
-		+ Ui::Emoji::GetCustomSkipNormal();
-	const auto marginTop = int(base::SafeRound(alignedTop - naturalTop));
-	descriptor.margin = QMargins(0, marginTop, 0, 0);
-	return helper.paletteDependent(std::move(descriptor));
-}
-
 // A transaction a message named is served after the box is already open, so
 // the fee row exists from the first frame and says what it is waiting for.
 enum class DetailsFee {
@@ -3961,13 +3923,7 @@ void AddFeeTableRow(
 		});
 	} else {
 		value = FiatRateValue(session) | rpl::map([=](const FiatRate &rate) {
-			auto result = diamond;
-			result.append(QChar(' '));
-			result.append(Ui::FormatTonAmount(feeNano).full);
-			result.append(QChar(' '));
-			result.append(Ui::Text::Colorized(
-				FormatFiat(feeNano, rate, kFeeFiatDecimals, true)));
-			return result;
+			return GramValueText(diamond, feeNano, rate, kFeeFiatDecimals);
 		});
 	}
 	const auto label = Ui::CreateChild<Ui::FlatLabel>(
@@ -4051,6 +4007,41 @@ void AddPeerCounterpartyRows(
 
 } // namespace
 
+TextWithEntities GramMark(
+		Ui::Text::CustomEmojiHelper &helper,
+		const style::font &font) {
+	auto descriptor = Ui::Text::PaletteDependentEmoji{
+		.factory = [=] {
+			return Ui::Earn::IconCurrencyTwoTone(
+				font,
+				st::windowActiveTextFg->c);
+		},
+	};
+	const auto image = descriptor.factory();
+	const auto alignedTop = Ui::Earn::AlignedMarkTop(font, image);
+	const auto emojiY = (font->height - st::emojiSize) / 2;
+	const auto lineShift = Ui::Fixed(font->ascent) - font->fascent;
+	const auto naturalTop = (lineShift + emojiY).toInt()
+		+ Ui::Emoji::GetCustomSkipNormal();
+	const auto marginTop = int(base::SafeRound(alignedTop - naturalTop));
+	descriptor.margin = QMargins(0, marginTop, 0, 0);
+	return helper.paletteDependent(std::move(descriptor));
+}
+
+TextWithEntities GramValueText(
+		const TextWithEntities &mark,
+		int64 amountNano,
+		const FiatRate &rate,
+		int fiatDecimals) {
+	auto result = mark;
+	result.append(QChar(' '));
+	result.append(Ui::FormatTonAmount(amountNano).full);
+	result.append(QChar(' '));
+	result.append(Ui::Text::Colorized(
+		FormatFiat(amountNano, rate, fiatDecimals, true)));
+	return result;
+}
+
 not_null<Ui::TableLayout*> AddDetailsTableFrame(
 		not_null<Ui::VerticalLayout*> container) {
 	const auto wrap = container->add(
@@ -4103,6 +4094,10 @@ void AddDetailsTable(
 			tr::lng_wallet_row_key_change(tr::marked));
 	} else if (ShowsGiftMove(item)) {
 		AddGiftMoveDetailsRows(table, item);
+	} else if (ShowsOnchainGift(item)) {
+		AddOnchainGiftDetailsRows(table, box->uiShow(), session, item);
+	} else if (ShowsStaking(item)) {
+		AddStakingDetailsRows(table, item);
 	} else if (peer) {
 		AddPeerCounterpartyRows(box, table, show, peer, item);
 	} else if (!item.counterparty.isEmpty()) {
@@ -4137,14 +4132,16 @@ void AddDetailsTable(
 	}
 	const auto pending
 		= (item.status == TransferItem::Status::Pending);
-	// An incoming transfer was paid for by whoever sent it, and what the
-	// wallet spends to receive one is a few nanograms, so the row is left
-	// out entirely and nothing is waited for on its behalf.
-	if (!item.incoming) {
+	const auto onchain = ShowsOnchainGift(item);
+	// An incoming transfer was paid for by whoever sent it and costs a few
+	// nanograms to receive, so no fee row is shown or waited for; an on-chain
+	// gift action is the wallet's own, so its fee is shown, even a zero one.
+	if (!item.incoming || onchain) {
 		if (fee != DetailsFee::Known) {
 			AddPendingFeeTableRow(table, fee);
 		} else if (!pending
-			&& (item.gasless || (item.feeNano && *item.feeNano > 0))) {
+			&& (item.gasless
+				|| (item.feeNano && (*item.feeNano > 0 || onchain)))) {
 			AddFeeTableRow(table, box->uiShow(), session, item);
 		}
 	}
@@ -4187,6 +4184,8 @@ void AddBoxCloseButton(
 	});
 }
 
+} // namespace
+
 void AddBusyFooterSpinner(
 		not_null<Ui::RoundButton*> button,
 		rpl::producer<bool> shown) {
@@ -4202,6 +4201,8 @@ void AddBusyFooterSpinner(
 	Info::Statistics::AddChildToWidgetCenter(button, loading);
 	loading->showOn(std::move(shown));
 }
+
+namespace {
 
 // The row counterpart of the footer spinner: the same animation in the
 // row's subtext colour at its right edge, so a settings row keeps its label
@@ -4447,6 +4448,8 @@ void OpenWalletUrl(
 	}
 }
 
+} // namespace
+
 not_null<Ui::IconButton*> AddRowChevron(not_null<Ui::RpWidget*> button) {
 	const auto arrow = Ui::CreateChild<Ui::IconButton>(
 		button,
@@ -4465,6 +4468,8 @@ not_null<Ui::IconButton*> AddRowChevron(not_null<Ui::RpWidget*> button) {
 	}, arrow->lifetime());
 	return arrow;
 }
+
+namespace {
 
 void WalletReceiveBox(
 		not_null<Ui::GenericBox*> box,
@@ -4687,17 +4692,6 @@ void WalletReceiveBox(
 	}, buy->lifetime());
 }
 
-void ShowWalletReceiveBox(
-		not_null<Main::Session*> session,
-		std::shared_ptr<Ui::Show> show) {
-	auto &wallet = session->wallet();
-	const auto address = wallet.addressFriendly(false);
-	if (address.size() != kAddressLength) {
-		return;
-	}
-	show->showBox(Box(WalletReceiveBox, session, address));
-}
-
 [[nodiscard]] Ui::LayerStackWidget *BoxLayerStack(
 		not_null<Ui::GenericBox*> box) {
 	auto stack = (Ui::LayerStackWidget*)nullptr;
@@ -4707,6 +4701,8 @@ void ShowWalletReceiveBox(
 	}
 	return stack;
 }
+
+} // namespace
 
 void CloseByOutsideClick(not_null<Ui::GenericBox*> box) {
 	const auto layer = box->parentWidget();
@@ -4731,7 +4727,8 @@ void AddWalletFeaturesBody(
 		rpl::producer<QString> title,
 		rpl::producer<QString> subtitle,
 		const std::vector<Ui::FeatureListEntry> &features,
-		rpl::producer<QString> button) {
+		rpl::producer<QString> button,
+		Fn<void()> pressed) {
 	box->addRow(
 		object_ptr<Ui::FlatLabel>(
 			box,
@@ -4739,14 +4736,18 @@ void AddWalletFeaturesBody(
 			st::walletPhraseTitleLabel),
 		st::boxRowPadding,
 		style::al_top);
-	box->addRow(
-		object_ptr<Ui::FlatLabel>(
-			box,
-			std::move(subtitle),
-			st::walletHowSubtitleLabel),
-		st::walletHowSubtitleMargin,
-		style::al_top
-	)->setTryMakeSimilarLines(true);
+	if (subtitle) {
+		box->addRow(
+			object_ptr<Ui::FlatLabel>(
+				box,
+				std::move(subtitle),
+				st::walletHowSubtitleLabel),
+			st::walletHowSubtitleMargin,
+			style::al_top
+		)->setTryMakeSimilarLines(true);
+	} else {
+		box->addSkip(st::walletHowSubtitleMargin.bottom());
+	}
 
 	for (const auto &feature : features) {
 		box->addRow(Ui::MakeFeatureListEntry(box, feature));
@@ -4754,12 +4755,17 @@ void AddWalletFeaturesBody(
 
 	AddBoxCloseButton(box);
 
-	box->addButton(std::move(button), [=] { box->closeBox(); });
+	if (!pressed) {
+		pressed = [=] { box->closeBox(); };
+	}
+	box->addButton(std::move(button), std::move(pressed));
 
 	box->showFinishes() | rpl::take(1) | rpl::on_next([=] {
 		CloseByOutsideClick(box);
 	}, box->lifetime());
 }
+
+namespace {
 
 void WalletHowItWorksBox(
 		not_null<Ui::GenericBox*> box,
@@ -5094,7 +5100,9 @@ void WalletTransactionBox(
 		const auto headerBottomSkip = HasDetailsComment(state->item)
 			? (st::walletDetailsAmountBottomSkip / 2)
 			: st::walletDetailsAmountBottomSkip;
-		if (ShowsCollectible(state->item)) {
+		const auto onchain = ShowsOnchainGift(state->item);
+		const auto collectible = ShowsCollectible(state->item);
+		if (collectible) {
 			if (!state->media) {
 				state->media = std::make_shared<CollectibleMedia>(session);
 			}
@@ -5104,8 +5112,17 @@ void WalletTransactionBox(
 				session,
 				state->media,
 				state->item,
-				headerBottomSkip);
-		} else {
+				onchain ? 0 : headerBottomSkip);
+		}
+		if (onchain) {
+			const auto skip = (state->item.amountNano != 0)
+				? st::walletDetailsOnchainAmountSkip
+				: headerBottomSkip;
+			AddOnchainGiftPill(header, state->item, skip);
+		}
+		if (ShowsStakingRequest(state->item)) {
+			Ui::AddSkip(header, headerBottomSkip);
+		} else if (onchain ? (state->item.amountNano != 0) : !collectible) {
 			AddDetailsAmountHeader(
 				header,
 				state->item,
@@ -6063,7 +6080,12 @@ QString SendErrorText(SendError error, int64 minTransferNano) {
 	case SendError::Rejected:
 	case SendError::DataInvalid:
 	case SendError::CollectibleRejected:
+	case SendError::UnsupportedSendMode:
 		return tr::lng_wallet_send_error_failed(tr::now);
+	case SendError::NoWallet:
+		return tr::lng_wallet_unavailable(tr::now);
+	case SendError::WalletNotReady:
+		return tr::lng_wallet_state_error(tr::now);
 	case SendError::CollectibleUnavailable:
 		return tr::lng_wallet_collectible_not_owned(tr::now);
 	case SendError::KeyChanged:
@@ -6082,6 +6104,17 @@ void ShowWalletKeyChanged(std::shared_ptr<Main::SessionShow> show) {
 
 void ShowWalletHowItWorks(std::shared_ptr<Main::SessionShow> show) {
 	show->showBox(Box(WalletHowItWorksBox, &show->session()));
+}
+
+void ShowWalletReceiveBox(
+		not_null<Main::Session*> session,
+		std::shared_ptr<Ui::Show> show) {
+	auto &wallet = session->wallet();
+	const auto address = wallet.addressFriendly(false);
+	if (address.size() != kAddressLength) {
+		return;
+	}
+	show->showBox(Box(WalletReceiveBox, session, address));
 }
 
 QString ErrorWithType(const QString &message, const QString &error) {
@@ -6130,6 +6163,8 @@ void ApplyButtonDisabledLook(not_null<Ui::RoundButton*> button) {
 	button->setTextFgOverride(color);
 }
 
+} // namespace
+
 void SetButtonDisabledLook(
 		not_null<Ui::RoundButton*> button,
 		bool disabled) {
@@ -6146,6 +6181,8 @@ void SetButtonDisabledLook(
 		}, button->lifetime());
 	}
 }
+
+namespace {
 
 // The send box offers to fund an empty wallet, so the balance never hides one.
 [[nodiscard]] bool CanSendToUser(
@@ -7933,14 +7970,7 @@ void WalletSendBox(
 				.decimal = formatted.separator,
 			};
 		}
-		const auto rule = Ui::LookupCurrencyRule(rate.currency);
-		return AmountLabel{
-			.prefix = tr::marked(QChar('~')),
-			.amount = FormatFiatAmount(amount, rate),
-			.decimal = QString(QChar(rule.decimal)),
-			.suffix = u" "_q + rate.currency,
-			.unit = rate.currency,
-		};
+		return GramEquivalentLabel(amount, rate);
 	});
 	const auto amountField = AddAmountField(
 		inner,
@@ -8315,6 +8345,9 @@ void WalletSendBox(
 					case SendError::CollectibleRejected:
 					case SendError::Silent:
 					case SendError::SubmissionUnknown:
+					case SendError::NoWallet:
+					case SendError::WalletNotReady:
+					case SendError::UnsupportedSendMode:
 						fail(result.error);
 						return;
 					}
@@ -8842,7 +8875,12 @@ void WalletSendBox(
 		if (state->heldFee) {
 			if (const auto quote = draft->quote.current()) {
 				const auto shown = *base::take(state->heldFee);
-				if (shown != QuoteConfirmFee(*quote)) {
+				const auto updated = QuoteConfirmFee(*quote);
+				if (shown.gasless != updated.gasless
+					|| shown.pending != updated.pending
+					|| FeeChangeNeedsConfirmation(
+						shown.feeNano,
+						updated.feeNano)) {
 					const auto held = state->sendAuthorization;
 					stopSending();
 					state->heldAuthorization = held;
@@ -8991,7 +9029,7 @@ void WalletSendBox(
 			return;
 		}
 		// WHY: Enter reaches here whatever the button shows, so a press made
-		// while counting waits and goes on only at the fee shown; this press
+		// while counting waits and checks the displayed fee; this press
 		// answers the previous held press's "review the new fee" refusal.
 		if (state->previewError.current() == SendError::QuoteExpired) {
 			state->previewError = SendError::None;
@@ -14749,7 +14787,8 @@ void Content::setupPinned() {
 	_pinnedInner = Ui::CreateChild<Ui::VerticalLayout>(_pinned);
 	_pinnedInner->show();
 
-	setupInfoIsland();
+	const auto staking = CreateStakingCountdown(&_show->session(), lifetime());
+	setupInfoIsland(staking);
 
 	Ui::AddSkip(_pinnedInner, st::walletCardTopSkip);
 	_cardPlaceholder = _pinnedInner->add(
@@ -14822,6 +14861,7 @@ void Content::setupPinned() {
 		}
 	}, buttons->lifetime());
 
+	AddStakingCard(_pinnedInner, _show, staking);
 	Ui::AddSkip(_pinnedInner, st::walletHeaderBottomSkip);
 
 	_headerShadow = Ui::CreateChild<Ui::PlainShadow>(this);
@@ -14868,6 +14908,8 @@ void Content::setupPinned() {
 	return result;
 }
 
+} // namespace
+
 void AddIslandRowLabel(
 		not_null<InfoIslandEntry*> button,
 		rpl::producer<TextWithEntities> text,
@@ -14903,7 +14945,9 @@ void AddIslandRowLabel(
 	) | rpl::on_next(updateLabelGeometry, label->lifetime());
 }
 
-void Content::setupInfoIsland() {
+namespace {
+
+void Content::setupInfoIsland(not_null<StakingCountdown*> staking) {
 	auto owned = object_ptr<InfoIsland>(_pinnedInner);
 	const auto island = owned.data();
 	const auto wrap = _pinnedInner->add(
@@ -14915,6 +14959,7 @@ void Content::setupInfoIsland() {
 	setupWaltEntry(island);
 	setupEarningsEntry(island);
 	setupOldWalletEntry(island);
+	AddStakingPendingEntry(island, _show, staking);
 	wrap->toggleOn(island->anyShownValue(), anim::type::normal);
 }
 

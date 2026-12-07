@@ -24,9 +24,19 @@ Dependencies are located relative to the repository: `../Libraries`, `../win64/L
 
 ### Build Commands
 
+Every configure, build or compile an agent starts in this checkout, of `out/`
+or any other tree, runs the build-reservation wait on the line before it:
+`python3 .agents/skills/process-inbox/scripts/workspace.py build-wait` (with
+`python` where that is the host's Python 3). It returns at once, silently,
+when no build reservation is held on this host; otherwise it waits until the
+timing leg holding one (`.agents/shared/test-loop.md`) releases it or it
+expires, at most 20 minutes, and it always exits 0. Allow for that in a
+foreground command's timeout, or run the guarded sequence in the background.
+
 **From repository root, run:**
 
 ```bash
+python3 .agents/skills/process-inbox/scripts/workspace.py build-wait
 cmake --build out --config Debug --target Telegram
 ```
 
@@ -35,12 +45,38 @@ That's it. The `out/` directory is already configured. The executable will be at
 **From WSL, run through the Linux Docker build environment:**
 
 ```bash
+python3 .agents/skills/process-inbox/scripts/workspace.py build-wait
 Telegram/build/docker/centos_env/build_debug.sh
 ```
 
-**Important:** When running cmake from a shell that doesn't support `cd`, use quoted absolute paths:
-```bash
-cmake --build "l:\Telegram\tx64\out" --config Debug --target Telegram
+On a Windows machine the build reservation is the native Windows one. A WSL
+checkout exports `TDESKTOP_WINDOWS_BUILD_WAIT` once, in the startup file a
+login shell reads (for Bash, the first readable file of `~/.bash_profile`,
+`~/.bash_login`, `~/.profile`, in Bash's login order), as the absolute WSL
+path of an executable shim (the path alone, run without a shell) that `exec`s
+a native Windows Python with the absolute Windows path of a native checkout's
+`.agents\skills\process-inbox\scripts\workspace.py` and `build-wait`. When that
+checkout's sibling `ai-tdesktop` is not the one the timing campaigns use, the
+shim also sets the Windows `AI_TDESKTOP_ROOT` and passes it through `WSLENV`
+with `/w` (the commented line). `build-wait` in WSL runs the shim first, then
+its own check; when the setting is missing or unusable or the shim fails, it
+prints a diagnostic and goes on. From Windows, run the wait and the build
+through `wsl.exe --shell-type login`, as "## Working from Codex on Windows +
+WSL" shows; a plain `wsl.exe ... -- <command>` does not read that file.
+
+```sh
+#!/bin/sh
+# export AI_TDESKTOP_ROOT='WINDOWS_AI_TDESKTOP_ROOT' WSLENV="${WSLENV:+$WSLENV:}AI_TDESKTOP_ROOT/w"
+exec "/mnt/DRIVE/PYTHON_DIR/python.exe" 'WINDOWS_SOURCE_ROOT\.agents\skills\process-inbox\scripts\workspace.py' build-wait
+```
+
+**Important:** On native Windows, when running cmake from a shell that doesn't
+support `cd`, use quoted absolute paths. Both `SOURCE_ROOT` are the same
+absolute checkout path:
+
+```powershell
+python "SOURCE_ROOT\.agents\skills\process-inbox\scripts\workspace.py" build-wait
+cmake --build "SOURCE_ROOT\out" --config Debug --target Telegram
 ```
 
 **Never build Release** - it's extremely heavy and not needed for testing changes.
@@ -163,6 +199,7 @@ accepted failure: an error, other output or no output stops the procedure.
 Then run one full Debug rebuild, which has to compile every object again:
 
 ```bash
+python3 .agents/skills/process-inbox/scripts/workspace.py build-wait
 cmake --build out --config Debug --target Telegram
 ```
 
@@ -237,6 +274,23 @@ Both app-level (`Core::Settings`) and session-level (`Main::SessionSettings`) us
 ---
 
 # Development Guidelines
+
+## Keep it simple
+
+**DON'T OVERENGINEER.**
+- Do the simplest thing that fully does what was asked, as good and fast as
+  possible on the normal path.
+- Add no abstraction, option, generality, defensive check or guarantee that
+  nothing requires, and reuse what the codebase already has.
+- Keep rare cases correct in principle with the simplest handling that heals
+  by the next use, retry or restart.
+- Go further only to prevent a crash, a logout, irreversible data loss, a
+  security failure, wrong data presented as right, or a state that never
+  recovers.
+- Match the closest shipped feature.
+
+The owner's rule, with examples and how each role applies it, is in
+`.agents/shared/keep-it-simple.md`.
 
 ## Area maps
 
@@ -470,6 +524,11 @@ API definitions use [TL Language](https://core.telegram.org/mtproto/TL):
 
 1. **`Telegram/SourceFiles/mtproto/scheme/mtproto.tl`** - MTProto protocol (encryption, auth, etc.)
 2. **`Telegram/SourceFiles/mtproto/scheme/api.tl`** - Telegram API (messages, users, chats, etc.)
+
+`api.tl` comes from the in-development scheme endpoint:
+
+- To refresh it, use the `update-scheme` skill (`.agents/skills/update-scheme/SKILL.md`).
+- To move the `layerN` branches onto a new base and the project branches with them, use the `update-layer` skill (`.agents/skills/update-layer/SKILL.md`).
 
 ### Making API Requests
 

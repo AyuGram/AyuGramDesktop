@@ -42,11 +42,14 @@ class InputField;
 // test_widget_conformance.cpp (selection, the per-run pipeline, snapshots
 // and the run file), test_widget_conformance_actions.cpp (the scripted
 // actions), test_widget_conformance_context.cpp (message contexts and the
-// played bot's records), test_widget_conformance_hosts.cpp (the content
-// safe area readings and their controls) and
+// played bot's records), test_widget_conformance_death.cpp (a run's death
+// and its controls), test_widget_conformance_hosts.cpp (the content
+// safe area readings and their controls),
 // test_widget_conformance_pictures.cpp (the requested pictures' bands and
-// the floating-date wait before every capture). Internal to them;
-// reference: docs/helpers/test_widget_conformance.md.
+// the floating-date wait before every capture) and
+// test_widget_conformance_profile.cpp (a profile entry's run on the bot's
+// profile page). Internal to them; reference:
+// docs/helpers/test_widget_conformance.md.
 
 namespace Test {
 
@@ -105,6 +108,8 @@ struct ManifestMessage {
 // prefix, empty without one: its run waits for the death, never for done.
 // |safeArea| is whether it has a `safeArea`: its run's message gets no
 // caption, so the desktop draws its time over the widget's corner.
+// |profile| is whether its `surface` is "profile": its run opens the bot's
+// profile page (test_widget_conformance_profile.h) instead of a message.
 struct ManifestTest {
 	QString id;
 	QString set;
@@ -124,6 +129,7 @@ struct ManifestTest {
 	bool selected = false;
 	bool read = false;
 	bool safeArea = false;
+	bool profile = false;
 };
 
 // The newest published value of a run's widget, taken once per tap
@@ -296,6 +302,10 @@ struct ViewReading {
 // test_widget_conformance_actions.cpp.
 struct ConformanceActions;
 
+// A profile run's record of its page, defined in
+// test_widget_conformance_profile.cpp.
+struct ProfileRun;
+
 // One selected run: a manifest entry in one theme at kWidth. Its fixture
 // record names the message by id and its tap by the key it was armed
 // with. Every observation stays unset until it is measured, and only a
@@ -313,7 +323,22 @@ struct ConformanceActions;
 // |safeAreas| is the content safe area each armed construction of the
 // run's host got (WidgetHostApplied::contentSafeArea), in order, copied
 // from the message's host watch before the removal; |safeAreaRead| once it
-// was, so a run with no watch reading has none.
+// was, so a run with no watch reading has none. Its death is read by
+// test_widget_conformance_death.cpp: |summaryWork| is the work the summary
+// its log stage took was sampled from, whatever its state, |summaryOwn|
+// whether it was the fresh or final summary of the host the log was
+// requested for (WidgetLogSummaryOwn()), the only one that can give a
+// cause, |deathLine| that summary's "Died: " line, verbatim, kept whatever
+// its state for a hosted reading and otherwise only from an own summary,
+// which a run whose tap selected no hosted work never has, so its line is
+// empty, |desktopStop| a stop the desktop decided itself, read then,
+// |deathMeasured| whether |dead| is a measured reason, never a
+// placeholder, and |hostedDeath| the hosted reading of its death, taken
+// at the log stage and again through the final barrier. |profile| is set,
+// at selection, exactly for a run of a profile entry: its host is the
+// bot's profile page, never a message of the chat, and its |message| is
+// the fixture record its tap, host watch and played bot are armed in under
+// the page's key (test_widget_conformance_profile.h).
 struct ConformanceRun {
 	QString id;
 	QString set;
@@ -326,6 +351,7 @@ struct ConformanceRun {
 	std::shared_ptr<WidgetBotRecord> bot;
 	std::optional<Tgw::MessageContext> context;
 	std::shared_ptr<ConformanceActions> live;
+	std::shared_ptr<ProfileRun> profile;
 	ConformanceResult result;
 	std::vector<StageReading> stages;
 	std::vector<ActionReading> actions;
@@ -358,13 +384,18 @@ struct ConformanceRun {
 	QString doneOutcome;
 	QString runtimeState;
 	QString deathLine;
+	QString desktopStop;
+	WidgetHostedDeath hostedDeath;
 	std::optional<double> contentHeight;
 	std::vector<twidget::WidgetContentSafeArea> safeAreas;
+	uint64 summaryWork = 0;
 	crl::time resultMs = 0;
 	crl::time doneMs = 0;
 	crl::time barrierMs = 0;
 	int palette = -1;
 	bool measured = false;
+	bool deathMeasured = false;
+	bool summaryOwn = false;
 	bool summaryRead = false;
 	bool itemGone = false;
 	bool safeAreaRead = false;
@@ -394,8 +425,9 @@ struct OutgoingItem {
 };
 
 // A run the selection left out. |elsewhere|: only because this launch's
-// chat cannot host its message context, so a launch on a fitting chat runs
-// it; otherwise the manifest's own omission, the same in every launch.
+// chat cannot host its message context, or a profile entry this launch
+// did not name, so a launch on a fitting chat runs it; otherwise the
+// manifest's own omission, the same in every launch.
 struct OmittedRun {
 	QString id;
 	QString theme;

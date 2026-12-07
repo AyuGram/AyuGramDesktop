@@ -7,15 +7,15 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "ui/widgets/multi_select.h"
 
-#include "ui/widgets/buttons.h"
-#include "ui/widgets/fields/input_field.h"
-#include "ui/widgets/scroll_area.h"
+#include "lang/lang_keys.h"
 #include "ui/effects/animations.h"
 #include "ui/effects/cross_animation.h"
 #include "ui/text/text_options.h"
+#include "ui/widgets/fields/input_field.h"
+#include "ui/widgets/buttons.h"
+#include "ui/widgets/scroll_area.h"
 #include "ui/painter.h"
 #include "ui/ui_utility.h"
-#include "lang/lang_keys.h"
 
 #include <set>
 
@@ -198,7 +198,7 @@ void Item::paintOnce(Painter &p, int x, int y, int outerWidth) {
 	p.setPen(Qt::NoPen);
 	p.setBrush(_active ? _st.textActiveBg : _st.textBg);
 	{
-		PainterHighQualityEnabler hq(p);
+		auto hq = PainterHighQualityEnabler(p);
 		p.drawRoundedRect(
 			style::rtlrect(x, y, _width, _st.height, outerWidth),
 			radius,
@@ -241,7 +241,7 @@ void Item::paintDeleteButton(
 	p.setPen(Qt::NoPen);
 	p.setBrush(_color);
 	{
-		PainterHighQualityEnabler hq(p);
+		auto hq = PainterHighQualityEnabler(p);
 		const auto rect = style::rtlrect(
 			x,
 			y,
@@ -264,7 +264,7 @@ void Item::paintDeleteButton(
 }
 
 bool Item::paintCached(Painter &p, int x, int y, int outerWidth) {
-	PainterHighQualityEnabler hq(p);
+	auto hq = PainterHighQualityEnabler(p);
 
 	auto opacity = _visibility.value(_hiding ? 0. : 1.);
 	auto height = opacity * _cache.height() / _cache.devicePixelRatio();

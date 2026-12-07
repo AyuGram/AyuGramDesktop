@@ -35,6 +35,7 @@ class PlaybackProgress;
 
 namespace Media {
 namespace Streaming {
+class Document;
 class Instance;
 struct Update;
 struct Information;
@@ -167,7 +168,6 @@ private:
 	[[nodiscard]] bool autoplayEligible(bool fullFeatured) const;
 	[[nodiscard]] bool autoplayUnderCursor() const;
 	[[nodiscard]] bool underCursor(bool fullFeatured) const;
-	[[nodiscard]] int maxInlineArea() const;
 	[[nodiscard]] bool canPlayInline() const;
 	[[nodiscard]] float64 revealedProgress() const;
 
@@ -257,6 +257,7 @@ private:
 		QPoint position) const;
 	[[nodiscard]] Action currentAction(bool fullFeatured) const;
 	[[nodiscard]] ClickHandlerPtr currentVideoLink(bool fullFeatured) const;
+	[[nodiscard]] bool ttlRoundDownload() const;
 
 	void togglePollingStory(bool enabled) const;
 
@@ -266,6 +267,7 @@ private:
 	PhotoData *_videoCover = nullptr;
 	const FullStoryId _storyId;
 	std::unique_ptr<Streamed> _streamed;
+	std::shared_ptr<::Media::Streaming::Document> _failedStream;
 	const std::unique_ptr<MediaSpoiler> _spoiler;
 	mutable std::unique_ptr<MediaSpoilerTag> _spoilerTag;
 	mutable std::unique_ptr<TranscribeButton> _transcribe;

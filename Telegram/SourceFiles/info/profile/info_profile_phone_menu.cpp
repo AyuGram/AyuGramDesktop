@@ -15,9 +15,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_session_settings.h"
 #include "menu/menu_checked_action.h"
 #include "ui/text/text_utilities.h"
-#include "ui/widgets/labels.h"
 #include "ui/widgets/menu/menu_action.h"
+#include "ui/widgets/labels.h"
 #include "ui/widgets/popup_menu.h"
+
 #include "styles/style_chat.h" // expandedMenuSeparator.
 #include "styles/style_chat_helpers.h"
 #include "styles/style_menu_icons.h"
@@ -33,7 +34,6 @@ public:
 		const style::Menu &st,
 		rpl::producer<TextWithEntities> &&text);
 
-	not_null<QAction*> action() const override;
 	bool isEnabled() const override;
 
 protected:
@@ -41,7 +41,6 @@ protected:
 
 private:
 	const base::unique_qptr<Ui::FlatLabel> _label;
-	const not_null<QAction*> _dummyAction;
 
 };
 
@@ -77,8 +76,7 @@ TextItem::TextItem(
 , _label(base::make_unique_q<Ui::FlatLabel>(
 	this,
 	std::move(text),
-	st::historyMessagesTTLLabel))
-, _dummyAction(Ui::CreateChild<QAction>(parent.get())) {
+	st::historyMessagesTTLLabel)) {
 	// Try to fit the phrase in two lines.
 	const auto limit = st::historyMessagesTTLLabel.style.font->height * 2;
 	const auto min1 = st::historyMessagesTTLLabel.minWidth;
@@ -99,10 +97,6 @@ TextItem::TextItem(
 
 	_label->resizeToWidth(parent->width() - added);
 	fitToMenuWidth();
-}
-
-not_null<QAction*> TextItem::action() const {
-	return _dummyAction;
 }
 
 bool TextItem::isEnabled() const {

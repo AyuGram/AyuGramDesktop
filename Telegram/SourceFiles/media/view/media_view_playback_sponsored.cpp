@@ -25,9 +25,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/popup_menu.h"
 #include "ui/basic_click_handlers.h"
+#include "ui/cached_round_corners.h"
 #include "ui/painter.h"
 #include "ui/ui_utility.h"
-#include "ui/cached_round_corners.h"
+
 #include "styles/style_chat.h"
 #include "styles/style_media_view.h"
 
@@ -257,6 +258,7 @@ class PlaybackSponsored::Message final : public Ui::RpWidget {
 public:
 	Message(
 		QWidget *parent,
+		not_null<Main::Session*> session,
 		std::shared_ptr<ChatHelpers::Show> show,
 		const Data::SponsoredMessage &data,
 		rpl::producer<crl::time> allowCloseAt);
@@ -314,11 +316,12 @@ private:
 
 PlaybackSponsored::Message::Message(
 	QWidget *parent,
+	not_null<Main::Session*> session,
 	std::shared_ptr<ChatHelpers::Show> show,
 	const Data::SponsoredMessage &data,
 	rpl::producer<crl::time> allowCloseAt)
 : RpWidget(parent)
-, _session(&data.history->session())
+, _session(session)
 , _show(std::move(show))
 , _data(data)
 , _aboutSt(PrepareAboutStyle())
@@ -509,7 +512,7 @@ int PlaybackSponsored::Message::resizeGetHeight(int newWidth) {
 void PlaybackSponsored::Message::populate() {
 	const auto &from = _data.from;
 	const auto photo = from.photoId
-		? _data.history->owner().photo(from.photoId).get()
+		? _session->data().photo(from.photoId).get()
 		: nullptr;
 	if (photo) {
 		_photo = photo->createMediaView();
@@ -690,6 +693,7 @@ void PlaybackSponsored::update() {
 void PlaybackSponsored::show(const Data::SponsoredMessage &data) {
 	_widget = std::make_unique<Message>(
 		_parent,
+		_session,
 		_show,
 		data,
 		_allowCloseAt.value());

@@ -7,16 +7,17 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "ui/controls/send_button.h"
 
+#include "lang/lang_keys.h"
 #include "lang/lang_tag.h"
 #include "lottie/lottie_icon.h"
 #include "ui/effects/ripple_animation.h"
+#include "ui/text/format_values.h"
 #include "ui/text/text_utilities.h"
 #include "ui/painter.h"
 #include "ui/ui_utility.h"
+
 #include "styles/style_chat_helpers.h"
 #include "styles/style_credits.h"
-#include "lang/lang_keys.h"
-#include "ui/text/format_values.h"
 
 namespace Ui {
 namespace {
@@ -165,7 +166,7 @@ void SendButton::paintEvent(QPaintEvent *e) {
 
 	auto changed = _stateChangeAnimation.value(1.);
 	if (changed < 1.) {
-		PainterHighQualityEnabler hq(p);
+		auto hq = PainterHighQualityEnabler(p);
 		const auto ratio = style::DevicePixelRatio();
 
 		p.setOpacity(1. - changed);
@@ -355,7 +356,7 @@ void SendButton::paintStop(QPainter &p, bool over) {
 void SendButton::paintStarsToSend(QPainter &p, bool over) {
 	const auto geometry = starsGeometry();
 	{
-		PainterHighQualityEnabler hq(p);
+		auto hq = PainterHighQualityEnabler(p);
 		p.setPen(Qt::NoPen);
 		if (_state.fillBgOverride.isValid()) {
 			p.setBrush(_state.fillBgOverride);
@@ -381,7 +382,7 @@ void SendButton::paintStarsToSend(QPainter &p, bool over) {
 void SendButton::paintSchedule(QPainter &p, bool over) {
 	const auto ellipse = scheduleEllipseRect();
 	{
-		PainterHighQualityEnabler hq(p);
+		auto hq = PainterHighQualityEnabler(p);
 		p.setPen(Qt::NoPen);
 		p.setBrush(over ? st::historySendIconFgOver : st::historySendIconFg);
 		p.drawEllipse(ellipse);

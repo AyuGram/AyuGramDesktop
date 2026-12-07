@@ -9,14 +9,15 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "base/call_delayed.h"
 #include "lang/lang_keys.h"
-#include "ui/rect.h"
 #include "ui/toast/toast.h"
-#include "ui/ui_utility.h"
-#include "ui/vertical_list.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/labels.h"
 #include "ui/widgets/popup_menu.h"
 #include "ui/wrap/vertical_layout.h"
+#include "ui/rect.h"
+#include "ui/ui_utility.h"
+#include "ui/vertical_list.h"
+
 #include "styles/style_chat_helpers.h"
 
 namespace Menu {
@@ -31,7 +32,6 @@ RateTranscribe::RateTranscribe(
 	const style::Menu &st,
 	Fn<void(bool)> rate)
 : Ui::Menu::ItemBase(popupMenu->menu(), st)
-, _dummyAction(Ui::CreateChild<QAction>(this))
 , _leftButton(Ui::CreateSimpleCircleButton(
 	this,
 	st::defaultRippleAnimation))
@@ -53,8 +53,8 @@ RateTranscribe::RateTranscribe(
 			st::boxDividerLabel),
 		style::margins(),
 		style::al_top);
-	setMinWidth(
-		label->st().style.font->width(
+	setMinWidth(2 * st.itemPadding.right()
+		+ label->st().style.font->width(
 			tr::lng_context_rate_transcription(tr::now)));
 	widthValue() | rpl::on_next([=, menu = popupMenu->menu()](int w) {
 		content->resizeToWidth(menu->width());
@@ -160,14 +160,6 @@ RateTranscribe::RateTranscribe(
 	}, lifetime());
 
 	fitToMenuWidth();
-}
-
-not_null<QAction*> RateTranscribe::action() const {
-	return _dummyAction;
-}
-
-bool RateTranscribe::isEnabled() const {
-	return true;
 }
 
 int RateTranscribe::contentHeight() const {

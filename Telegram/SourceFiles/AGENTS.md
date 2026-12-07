@@ -35,8 +35,8 @@ This atlas divides Telegram Desktop's sources into named areas, ordered from fou
 - Turning tg:// and t.me links, deep links and clickable text entities into in-app navigation and actions. It must not own the screens those links open. Today it also builds the personal-channel picker in `local_url_handlers.cpp`; that belongs in `settings/sections` beside the account-info page.
 
 ### core/updates — self-update
-- Paths: `SourceFiles/core/update_*`, `SourceFiles/_other/updater*`, `SourceFiles/_other/packer*`, `SourceFiles/platform/linux/update_install_linux*`
-- Checking, downloading, verifying, unpacking and installing new versions per channel, the standalone Updater, the Linux protected install and the release Packer. It must not own changelogs or settings UI.
+- Paths: `SourceFiles/core/update_*`, `SourceFiles/_other/updater*`, `SourceFiles/_other/packer*`, `SourceFiles/platform/linux/update_install_linux*`, `SourceFiles/platform/mac/update_install_mac*`, `SourceFiles/platform/win/update_install_win*`
+- Checking, downloading, verifying, unpacking and installing new versions per channel, the standalone Updater, the Linux and Windows protected installs, the macOS kept-package install and the release Packer. It must not own changelogs or settings UI.
 
 ### accounts — accounts and sessions
 - Paths: `SourceFiles/main/`
@@ -54,7 +54,7 @@ This atlas divides Telegram Desktop's sources into named areas, ordered from fou
 
 ### data/peers — users, groups and channels
 - Paths: `SourceFiles/data/data_peer*`, `SourceFiles/data/data_user*`, `SourceFiles/data/data_chat.*`, `SourceFiles/data/data_chat_participant_status*`, `SourceFiles/data/data_channel*`, `SourceFiles/data/data_birthday*`, `SourceFiles/data/data_lastseen_status.h`, `SourceFiles/data/data_community*`, `SourceFiles/data/data_bot_app*`, `SourceFiles/data/data_group_call*`, `SourceFiles/data/data_star_gift*`, `SourceFiles/data/data_credits*`, `SourceFiles/data/data_boosts.h`, `SourceFiles/data/data_premium_*`, `SourceFiles/data/data_subscriptions.h`, `SourceFiles/data/data_statistics*`, `SourceFiles/data/notify/`, `SourceFiles/data/business/`
-- Who peers are and what they allow: fields, rights and restrictions, online status, birthdays, bot commands, communities, the active group call, notification and business settings, and the per-peer premium, Stars, gift, boost, share theme and statistics values. It must not own how they are fetched or shown. Today it also pages group-call participants in `data_group_call.cpp`, fetches the unique, resale and craft gift slices in `data_star_gift.cpp` and paints userpics in `PeerData::paintUserpic`; those belong in `api` and `ui/common`.
+- Who peers are and what they allow: fields, rights and restrictions, online status, birthdays, bot commands, communities, the active group call with its stream DC, notification and business settings, and the per-peer premium, Stars, gift, boost, share theme and statistics values. It must not own how they are fetched or shown. Today it also pages group-call participants in `data_group_call.cpp`, fetches the unique, resale and craft gift slices in `data_star_gift.cpp` and paints userpics in `PeerData::paintUserpic`; those belong in `api` and `ui/common`.
 
 ### data/threads — chat lists and conversation threads
 - Paths: `SourceFiles/data/data_thread*`, `SourceFiles/data/data_folder*`, `SourceFiles/data/data_forum*`, `SourceFiles/data/data_chat_filters*`, `SourceFiles/data/data_saved_messages*`, `SourceFiles/data/data_saved_sublist*`, `SourceFiles/data/data_replies_list*`, `SourceFiles/data/data_histor*`, `SourceFiles/data/data_messages*`, `SourceFiles/data/data_sparse_ids*`, `SourceFiles/data/data_abstract_sparse_ids.h`, `SourceFiles/data/data_shared_media*`, `SourceFiles/data/data_search_*`, `SourceFiles/data/data_unread_value*`, `SourceFiles/data/data_poll_messages*`, `SourceFiles/data/data_drafts*`, `SourceFiles/data/data_compose_stash.h`, `SourceFiles/data/data_send_action*`, `SourceFiles/storage/storage_facade*`, `SourceFiles/storage/storage_shared_media*`, `SourceFiles/storage/storage_sparse_ids_list*`, `SourceFiles/storage/storage_user_photos*`
@@ -78,7 +78,7 @@ This atlas divides Telegram Desktop's sources into named areas, ordered from fou
 
 ### iv/document — rich document model
 - Paths: `SourceFiles/iv/iv_rich_page*`, `SourceFiles/iv/iv_rich_message_serializer*`, `SourceFiles/iv/markdown/iv_markdown_document*`, `SourceFiles/iv/markdown/iv_markdown_parse*`, `SourceFiles/iv/markdown/iv_markdown_prepare*`, `SourceFiles/iv/markdown/iv_markdown_math*`, `SourceFiles/iv/markdown/iv_markdown_microtex*`, `SourceFiles/iv/markdown/iv_markdown_common*`
-- The `RichPage` model behind Instant View and rich messages with its MTProto serializer, Markdown parsing with math and MicroTeX measurement, and preparing Markdown or RichPage into a render document. It must not paint. Today it also rasterizes formulas in `RenderWithMicrotex` (`iv_markdown_microtex.cpp`); that belongs in `iv/article`, while measurement stays here.
+- The `RichPage` model behind Instant View and rich messages with its MTProto serializer, Markdown parsing with math and tmath formula measurement, and preparing Markdown or RichPage into a render document. It must not paint. Today it also rasterizes formulas in `RenderWithMicrotex` (`iv_markdown_microtex.cpp`); that belongs in `iv/article`, while measurement stays here.
 
 ### wallet/core — TON wallet state, keys and transport
 - Paths: `SourceFiles/wallet/wallet_engine*`, `SourceFiles/wallet/wallet_session*`, `SourceFiles/wallet/wallet_api*`, `SourceFiles/wallet/wallet_stream*`, `SourceFiles/wallet/wallet_rates*`, `SourceFiles/wallet/wallet_fiat*`, `SourceFiles/wallet/wallet_onramp*`, `SourceFiles/wallet/wallet_transfer_*`, `SourceFiles/wallet/wallet_user_addresses*`, `SourceFiles/wallet/wallet_own_card*`, `SourceFiles/wallet/wallet_address*`, `SourceFiles/wallet/wallet_vault*`, `SourceFiles/wallet/wallet_custody*`, `SourceFiles/wallet/wallet_unlock*`, `SourceFiles/wallet/wallet_key_protection*`, `SourceFiles/wallet/wallet_phrase_shares*`, `SourceFiles/gram/`
@@ -95,8 +95,8 @@ This atlas divides Telegram Desktop's sources into named areas, ordered from fou
 - DC options and config, auth keys, sessions and resending, TCP, HTTP and TLS connections, proxies and checks, special-config fallback, dedicated loaders, the TL schemes and the tde2e end-to-end binding. It knows nothing about messages, peers or UI.
 
 ### storage/local — encrypted local persistence
-- Paths: `SourceFiles/storage/storage_account*`, `SourceFiles/storage/storage_domain*`, `SourceFiles/storage/localstorage*`, `SourceFiles/storage/details/`, `SourceFiles/storage/serialize_*`, `SourceFiles/storage/storage_file_lock*`
-- The tdata of accounts and the domain, the settings scheme, serializers and file locks. It must not own file transfer.
+- Paths: `SourceFiles/storage/storage_account*`, `SourceFiles/storage/storage_domain*`, `SourceFiles/storage/localstorage*`, `SourceFiles/storage/details/`, `SourceFiles/storage/serialize_*`
+- The tdata of accounts and the domain, the settings scheme and serializers. It must not own file transfer.
 
 ### storage/transfer — downloads and uploads
 - Paths: `SourceFiles/storage/`, `SourceFiles/ui/image/image_location*`
@@ -148,7 +148,7 @@ This atlas divides Telegram Desktop's sources into named areas, ordered from fou
 
 ### lib/webrtc — call media devices
 - Paths: `lib_webrtc/`
-- Device enumeration and tracking, the OpenAL audio module, loopback capture for screen sharing with sound, video track frames through lib_ffmpeg and the microphone tester. It must not own call signaling or call UI.
+- Device enumeration and tracking, the OpenAL audio module, loopback capture for screen sharing with sound, video track frames through lib_ffmpeg, decoded frames pushed into a video sink, PCM output pulled on a chosen playback device and the microphone tester. It must not own call signaling or call UI.
 
 ## Shared UI
 
@@ -174,7 +174,7 @@ This atlas divides Telegram Desktop's sources into named areas, ordered from fou
 
 ### window — window shell and navigation
 - Paths: `SourceFiles/window/`, `SourceFiles/mainwidget*`, `SourceFiles/mainwindow*`, `SourceFiles/boxes/abstract_box*`, `SourceFiles/dialogs/ui/restore_windows_offer*`, `SourceFiles/ui/controls/window_*`, `SourceFiles/ui/controls/title_sub_widget*`
-- OS windows and their controllers, `SessionController` showing chats, sections, layers and boxes, section mementos and slide animations, the main menu, folders sidebar, saved windows, chat switching and previews, the connecting widget and lock screens. It must not own chat action menus or notifications.
+- OS windows and their controllers, each controller's own `Columns` with `Core::Settings` as the main role window's persisted copy, `SessionController` showing chats, sections, layers and boxes, section mementos and slide animations, the main menu, folders sidebar, saved windows, chat switching and previews, the connecting widget and lock screens. It must not own chat action menus or notifications.
 
 ### notifications — notification system
 - Paths: `SourceFiles/window/notifications_*`
@@ -224,7 +224,7 @@ This atlas divides Telegram Desktop's sources into named areas, ordered from fou
 
 ### history/list — message list widgets
 - Paths: `SourceFiles/history/view/`, `SourceFiles/history/history_inner_widget*`, `SourceFiles/history/history_message_selection.h`, `SourceFiles/chat_helpers/emoji_interactions*`, `SourceFiles/ui/controls/popup_selector*`, `SourceFiles/ui/controls/dynamic_images_strip*`
-- `HistoryInner` and `ListWidget` with selection and copy, the message context menu, corner buttons, chat preview, reply button, emoji interactions, in-list toasts and read metrics; the two lists mirror each other. It must not own message elements or the sections around the list.
+- `HistoryInner` and `ListWidget` with selection and copy, the message context menu, corner buttons, chat preview, reply button, emoji interactions, in-list toasts, read metrics and the feed events of a recommendation visit's list; the two lists mirror each other. It must not own message elements or the sections around the list.
 
 ### history/messages — message elements
 - Paths: `SourceFiles/history/view/history_view_element.*`, `SourceFiles/history/view/history_view_message.*`, `SourceFiles/history/view/history_view_service_message.*`, `SourceFiles/history/view/history_view_bottom_info.*`, `SourceFiles/history/view/history_view_reply.*`, `SourceFiles/history/view/history_view_rich_quote.*`, `SourceFiles/history/view/history_view_cursor_state.*`, `SourceFiles/history/view/history_view_object.h`, `SourceFiles/history/view/history_view_view_button.*`, `SourceFiles/history/view/history_view_transcribe_button.*`, `SourceFiles/history/view/history_view_summary_header.*`, `SourceFiles/history/view/history_view_text_helper.*`, `SourceFiles/history/view/history_view_about_view.*`, `SourceFiles/history/view/history_view_item_preview.h`, `SourceFiles/history/view/history_view_fake_items.*`
@@ -237,6 +237,10 @@ This atlas divides Telegram Desktop's sources into named areas, ordered from fou
 ### history/media — message attachments
 - Paths: `SourceFiles/history/view/media/`, `SourceFiles/history/view/history_view_add_poll_option*`, `SourceFiles/history/view/history_view_sponsored_click_handler*`, `SourceFiles/chat_helpers/ttl_media_layer_widget*`
 - Everything inside a bubble beyond text: photos, videos, GIFs, round videos, documents, voice, stickers, albums, web pages, polls, to-do lists, locations, games, invoices, calls, and service boxes for gifts, giveaways, suggestions and TON transfers. It must not own playback, downloads or the media viewer.
+
+### tgw — widget messages and profile pages
+- Paths: `SourceFiles/tgw/`
+- The sandboxed HTML widgets that `HistoryView::HtmlWidget` shows in messages and `Info::Profile::BotWidgetPage` shows as a bot's profile page: `Tgw::Runtime` with its starts, limits, crash counting and kept stills for both surfaces, whether each widget's engine, validator and renderer run in the widget helper, through its manager and hosted client, or nowhere where no helper can render, the render work on the widget render thread with its Qt backend, checked painter, frames, the page as one whole-page picture with a bounded dirty repaint, input and kept pictures, scroll, touch and selection, and the bridge to bots, storage, themes and the wallet. The hosted wire and renderer rules (`tgw_hosted_wire.h`, `tgw_renderer_rules.h`), which twidget's Rust serving in the widget helper mirrors (`rust/crates/helper`), must not use Qt or Telegram data; the area must not own the bubble around a widget, the profile page's header and bottom button, the OS sandbox or the helper executable.
 
 ### history/compose — chat compose area
 - Paths: `SourceFiles/history/view/controls/`, `SourceFiles/ui/controls/round_video_recorder*`, `SourceFiles/api/api_suggest_post*`
@@ -255,7 +259,7 @@ This atlas divides Telegram Desktop's sources into named areas, ordered from fou
 - The peer and chat-entry menus with their handlers, send options and scheduling, mute, auto-delete, mark as read, sponsored and per-message menu items, and the delete, moderate, report and pin confirmations. It must not own generic menu widgets.
 
 ### sending — preparing outgoing content
-- Paths: `SourceFiles/boxes/send_files_box*`, `SourceFiles/boxes/send_gif_with_caption_box*`, `SourceFiles/boxes/edit_caption_box*`, `SourceFiles/boxes/music_attach_box*`, `SourceFiles/boxes/share_box*`, `SourceFiles/ui/chat/attach/`
+- Paths: `SourceFiles/boxes/send_files_box*`, `SourceFiles/boxes/send_gif_with_caption_box*`, `SourceFiles/boxes/edit_caption_box*`, `SourceFiles/boxes/message_video_edit*`, `SourceFiles/boxes/music_attach_box*`, `SourceFiles/boxes/share_box*`, `SourceFiles/ui/chat/attach/`
 - The send-files box with album, spoiler and caption options and the prepared-file model with its previews, GIF with caption, the music picker, editing a sent caption or media, and the share and forward box. It must not own the send pipeline.
 
 ### polls — composing polls and checklists
@@ -286,7 +290,7 @@ This atlas divides Telegram Desktop's sources into named areas, ordered from fou
 
 ### info/profile — profile page
 - Paths: `SourceFiles/info/profile/`, `SourceFiles/boxes/peers/peer_short_info_box*`, `SourceFiles/boxes/peers/prepare_short_info_box*`, `SourceFiles/ui/controls/stars_rating*`
-- The profile of users, bots, groups, channels and topics: the cover and action buttons, details and actions blocks, members, media tabs, the birthday effect, the short-info card, and the per-peer value producers and badges that other areas reuse. It must not own the media list or other Info sections.
+- The profile of users, bots, groups, channels and topics: the cover and action buttons, details and actions blocks, members, media tabs, the birthday effect, the short-info card, a bot's profile widget page with the native header and Start, Restart or Open App button it draws over the widget, and the per-peer value producers and badges that other areas reuse. It must not own the media list, other Info sections or the widget runtime that renders the page.
 
 ### info/media — shared media lists
 - Paths: `SourceFiles/info/media/`, `SourceFiles/info/downloads/`, `SourceFiles/info/global_media/`, `SourceFiles/info/stories/`, `SourceFiles/info/saved/info_saved_music*`, `SourceFiles/overview/`
@@ -355,8 +359,12 @@ This atlas divides Telegram Desktop's sources into named areas, ordered from fou
 - `Calls::Instance` that starts and tracks every call, the tgcalls 1:1 call model and key fingerprint, the call window and panel, the active-call top bar, recent calls, device menus, the screen-source picker and call rating. It must not own group calls.
 
 ### calls/group — group calls and live streams
-- Paths: `SourceFiles/calls/group/`, `SourceFiles/media/view/media_view_video_stream*`
-- Group calls, video chats, RTMP streams and conferences: the `GroupCall` model with participants, video, screen sharing and encryption, the panel, members and viewport, in-call messages and paid reactions, invite, join-as, settings and recording boxes, and the live stream inside the media viewer.
+- Paths: `SourceFiles/calls/group/`, `SourceFiles/calls/broadcast/`, `SourceFiles/media/view/media_view_video_stream*`
+- Group calls, video chats, RTMP streams and conferences: the `GroupCall` model with participants, video, screen sharing and encryption, the panel, members and viewport, in-call messages and paid reactions, invite, join-as, settings and recording boxes, and the live stream inside the media viewer. The broadcast playback controller in `calls/broadcast/` decides, from part answers on a host clock it is given, the live position, which parts to fetch, when each segment plays and each channel's quality, and uses neither tgcalls, MTP nor widgets. The module's part fetcher is its only MTP user, loading parts and live edges from the call's stream DC, and its audio part reader reads each listener audio part's duration and video channel map through FFmpeg's demuxer. Its session owns one play's controller and fetcher and is the controller's call side for every part format; the unified player decodes RTMP unified parts through FFmpeg on one host-clock timeline and plays them on the call's output device and RTMP video track through lib_webrtc. `GroupCall` starts an RTMP play at its first completed stream join and a listener play whenever its handoff (the old engine's rule for when broadcast gives way to RTC and which connection state the call shows) starts broadcast, and releases each when it stops or the call ends or is destroyed. It keeps the RTMP play across rejoins and a listener play across rejoins that keep the engine; a reference engine that already applied an RTC answer is replaced at its next rejoin together with its listener. The listener player decodes listener audio parts into tgcalls' broadcast audio core, which renders over the call's own playout through the engine's frame hook, and the video parts of the channels `GroupCall` requests for its tiles through FFmpeg on one queue per endpoint, pushing each tile's frames into its track at the audio's play times; it shares the part demux and frame conversion with the unified player.
+
+### speech — on-device speech models
+- Paths: `SourceFiles/speech/`
+- The app-wide catalog of the server's speech model list with its cache, refresh and `speech_to_text` gate, the derivation of recognizers, their languages, variants, superseded models and settings rows, the store that downloads, installs, updates, cancels and deletes the model files, the user's app-wide speech choices (live text, Auto-Detect or manual languages, variant picks, the last confirmed language, on-device or cloud-based voice message transcription), the shared tinyasr and tinylid handles, the local recognition engine of a voice recording: its 16 kHz copy of the recorded audio, language routing rules, recognition thread and transcript, and the on-device transcription of a stored voice message: its file load, bounded 16 kHz decode, unrestricted language identification, model choice and recognition off the main thread. It must not own settings screens, voice capture, the recording controls or the transcription entries shown in messages.
 
 ## Features: Instant View and wallet
 
@@ -383,12 +391,12 @@ This atlas divides Telegram Desktop's sources into named areas, ordered from fou
 ## Platform
 
 ### platform — OS integration
-- Paths: `SourceFiles/platform/`, `SourceFiles/webauthn/`, `SourceFiles/data/data_passkey_deserialize*`, `SourceFiles/menu/menu_dock*`, `SourceFiles/_other/startup_task_win.cpp`
-- Linux, macOS and Windows implementations behind `platform_*.h`: native window and title, notification backends, tray, launcher and autostart, file dialogs, overlay helpers, OCR, translation providers, wallet key protection, passkeys with caBLE and FIDO2, the Touch Bar and the Dock menu. It must not hold cross-platform feature logic. Today it also holds the shared caBLE passkey protocol, ceremony and QR box in `webauthn/`, which every OS backend calls; that belongs in a passkeys feature area, which does not exist yet.
+- Paths: `SourceFiles/platform/`, `SourceFiles/webauthn/`, `SourceFiles/data/data_passkey_deserialize*`, `SourceFiles/menu/menu_dock*`, `SourceFiles/_other/startup_task_win.cpp`, `SourceFiles/_other/widget_helper*`
+- Linux, macOS and Windows implementations behind `platform_*.h`: native window and title, notification backends, tray, launcher and autostart, file dialogs, overlay helpers, OCR, translation providers, wallet key protection, passkeys with caBLE and FIDO2, the Touch Bar and the Dock menu, and the Qt-free `TelegramWidgetHelper` executable under the OS sandbox: its lockdown, the Mac App Store XPC service, the detached serving thread both macOS packages start, and the thin entry that serves whole widgets through twidget's Rust serving (`_other/widget_helper_rust.cpp`). It must not hold cross-platform feature logic. Today it also holds the shared caBLE passkey protocol, ceremony and QR box in `webauthn/`, which every OS backend calls; that belongs in a passkeys feature area, which does not exist yet.
 
 ## Tooling and tests
 
 ### test — test tooling
 - Paths: `SourceFiles/test/`, `SourceFiles/tests/`
 - Start with the short `test/README.md`; helper contracts and task-specific guides live under `test/docs/`. New or changed helper documentation follows `test/docs/adding-helpers.md`.
-- The `-testagent` harness (scenario runner, evidence log, session and RPC fixtures, widget probes and pixel captures, wallet fixtures and the secrecy scan) and the standalone unit tests for the text engine and the updater. The harness is compiled in Debug and, with the `TDESKTOP_RELEASE_TEST_HARNESS` CMake option, in Release. Product code must not depend on it. Today it also exposes hooks that `core/application.cpp`, `data_document.cpp`, `mtp_instance.cpp`, `platform_file_utilities.cpp` and `tgw_runtime.cpp` call directly; those belong behind seams owned by the calling areas.
+- The `-testagent` harness (scenario runner, evidence log, session and RPC fixtures, widget probes and pixel captures, wallet fixtures and the secrecy scan) and the standalone unit tests for the text engine and the updater. The harness is compiled in Debug and, with the `TDESKTOP_RELEASE_TEST_HARNESS` CMake option, in Release. Product code must not depend on it. Today it also exposes hooks that `core/application.cpp`, `core/file_utilities.cpp`, `core/update_checker.cpp`, `data_document.cpp`, `mtp_instance.cpp`, `platform_file_utilities.cpp`, `tgw_remote.cpp`, `tgw_runtime.cpp`, `tgw_renderer.cpp`, `tgw_renderer_work.cpp`, `_other/widget_helper.cpp` and `_other/widget_helper_renderer.cpp` call directly; those belong behind seams owned by the calling areas.

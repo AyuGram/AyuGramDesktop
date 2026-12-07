@@ -7,8 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
-#include "editor/photo_editor_common.h"
 #include "editor/video/video_editor_common.h"
+#include "editor/photo_editor_common.h"
 #include "ui/chat/attach/attach_send_files_way.h"
 #include "ui/rect_part.h"
 
@@ -39,6 +39,7 @@ struct PreparedFileInformation {
 		QString title;
 		QString performer;
 		QImage cover;
+		bool isOggOpus = false;
 	};
 	struct Video {
 		bool isGifv = false;
@@ -90,6 +91,7 @@ struct PreparedFile {
 	~PreparedFile();
 
 	[[nodiscard]] bool canBeInAlbumType(AlbumType album) const;
+	[[nodiscard]] bool canSendAsVoice() const;
 	[[nodiscard]] AlbumType albumType(bool sendImagesAsPhotos) const;
 	[[nodiscard]] bool isSticker() const;
 	[[nodiscard]] bool isVideoFile() const;
@@ -119,10 +121,12 @@ struct PreparedFile {
 	Type type = Type::File;
 	crl::time ttlSeconds = 0;
 	bool spoiler = false;
+	bool sendAsVoice = false;
 	bool selected = false;
 	bool sendLargePhotos = false;
 	std::shared_ptr<Media::Encode::Job> animationJob;
 	std::shared_ptr<PreparedFileArchive> archive;
+	std::shared_ptr<const QString> temporaryPath;
 };
 
 [[nodiscard]] bool CanBeInAlbumType(PreparedFile::Type type, AlbumType album);

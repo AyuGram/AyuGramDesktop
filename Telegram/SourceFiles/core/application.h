@@ -74,6 +74,7 @@ class Instance;
 namespace View {
 class OverlayWidget;
 struct OpenRequest;
+struct ShownMediaState;
 } // namespace View
 namespace Player {
 class FloatController;
@@ -108,6 +109,10 @@ class Instance;
 namespace Webrtc {
 class Environment;
 } // namespace Webrtc
+
+namespace Speech {
+class Catalog;
+} // namespace Speech
 
 namespace Core {
 
@@ -169,8 +174,9 @@ public:
 
 	// Windows interface.
 	bool hasActiveWindow(not_null<Main::Session*> session) const;
-	[[nodiscard]] bool savingPositionFor(
+	[[nodiscard]] bool isWindowInSettings(
 		not_null<Window::Controller*> window) const;
+	void reseedWindowInSettings();
 	[[nodiscard]] Window::Controller *findWindow(
 		not_null<QWidget*> widget) const;
 	[[nodiscard]] Window::Controller *activeWindow() const;
@@ -214,6 +220,9 @@ public:
 
 	// Media view interface.
 	bool hideMediaView();
+	[[nodiscard]] Media::View::ShownMediaState mediaViewShown() const;
+	[[nodiscard]] auto mediaViewShownChanges() const
+	-> rpl::producer<Media::View::ShownMediaState>;
 
 	[[nodiscard]] QPoint getPointForCallPanelCenter() const;
 	[[nodiscard]] bool isSharingScreen() const;
@@ -285,6 +294,9 @@ public:
 	-> const crl::object_on_queue<Stickers::EmojiImageLoader> & {
 		return _emojiImageLoader;
 	}
+	[[nodiscard]] Speech::Catalog &speechCatalog() const {
+		return *_speechCatalog;
+	}
 
 	// Internal links.
 	void checkStartUrls();
@@ -314,6 +326,7 @@ public:
 		not_null<Main::Account*> account,
 		const TextWithEntities &explanation);
 	[[nodiscard]] bool uploadPreventsQuit();
+	[[nodiscard]] bool storyPostPreventsQuit();
 	[[nodiscard]] bool downloadPreventsQuit();
 	void checkLocalTime();
 	void lockByPasscode();
@@ -390,6 +403,9 @@ private:
 	void createTray();
 	void updateWindowTitles();
 	void setLastActiveWindow(Window::Controller *window);
+	void setWindowInSettings(Window::Controller *window);
+	[[nodiscard]] Window::Controller *nextPrimaryWindow(
+		not_null<Window::Controller*> closing) const;
 	void showAccount(not_null<Main::Account*> account);
 	void processCreatedWindow(not_null<Window::Controller*> window);
 	void refreshApplicationIcon(Main::Session *session);
@@ -462,6 +478,7 @@ private:
 	const std::unique_ptr<Lang::Instance> _langpack;
 	const std::unique_ptr<Lang::CloudManager> _langCloudManager;
 	const std::unique_ptr<ChatHelpers::EmojiKeywords> _emojiKeywords;
+	const std::unique_ptr<Speech::Catalog> _speechCatalog;
 	std::unique_ptr<Lang::Translator> _translator;
 	std::optional<MTP::ProxyData> _badProxyConfiguration;
 	base::weak_qptr<Ui::BoxContent> _badProxyDisableBox;

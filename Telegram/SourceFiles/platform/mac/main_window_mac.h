@@ -34,6 +34,7 @@ public:
 	class Private;
 
 protected:
+	void setDialogTitle(const QString &text, Data::Thread *thread) override;
 	bool eventFilter(QObject *obj, QEvent *evt) override;
 
 	void stateChangedHook(Qt::WindowState state) override;
@@ -51,6 +52,7 @@ private:
 		qintptr *result) override;
 
 	void hideAndDeactivate();
+	void showTitleContextMenu(QPoint position);
 	void updateDockCounter();
 
 	std::unique_ptr<Private> _private;
@@ -69,7 +71,5 @@ private:
 [[nodiscard]] int32 ScreenNameChecksum(const QScreen *screen);
 
 [[nodiscard]] QString ScreenDisplayLabel(const QScreen *screen);
-
-[[nodiscard]] QRect ScreenAvailableGeometry(const QScreen *screen);
 
 } // namespace Platform

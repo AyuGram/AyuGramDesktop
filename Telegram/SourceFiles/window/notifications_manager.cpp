@@ -7,44 +7,46 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "window/notifications_manager.h"
 
-#include "base/options.h"
-#include "base/platform/base_platform_info.h"
-#include "base/qt/qt_key_modifiers.h"
-#include "platform/platform_notifications_manager.h"
-#include "window/notifications_manager_default.h"
-#include "media/audio/media_audio_track.h"
-#include "media/audio/media_audio.h"
-#include "mtproto/mtproto_config.h"
-#include "history/history.h"
-#include "history/history_item_components.h"
-#include "history/history_item_helpers.h"
-#include "history/view/history_view_chat_section.h"
-#include "lang/lang_keys.h"
-#include "data/notify/data_notify_settings.h"
-#include "data/stickers/data_custom_emoji.h"
-#include "data/data_document_media.h"
-#include "data/data_saved_sublist.h"
-#include "data/data_session.h"
-#include "data/data_channel.h"
-#include "data/data_forum_topic.h"
-#include "data/data_user.h"
-#include "data/data_document.h"
-#include "data/data_poll.h"
-#include "base/unixtime.h"
-#include "window/window_controller.h"
-#include "window/window_session_controller.h"
-#include "core/application.h"
-#include "core/version.h"
-#include "mainwindow.h"
 #include "api/api_reactions_notify_settings.h"
 #include "api/api_updates.h"
 #include "apiwrap.h"
+#include "base/platform/base_platform_info.h"
+#include "base/qt/qt_key_modifiers.h"
+#include "base/options.h"
+#include "base/unixtime.h"
+#include "chat_helpers/message_field.h"
+#include "core/application.h"
+#include "core/version.h"
+#include "data/notify/data_notify_settings.h"
+#include "data/stickers/data_custom_emoji.h"
+#include "data/data_changes.h"
+#include "data/data_channel.h"
+#include "data/data_document.h"
+#include "data/data_document_media.h"
+#include "data/data_forum_topic.h"
+#include "data/data_poll.h"
+#include "data/data_saved_sublist.h"
+#include "data/data_session.h"
+#include "data/data_user.h"
+#include "history/view/history_view_chat_section.h"
+#include "history/history.h"
+#include "history/history_item_components.h"
+#include "history/history_item_helpers.h"
+#include "lang/lang_keys.h"
 #include "main/main_account.h"
 #include "main/main_domain.h"
 #include "main/main_session.h"
 #include "main/main_session_settings.h"
-#include "ui/text/text_utilities.h"
+#include "mainwindow.h"
+#include "media/audio/media_audio.h"
+#include "media/audio/media_audio_track.h"
+#include "mtproto/mtproto_config.h"
+#include "platform/platform_notifications_manager.h"
 #include "platform/platform_specific.h"
+#include "ui/text/text_utilities.h"
+#include "window/notifications_manager_default.h"
+#include "window/window_controller.h"
+#include "window/window_session_controller.h"
 
 #include <QtGui/QWindow>
 #include <QtGui/QGuiApplication>
@@ -70,11 +72,11 @@ constexpr auto kMinimalAlertDelay = crl::time(500);
 constexpr auto kWaitingForAllGroupedDelay = crl::time(1000);
 constexpr auto kReactionNotificationEach = 60 * 60 * crl::time(1000);
 
-#ifdef Q_OS_MAC
+#ifdef Q_OS_MACOS
 constexpr auto kSystemAlertDuration = crl::time(1000);
-#else // !Q_OS_MAC
+#else // !Q_OS_MACOS
 constexpr auto kSystemAlertDuration = crl::time(0);
-#endif // Q_OS_MAC
+#endif // Q_OS_MACOS
 
 base::options::toggle OptionCustomNotification({
 	.id = kOptionCustomNotification,
@@ -185,6 +187,48 @@ base::options::toggle HideReplyButtonOption({
 [[nodiscard]] bool AllowNotificationActions(not_null<PeerData*> peer) {
 	return (Platform::IsMac() || Platform::IsLinux())
 		&& peer->isNotificationsUser();
+}
+
+void AppendToLocalDraft(
+		not_null<History*> history,
+		const FullReplyTo &replyTo,
+		const TextWithTags &added) {
+	const auto existing = history->localDraft(
+		replyTo.topicRootId,
+		replyTo.monoforumPeerId);
+	const auto fresh = Data::DraftIsNull(existing);
+	const auto convert = [](const TextWithTags &text) {
+		return TextWithEntities{
+			text.text,
+			TextUtilities::ConvertTextTagsToEntities(text.tags)
+		};
+	};
+	auto text = existing
+		? convert(existing->textWithTags)
+		: TextWithEntities();
+	if (!text.text.isEmpty() && !text.text.back().isSpace()) {
+		text.append(u" "_q);
+	}
+	text.append(convert(added));
+	text = PreventInlineBotQuery(std::move(text));
+
+	const auto textWithTags = TextWithTags{
+		text.text,
+		TextUtilities::ConvertEntitiesToTextTags(text.entities)
+	};
+	const auto length = int(text.text.size());
+	const auto cursor = MessageCursor{ length, length, Ui::kQFixedMax };
+	if (fresh) {
+		history->setLocalDraft(std::make_unique<Data::Draft>(
+			textWithTags,
+			replyTo,
+			SuggestOptions(),
+			cursor,
+			Data::WebPageDraft()));
+	} else {
+		existing->textWithTags = textWithTags;
+		existing->cursor = cursor;
+	}
 }
 
 } // namespace
@@ -1430,34 +1474,37 @@ void Manager::notificationActivated(
 			id.msgId);
 		const auto topic = item ? item->topic() : nullptr;
 		const auto sublist = item ? item->savedSublist() : nullptr;
-		if (!options.draft.text.isEmpty()) {
-			const auto topicRootId = topic
-				? topic->rootId()
-				: id.contextId.topicRootId;
-			const auto monoforumPeerId = (sublist && sublist->parentChat())
-				? sublist->sublistPeer()->id
-				: id.contextId.monoforumPeerId;
-			const auto replyToId = (id.msgId > 0
-				&& !history->peer->isUser()
-				&& id.msgId != topicRootId)
-				? FullMsgId(history->peer->id, id.msgId)
-				: FullMsgId();
-			const auto length = int(options.draft.text.size());
-			auto draft = std::make_unique<Data::Draft>(
-				std::move(options.draft),
-				FullReplyTo{
-					.messageId = replyToId,
-					.topicRootId = topicRootId,
-					.monoforumPeerId = monoforumPeerId,
-				},
-				SuggestOptions(),
-				MessageCursor{
-					length,
-					length,
-					Ui::kQFixedMax,
-				},
-				Data::WebPageDraft());
-			history->setLocalDraft(std::move(draft));
+		const auto topicRootId = topic
+			? topic->rootId()
+			: (history->peer->isForum() && !history->peer->isBot())
+			? id.contextId.topicRootId
+			: MsgId();
+		const auto monoforumPeerId = (sublist && sublist->parentChat())
+			? sublist->sublistPeer()->id
+			: id.contextId.monoforumPeerId;
+		const auto replyToId = (id.msgId > 0
+			&& !history->peer->isUser()
+			&& id.msgId != topicRootId)
+			? FullMsgId(history->peer->id, id.msgId)
+			: FullMsgId();
+		const auto replyTo = FullReplyTo{
+			.messageId = replyToId,
+			.topicRootId = topicRootId,
+			.monoforumPeerId = monoforumPeerId,
+		};
+		const auto typed = !options.draft.text.isEmpty();
+		const auto thread = typed
+			? history->threadFor(topicRootId, monoforumPeerId)
+			: nullptr;
+		const auto shown = thread
+			&& ranges::any_of(session->windows(), [&](const auto &window) {
+				return (window->activeChatCurrent().thread() == thread);
+			});
+		const auto append = [=, draft = std::move(options.draft)] {
+			AppendToLocalDraft(history, replyTo, draft);
+		};
+		if (typed && !shown) {
+			append();
 		}
 		const auto openSeparated = options.allowNewWindow
 			&& base::IsCtrlPressed();
@@ -1465,6 +1512,16 @@ void Manager::notificationActivated(
 			history,
 			id.msgId,
 			openSeparated);
+		if (shown) {
+			Core::App().materializeLocalDrafts();
+			append();
+			const auto current = history->threadFor(
+				topicRootId,
+				monoforumPeerId);
+			if (current) {
+				session->changes().localDraftAdded(current, append);
+			}
+		}
 		onAfterNotificationActivated(id, window);
 	}
 }
@@ -1831,14 +1888,14 @@ QRect NotificationDisplayRect(Window::Controller *controller) {
 	}
 
 	if (screen) {
-		return Platform::ScreenAvailableGeometry(screen);
+		return screen->availableGeometry();
 	} else if (controller) {
 		return controller->widget()->desktopRect();
 	}
 	// When the last monitor is removed QGuiApplication has no screens at
 	// all, so primaryScreen() is nullptr.
 	const auto primary = QGuiApplication::primaryScreen();
-	return primary ? Platform::ScreenAvailableGeometry(primary) : QRect();
+	return primary ? primary->availableGeometry() : QRect();
 }
 
 } // namespace Notifications

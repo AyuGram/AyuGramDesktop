@@ -7,53 +7,54 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "info/info_wrap_widget.h"
 
-#include "info/profile/info_profile_widget.h"
-#include "info/profile/info_profile_values.h"
+#include "boxes/keys_legend.h"
+#include "boxes/peer_list_box.h"
+#include "calls/calls_instance.h"
+#include "core/application.h"
+#include "core/shortcuts.h"
+#include "data/data_changes.h"
+#include "data/data_download_manager.h"
+#include "data/data_forum_topic.h"
+#include "data/data_saved_sublist.h"
+#include "data/data_session.h"
+#include "data/data_user.h"
 #include "info/media/info_media_widget.h"
+#include "info/profile/info_profile_values.h"
+#include "info/profile/info_profile_widget.h"
 #include "info/stories/info_stories_widget.h"
 #include "info/info_content_widget.h"
 #include "info/info_controller.h"
 #include "info/info_memento.h"
 #include "info/info_top_bar.h"
+#include "lang/lang_keys.h"
+#include "lang/lang_numbers_animation.h"
+#include "main/main_session.h"
+#include "mainwidget.h"
+#include "menu/menu_send.h"
+#include "mtproto/mtproto_config.h"
 #include "settings/cloud_password/settings_cloud_password_email_confirm.h"
-#include "boxes/keys_legend.h"
 #include "settings/sections/settings_chat.h"
 #include "settings/sections/settings_information.h"
 #include "settings/sections/settings_main.h"
 #include "settings/sections/settings_premium.h"
 #include "settings/sections/settings_shortcuts.h"
 #include "settings/settings_search.h"
+#include "ui/boxes/confirm_box.h"
+#include "ui/boxes/peer_qr_box.h"
 #include "ui/effects/ripple_animation.h" // MaskByDrawer.
 #include "ui/widgets/menu/menu_add_action_callback.h"
 #include "ui/widgets/menu/menu_add_action_callback_factory.h"
 #include "ui/widgets/menu/menu_item_base.h"
-#include "ui/widgets/discrete_sliders.h"
 #include "ui/widgets/buttons.h"
-#include "ui/widgets/shadow.h"
+#include "ui/widgets/discrete_sliders.h"
 #include "ui/widgets/popup_menu.h"
+#include "ui/widgets/shadow.h"
 #include "ui/wrap/fade_wrap.h"
 #include "ui/search_field_controller.h"
 #include "ui/ui_utility.h"
-#include "core/application.h"
-#include "calls/calls_instance.h"
-#include "core/shortcuts.h"
 #include "window/window_session_controller.h"
 #include "window/window_slide_animation.h"
-#include "boxes/peer_list_box.h"
-#include "ui/boxes/confirm_box.h"
-#include "ui/boxes/peer_qr_box.h"
-#include "main/main_session.h"
-#include "mtproto/mtproto_config.h"
-#include "data/data_download_manager.h"
-#include "data/data_session.h"
-#include "data/data_changes.h"
-#include "data/data_user.h"
-#include "data/data_forum_topic.h"
-#include "data/data_saved_sublist.h"
-#include "mainwidget.h"
-#include "lang/lang_keys.h"
-#include "lang/lang_numbers_animation.h"
-#include "menu/menu_send.h"
+
 #include "styles/style_chat.h" // popupMenuExpandedSeparator
 #include "styles/style_info.h"
 #include "styles/style_layers.h"
@@ -99,6 +100,11 @@ const style::InfoTopBar &TopBarStyle(Wrap wrap) {
 	}
 	Core::App().closeWindow(&controller->window());
 	return true;
+}
+
+[[nodiscard]] bool NativeProfile(not_null<ContentMemento*> memento) {
+	const auto profile = dynamic_cast<Profile::Memento*>(memento.get());
+	return profile && profile->nativeProfile();
 }
 
 [[nodiscard]] Fn<Ui::StringWithNumbers(int)> SelectedTitleForMedia(
@@ -446,6 +452,15 @@ void WrapWidget::forceContentRepaint() {
 	_content->update();
 }
 
+void WrapWidget::refreshContent(not_null<ContentWidget*> expected) {
+	if (_mementoTaken || (_content.data() != expected)) {
+		return;
+	}
+	const auto memento = _content->createMemento();
+	memento->setInPlaceRefresh(true);
+	showNewContent(memento.get());
+}
+
 void WrapWidget::setupTop() {
 	if (HasCustomTopBar(_controller.get())
 		|| wrap() == Wrap::Search
@@ -612,17 +627,6 @@ void WrapWidget::setupTopBarMenuToggle() {
 			}
 		}
 		setupShortcuts();
-	} else if (key.storiesPeer()
-		&& key.storiesPeer()->isSelf()
-		&& key.storiesAlbumId() != Stories::ArchiveId()) {
-		const auto &st = (wrap() == Wrap::Layer)
-			? st::infoLayerTopBarEdit
-			: st::infoTopBarEdit;
-		const auto button = _topBar->addButton(
-			base::make_unique_q<Ui::IconButton>(_topBar, st));
-		button->addClickHandler([=] {
-			_controller->showSettings(::Settings::InformationId());
-		});
 	} else if (section.type() == Section::Type::Media) {
 		addTopBarMenuButton();
 	} else if (section.type() == Section::Type::Downloads) {
@@ -852,6 +856,7 @@ void WrapWidget::showContent(object_ptr<ContentWidget> content) {
 		old.destroy();
 	}
 	_additionalScroll = 0;
+	_content->applyMaxVisibleHeight(_maxVisibleHeight);
 	_content->show();
 	finishShowContent();
 }
@@ -1019,12 +1024,10 @@ void WrapWidget::showFinishedHook() {
 			showTopBarMenu();
 			if (_topBarMenu) {
 				const auto menu = _topBarMenu->menu();
-				for (const auto &action : menu->actions()) {
+				for (const auto &action : menu->items()) {
 					const auto controlId = "highlight-control-id";
 					if (action->property(controlId).toString() == highlightId) {
-						if (const auto item = menu->itemForAction(action)) {
-							::Settings::HighlightWidget(item);
-						}
+						::Settings::HighlightWidget(action.get());
 						break;
 					}
 				}
@@ -1115,7 +1118,8 @@ bool WrapWidget::returnToFirstStackFrame(
 		&& first->topic() == memento->topic()
 		&& first->sublist() == memento->sublist()
 		&& first->section().type() == memento->section().type()
-		&& first->section().type() == Section::Type::Profile) {
+		&& first->section().type() == Section::Type::Profile
+		&& NativeProfile(first) == NativeProfile(memento)) {
 		_historyStack.resize(1);
 		_controller->showBackFromStack();
 		return true;

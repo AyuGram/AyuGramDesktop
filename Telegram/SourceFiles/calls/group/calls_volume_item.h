@@ -7,8 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
-#include "ui/rp_widget.h"
 #include "ui/widgets/menu/menu_item_base.h"
+#include "ui/rp_widget.h"
 
 namespace Ui {
 class CrossLineAnimation;
@@ -37,9 +37,6 @@ public:
 		int maxVolume,
 		bool muted,
 		const QMargins &padding);
-
-	not_null<QAction*> action() const override;
-	bool isEnabled() const override;
 
 	void setCanMute(bool canMute);
 
@@ -73,7 +70,6 @@ private:
 	QPoint _arcPosition;
 
 	const base::unique_qptr<Ui::MediaSlider> _slider;
-	const not_null<QAction*> _dummyAction;
 	const style::Menu &_st;
 	const style::CrossLineAnimation &_stCross;
 	const QMargins &_padding;

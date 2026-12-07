@@ -11,16 +11,16 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_common.h"
 #include "api/api_sending.h"
 #include "apiwrap.h"
-#include "base/call_delayed.h"
 #include "base/base_file_utilities.h"
+#include "base/call_delayed.h"
 #include "base/qthelp_regex.h"
 #include "base/qthelp_url.h"
 #include "base/random.h"
 #include "base/timer_rpl.h"
 #include "base/unixtime.h"
-#include "boxes/music_attach_box.h"
 #include "boxes/peers/choose_peer_box.h"
 #include "boxes/peers/create_managed_bot_box.h"
+#include "boxes/music_attach_box.h"
 #include "boxes/peer_list_controllers.h"
 #include "boxes/premium_preview_box.h"
 #include "boxes/report_messages_box.h"
@@ -33,6 +33,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/ui_integration.h" // TextContext
 #include "data/components/ephemeral_messages.h"
 #include "data/components/location_pickers.h"
+#include "data/stickers/data_custom_emoji.h"
+#include "data/stickers/data_stickers.h"
 #include "data/data_bot_app.h"
 #include "data/data_changes.h"
 #include "data/data_document.h"
@@ -44,17 +46,15 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_session.h"
 #include "data/data_user.h"
 #include "data/data_web_page.h"
-#include "data/stickers/data_custom_emoji.h"
-#include "data/stickers/data_stickers.h"
 #include "history/history.h"
 #include "history/history_item.h"
 #include "history/history_item_helpers.h"
 #include "history/history_item_reply_markup.h"
 #include "info/bot/starref/info_bot_starref_common.h" // MakePeerBubbleButton
 #include "info/profile/info_profile_values.h"
-#include "inline_bots/inline_bot_result.h"
 #include "inline_bots/inline_bot_confirm_prepared.h"
 #include "inline_bots/inline_bot_downloads.h"
+#include "inline_bots/inline_bot_result.h"
 #include "inline_bots/inline_bot_storage.h"
 #include "iv/editor/iv_editor_session.h"
 #include "iv/iv_instance.h"
@@ -63,30 +63,31 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_domain.h"
 #include "main/main_session.h"
 #include "mainwidget.h"
+#include "media/stories/media_stories_post.h"
 #include "payments/payments_checkout_process.h"
 #include "payments/payments_non_panel_process.h"
 #include "settings/sections/settings_premium.h"
 #include "storage/storage_account.h"
 #include "storage/storage_domain.h"
-#include "ui/basic_click_handlers.h"
 #include "ui/boxes/confirm_box.h"
 #include "ui/chat/attach/attach_bot_webview.h"
 #include "ui/controls/location_picker.h"
 #include "ui/controls/userpic_button.h"
-#include "ui/delayed_activation.h"
 #include "ui/effects/ripple_animation.h"
 #include "ui/image/svg_safety.h"
-#include "ui/painter.h"
 #include "ui/text/text_custom_emoji.h"
 #include "ui/text/text_utilities.h"
 #include "ui/toast/toast.h"
-#include "ui/ui_utility.h"
-#include "ui/vertical_list.h"
-#include "ui/widgets/checkbox.h"
-#include "ui/widgets/dropdown_menu.h"
 #include "ui/widgets/menu/menu_action.h"
 #include "ui/widgets/menu/menu_item_base.h"
+#include "ui/widgets/checkbox.h"
+#include "ui/widgets/dropdown_menu.h"
 #include "ui/widgets/popup_menu.h"
+#include "ui/basic_click_handlers.h"
+#include "ui/delayed_activation.h"
+#include "ui/painter.h"
+#include "ui/ui_utility.h"
+#include "ui/vertical_list.h"
 #include "wallet/wallet_panel.h"
 #include "wallet/wallet_session.h"
 #include "wallet/wallet_ton_connect_link.h"
@@ -97,6 +98,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "window/window_controller.h"
 #include "window/window_peer_menu.h"
 #include "window/window_session_controller.h"
+
 #include "styles/style_boxes.h"
 #include "styles/style_chat.h"
 #include "styles/style_info.h" // infoVerifiedStar.
@@ -285,18 +287,6 @@ constexpr auto kPopularAppBotsLimit = 100;
 	}, [&](const MTPDjoinChatBotResultWebView &) {
 		return QString();
 	});
-}
-
-[[nodiscard]] Ui::LocationPickerConfig ResolveMapsConfig(
-		not_null<Main::Session*> session) {
-	const auto &appConfig = session->appConfig();
-	auto map = appConfig.get<base::flat_map<QString, QString>>(
-		u"tdesktop_config_map"_q,
-		base::flat_map<QString, QString>());
-	return {
-		.mapsToken = map[u"maps"_q],
-		.geoToken = map[u"geo"_q],
-	};
 }
 
 [[nodiscard]] Window::SessionController *WindowForThread(
@@ -720,9 +710,6 @@ public:
 		const AttachWebViewBot &bot,
 		Fn<void()> callback);
 
-	bool isEnabled() const override;
-	not_null<QAction*> action() const override;
-
 	[[nodiscard]] rpl::producer<bool> forceShown() const;
 
 	void handleKeyPress(not_null<QKeyEvent*> e) override;
@@ -739,7 +726,6 @@ private:
 	void paint(Painter &p);
 
 	const std::shared_ptr<Ui::Show> _show;
-	const not_null<QAction*> _dummyAction;
 	const style::Menu &_st;
 	const AttachWebViewBot _bot;
 
@@ -762,7 +748,6 @@ BotAction::BotAction(
 	Fn<void()> callback)
 : ItemBase(parent, st)
 , _show(std::move(show))
-, _dummyAction(Ui::CreateChild<QAction>(parent))
 , _st(st)
 , _bot(bot)
 , _icon(this, _bot.media)
@@ -817,14 +802,6 @@ void BotAction::prepare() {
 	_textWidth = w - (goodWidth - textWidth);
 	setMinWidth(w);
 	update();
-}
-
-bool BotAction::isEnabled() const {
-	return true;
-}
-
-not_null<QAction*> BotAction::action() const {
-	return _dummyAction;
 }
 
 void BotAction::contextMenuEvent(QContextMenuEvent *e) {
@@ -1275,7 +1252,7 @@ void WebViewInstance::requestButton() {
 				: Flag(0))
 			| (action.replyTo ? Flag::f_reply_to : Flag(0))
 			| (action.options.sendAs ? Flag::f_send_as : Flag(0))
-			| (action.options.silent ? Flag::f_silent : Flag(0))),
+			| (action.options.sendSilent() ? Flag::f_silent : Flag(0))),
 		action.history->peer->input(),
 		_bot->inputUser(),
 		MTP_bytes(_button.url),
@@ -1607,7 +1584,7 @@ void WebViewInstance::started(uint64 queryId) {
 			MTP_flags(Flag(0)
 				| (action.replyTo ? Flag::f_reply_to : Flag(0))
 				| (action.options.sendAs ? Flag::f_send_as : Flag(0))
-				| (action.options.silent ? Flag::f_silent : Flag(0))),
+				| (action.options.sendSilent() ? Flag::f_silent : Flag(0))),
 			action.history->peer->input(),
 			_bot->inputUser(),
 			MTP_long(queryId),
@@ -2249,6 +2226,26 @@ void WebViewInstance::botRequestChat(
 	}).send();
 }
 
+void WebViewInstance::botShareToStory(
+		Ui::BotWebView::ShareStoryRequest request) {
+	const auto controller = _context.controller.get();
+	if (!controller || !_panel) {
+		return;
+	}
+	if (!request.mediaUrl.startsWith(u"https://"_q, Qt::CaseInsensitive)) {
+		_parentShow->showToast(tr::lng_bot_share_story_failed(tr::now));
+		return;
+	}
+	Media::Stories::PostStoryFromWebApp(
+		not_null(controller),
+		{
+			.mediaUrl = std::move(request.mediaUrl),
+			.caption = std::move(request.caption),
+			.widgetLinkUrl = std::move(request.widgetLinkUrl),
+			.widgetLinkName = std::move(request.widgetLinkName),
+		});
+}
+
 void WebViewInstance::botSetEmojiStatus(
 		Ui::BotWebView::SetEmojiStatusRequest request) {
 	const auto bot = _bot;
@@ -2738,13 +2735,6 @@ bool AttachWebView::disclaimerAccepted(const AttachWebViewBot &bot) const {
 	return _disclaimerAccepted.contains(bot.user);
 }
 
-bool AttachWebView::showMainMenuNewBadge(
-		const AttachWebViewBot &bot) const {
-	return bot.inMainMenu
-		&& bot.disclaimerRequired
-		&& !disclaimerAccepted(bot);
-}
-
 void AttachWebView::requestAddToMenu(
 		not_null<UserData*> bot,
 		Fn<void(AddToMenuResult, PeerTypes supported)> done) {
@@ -3043,7 +3033,7 @@ void ChooseAndSendLocation(
 		state->send = nullptr;
 		Api::SendLocation(action, point.lat(), point.lon());
 	};
-	const auto callback = [=](Data::LocationPoint point, QString) {
+	const auto callback = [=](Data::LocationPoint point, Core::GeoAddress) {
 		state->send(point, action);
 	};
 	const auto picker = Ui::LocationPicker::Show({
@@ -3087,7 +3077,7 @@ std::unique_ptr<Ui::DropdownMenu> MakeAttachBotsMenu(
 			attach(false);
 		}, &st::menuIconFile);
 	}
-	const auto moneyIndex = int(raw->actions().size());
+	const auto moneyIndex = int(raw->items().size());
 	if (peer->canCreatePolls(false)) {
 		raw->addAction(tr::lng_polls_menu_item(tr::now), [=] {
 			const auto action = actionFactory();
@@ -3137,7 +3127,7 @@ std::unique_ptr<Ui::DropdownMenu> MakeAttachBotsMenu(
 	}
 	const auto session = &controller->session();
 	const auto locationType = ChatRestriction::SendOther;
-	const auto config = ResolveMapsConfig(session);
+	const auto config = Ui::ResolveMapsConfig(session);
 	if (Data::CanSendAnyOf(peer, locationType, false)
 		&& Ui::LocationPicker::Available(config)) {
 		raw->addAction(tr::lng_maps_point(tr::now), [=] {
@@ -3192,7 +3182,7 @@ std::unique_ptr<Ui::DropdownMenu> MakeAttachBotsMenu(
 		}, action->lifetime());
 		raw->addAction(std::move(action));
 	}
-	if (raw->actions().empty()) {
+	if (raw->items().empty()) {
 		return nullptr;
 	}
 	if (const auto user = peer->asUser()) {
@@ -3211,7 +3201,7 @@ std::unique_ptr<Ui::DropdownMenu> MakeAttachBotsMenu(
 			return Wallet::CanOfferSendMoney(user);
 		};
 		struct MoneyState {
-			QAction *action = nullptr;
+			Ui::Menu::ItemBase *action = nullptr;
 			bool queued = false;
 		};
 		const auto state = raw->lifetime().make_state<MoneyState>();
@@ -3225,29 +3215,24 @@ std::unique_ptr<Ui::DropdownMenu> MakeAttachBotsMenu(
 			menu->finishAnimating();
 			menu->clearSelection();
 			if (wanted) {
-				const auto action = Ui::Menu::CreateAction(
-					menu,
-					tr::lng_wallet_menu(tr::now),
-					crl::guard(controller, crl::guard(session, [=] {
-						if (canOffer()) {
-							Wallet::OpenSendMoney(controller, user);
-						}
-					})));
+				const auto sendMoney = crl::guard(session, [=] {
+					if (canOffer()) {
+						Wallet::OpenSendMoney(controller, user);
+					}
+				});
+				const auto callback = crl::guard(controller, sendMoney);
 				state->action = menu->insertAction(
 					moneyIndex,
 					base::make_unique_q<Ui::Menu::Action>(
 						menu,
 						menu->st(),
-						action,
+						tr::lng_wallet_menu(tr::now),
+						callback,
 						&st::walletMenuIcon,
 						&st::walletMenuIcon));
 			} else {
 				state->action = nullptr;
 				menu->removeAction(moneyIndex);
-				const auto &remaining = menu->actions();
-				for (auto i = 0; i != int(remaining.size()); ++i) {
-					menu->itemForAction(remaining[i])->setIndex(i);
-				}
 			}
 		};
 		const auto schedule = [=] {

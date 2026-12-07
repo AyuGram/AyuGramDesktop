@@ -7,9 +7,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "iv/editor/iv_editor_widget.h"
 
+#include "base/qt/qt_common_adapters.h"
 #include "base/event_filter.h"
 #include "base/qthelp_url.h"
-#include "base/qt/qt_common_adapters.h"
 #include "base/random.h"
 #include "base/weak_qptr.h"
 #include "chat_helpers/emoji_suggestions_widget.h"
@@ -52,33 +52,33 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "platform/platform_file_utilities.h"
 #include "spellcheck/spellcheck_highlight_syntax.h"
 #include "storage/storage_media_prepare.h"
+#include "styles/palette.h"
 #include "ui/boxes/confirm_box.h"
 #include "ui/chat/attach/attach_prepare.h"
 #include "ui/chat/chat_style.h"
 #include "ui/chat/chat_theme.h"
-#include "ui/click_handler.h"
-#include "ui/delayed_activation.h"
 #include "ui/image/image.h"
 #include "ui/image/image_location.h"
 #include "ui/layers/generic_box.h"
-#include "ui/painter.h"
 #include "ui/text/text_custom_emoji.h"
 #include "ui/text/text_entity.h"
 #include "ui/text/text_html_tags.h"
 #include "ui/text/text_utilities.h"
-#include "ui/ui_utility.h"
-#include "ui/widgets/elastic_scroll.h"
-#include "ui/widgets/checkbox.h"
 #include "ui/widgets/fields/input_field.h"
-#include "ui/widgets/labels.h"
 #include "ui/widgets/menu/menu_action.h"
 #include "ui/widgets/menu/menu_add_action_callback.h"
 #include "ui/widgets/menu/menu_add_action_callback_factory.h"
 #include "ui/widgets/menu/menu_separator.h"
+#include "ui/widgets/checkbox.h"
+#include "ui/widgets/elastic_scroll.h"
+#include "ui/widgets/labels.h"
 #include "ui/widgets/popup_menu.h"
 #include "ui/widgets/scroll_area.h"
+#include "ui/click_handler.h"
+#include "ui/delayed_activation.h"
+#include "ui/painter.h"
+#include "ui/ui_utility.h"
 
-#include "styles/palette.h"
 #include "styles/style_boxes.h"
 #include "styles/style_chat.h"
 #include "styles/style_chat_helpers.h"
@@ -149,7 +149,7 @@ namespace {
 
 constexpr auto kRetainedLeafFieldLimit = 50;
 constexpr auto kTooltipDelay = 1000;
-thread_local Widget *PreservingExternalFieldRestore = nullptr;
+thread_local auto PreservingExternalFieldRestore = (Widget*)nullptr;
 using ToolbarFormatAction = Widget::ToolbarFormatAction;
 using ToolbarLinkMode = Widget::ToolbarLinkMode;
 using TextFormattingAction = State::TextFormattingAction;
@@ -1119,6 +1119,7 @@ Widget::Widget(
 			.chosen = [=](InsertSuggestionCommand command) {
 				applyInsertSuggestion(command);
 			},
+			.lists = [=] { return canInsertListAtCaret(); },
 			.media = static_cast<bool>(_requestMedia),
 			.map = static_cast<bool>(_requestMap),
 		});
@@ -4101,14 +4102,13 @@ void Widget::handleFieldContextMenuRequest(
 		const auto popupMenu = popup->menu();
 		auto position = 0;
 		const auto addSubmenu = [&](const QString &text, const auto &fill) {
-			const auto action = new QAction(text, popupMenu.get());
-			action->setMenu(new QMenu(popupMenu.get()));
-			popup->insertAction(
+			const auto action = popup->insertAction(
 				position++,
 				base::make_unique_q<Ui::Menu::Action>(
 					popupMenu,
 					popupMenu->st(),
-					action,
+					text,
+					nullptr,
 					nullptr,
 					nullptr));
 			const auto submenu = popup->ensureSubmenu(
@@ -4138,15 +4138,12 @@ void Widget::handleFieldContextMenuRequest(
 				});
 		}
 		if (position > 0) {
-			const auto separator = new QAction(popupMenu.get());
-			separator->setSeparator(true);
 			popup->insertAction(
 				position,
 				base::make_unique_q<Ui::Menu::Separator>(
 					popupMenu,
 					popupMenu->st(),
-					popupMenu->st().separator,
-					separator));
+					popupMenu->st().separator));
 		}
 	});
 }
@@ -8623,7 +8620,7 @@ bool Widget::handleInsertSuggestionsKey(QKeyEvent *e) {
 		|| (modifiers != Qt::NoModifier)
 		|| _field->isHidden()
 		|| (_fieldMode != State::FieldMode::Rich)
-		|| !_state->isActiveTopLevelParagraph()
+		|| !_state->isActiveInsertableParagraph()
 		|| !_field->getLastText().isEmpty()) {
 		return false;
 	}

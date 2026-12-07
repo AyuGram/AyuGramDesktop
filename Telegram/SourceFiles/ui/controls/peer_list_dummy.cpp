@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "ui/painter.h"
 #include "ui/ui_utility.h"
+
 #include "styles/style_widgets.h"
 
 PeerListDummy::PeerListDummy(
@@ -23,7 +24,7 @@ PeerListDummy::PeerListDummy(
 void PeerListDummy::paintEvent(QPaintEvent *e) {
 	QPainter p(this);
 
-	PainterHighQualityEnabler hq(p);
+	auto hq = PainterHighQualityEnabler(p);
 
 	const auto fill = e->rect();
 	const auto [from, till] = Ui::RowsInRange(

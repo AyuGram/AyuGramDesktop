@@ -921,7 +921,7 @@ void Reader::stopStreaming(bool stillActive) {
 
 	_stopStreamingAsync = false;
 	_waiting.store(nullptr, std::memory_order_release);
-	if (_cacheHelper && _cacheHelper->waiting != nullptr) {
+	if (_cacheHelper) {
 		QMutexLocker lock(&_cacheHelper->mutex);
 		_cacheHelper->waiting.store(nullptr, std::memory_order_release);
 	}
@@ -929,6 +929,7 @@ void Reader::stopStreaming(bool stillActive) {
 		_streamingActive = false;
 		refreshLoaderPriority();
 		_loadingOffsets.clear();
+		_loadedParts.take();
 		processDownloaderRequests();
 	}
 }
@@ -949,7 +950,9 @@ void Reader::loadForDownloader(
 		_attachedDownloader = downloader;
 		_loader->attachDownloader(downloader);
 	}
-	_downloaderOffsetRequests.emplace(uint32(offset));
+	_downloaderBatch.with([&](DownloaderBatch &value) {
+		value.requests.push_back(uint32(offset));
+	});
 	// Will be processed in continueDownloaderFromMainThread()
 	// from StreamedFileDownloader::requestParts().
 }
@@ -957,7 +960,9 @@ void Reader::loadForDownloader(
 void Reader::doneForDownloader(int64 offset) {
 	Expects(offset >= 0 && offset <= std::numeric_limits<uint32>::max());
 
-	_downloaderOffsetAcks.emplace(offset);
+	_downloaderBatch.with([&](DownloaderBatch &value) {
+		value.acks.push_back(uint32(offset));
+	});
 	// Will be processed in continueDownloaderFromMainThread()
 	// from StreamedFileDownloader::requestParts().
 }
@@ -965,44 +970,24 @@ void Reader::doneForDownloader(int64 offset) {
 void Reader::cancelForDownloader(
 		not_null<Storage::StreamedFileDownloader*> downloader) {
 	if (_attachedDownloader == downloader) {
-		_downloaderOffsetRequests.take();
+		_downloaderBatch.with([](DownloaderBatch &value) {
+			value = DownloaderBatch{ .reset = true };
+		});
 		_attachedDownloader = nullptr;
 		_loader->clearAttachedDownloader();
 	}
 }
 
-void Reader::enqueueDownloaderOffsets() {
-	auto offsets = _downloaderOffsetRequests.take();
+void Reader::enqueueDownloaderOffsets(std::deque<uint32> &&offsets) {
 	if (!empty(offsets)) {
 		if (!empty(_offsetsForDownloader)) {
 			_offsetsForDownloader.insert(
 				end(_offsetsForDownloader),
 				std::make_move_iterator(begin(offsets)),
 				std::make_move_iterator(end(offsets)));
-			checkForDownloaderChange(offsets.size() + 1);
 		} else {
 			_offsetsForDownloader = std::move(offsets);
-			checkForDownloaderChange(offsets.size());
 		}
-	}
-}
-
-void Reader::checkForDownloaderChange(int checkItemsCount) {
-	Expects(checkItemsCount <= _offsetsForDownloader.size());
-
-	// If a requested offset is less-or-equal of some previously requested
-	// offset, it means that the downloader was changed, ignore old offsets.
-	const auto end = _offsetsForDownloader.end();
-	const auto changed = std::adjacent_find(
-		end - checkItemsCount,
-		end,
-		[](uint32 first, uint32 second) { return (second <= first); });
-	if (changed != end) {
-		_offsetsForDownloader.erase(
-			begin(_offsetsForDownloader),
-			changed + 1);
-		_downloaderReadCache.clear();
-		_downloaderOffsetAcks.take();
 	}
 }
 
@@ -1042,9 +1027,17 @@ void Reader::checkForDownloaderReadyOffsets() {
 
 void Reader::processDownloaderRequests() {
 	processCacheResults();
-	enqueueDownloaderOffsets();
+	auto batch = _downloaderBatch.with([](DownloaderBatch &value) {
+		return base::take(value);
+	});
+	if (batch.reset) {
+		_offsetsForDownloader.clear();
+		_downloaderOffsetsRequested.clear();
+		_downloaderReadCache.clear();
+	}
+	enqueueDownloaderOffsets(std::move(batch.requests));
 	checkForDownloaderReadyOffsets();
-	pruneDoneDownloaderRequests();
+	pruneDoneDownloaderRequests(batch.acks);
 	if (!empty(_offsetsForDownloader)) {
 		pruneDownloaderCache(_offsetsForDownloader.front());
 		sendDownloaderRequests();
@@ -1061,8 +1054,9 @@ void Reader::pruneDownloaderCache(uint32 minimalOffset) {
 	_downloaderReadCache.erase(_downloaderReadCache.begin(), removeTill);
 }
 
-void Reader::pruneDoneDownloaderRequests() {
-	for (const auto done : _downloaderOffsetAcks.take()) {
+void Reader::pruneDoneDownloaderRequests(
+		const std::deque<uint32> &offsets) {
+	for (const auto done : offsets) {
 		_downloaderOffsetsRequested.remove(done);
 		const auto i = ranges::find(_offsetsForDownloader, done);
 		if (i != end(_offsetsForDownloader)) {
@@ -1266,7 +1260,7 @@ Reader::FillState Reader::fill(
 
 	checkForSomethingMoreReceived();
 	if (_streamingError) {
-		return FillState::Failed;
+		return failed();
 	}
 
 	auto lastResult = FillState();
@@ -1276,7 +1270,7 @@ Reader::FillState Reader::fill(
 			return done();
 		}
 		startWaiting();
-	} while (checkForSomethingMoreReceived());
+	} while (checkForSomethingMoreReceived() && !_streamingError);
 
 	return _streamingError ? failed() : lastResult;
 }
@@ -1377,6 +1371,7 @@ bool Reader::processLoadedParts() {
 	for (auto &part : loaded) {
 		if (!part.valid(size())) {
 			_streamingError = Error::LoadFailed;
+			finalizeCache(); // a retry's new reader will share these keys
 			return false;
 		} else if (!_loadingOffsets.remove(part.offset)) {
 			continue;
@@ -1410,11 +1405,13 @@ void Reader::finalizeCache() {
 		putToCache(std::move(toCache));
 		toCache = _slices.unloadToCache();
 	}
-	_cache->sync();
 }
 
 Reader::~Reader() {
 	finalizeCache();
+	if (_cacheHelper) {
+		_cache->sync();
+	}
 }
 
 QByteArray SerializeComplexPartsMap(

@@ -7,81 +7,81 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "settings/sections/settings_chat.h"
 
-#include "settings/settings_common_session.h"
-
+#include "base/platform/base_platform_info.h"
 #include "base/timer_rpl.h"
-#include "settings/settings_builder.h"
-#include "settings/sections/settings_advanced.h"
-#include "settings/sections/settings_main.h"
-#include "settings/sections/settings_privacy_security.h"
-#include "settings/sections/settings_shortcuts.h"
-#include "boxes/abstract_box.h"
 #include "boxes/peers/edit_peer_color_box.h"
+#include "boxes/abstract_box.h"
+#include "boxes/background_box.h"
+#include "boxes/background_preview_box.h"
 #include "boxes/connection_box.h"
 #include "boxes/reactions_settings_box.h"
 #include "boxes/stickers_box.h"
-#include "ui/boxes/confirm_box.h"
-#include "boxes/background_box.h"
-#include "boxes/background_preview_box.h"
-#include "dialogs/ui/dialogs_quick_action_context.h"
-#include "dialogs/dialogs_quick_action.h"
-#include "ui/boxes/choose_font_box.h"
-#include "ui/wrap/vertical_layout.h"
-#include "ui/wrap/slide_wrap.h"
-#include "ui/widgets/fields/input_field.h"
-#include "ui/widgets/buttons.h"
-#include "ui/widgets/checkbox.h"
-#include "ui/widgets/color_editor.h"
-#include "ui/widgets/labels.h"
-#include "ui/chat/attach/attach_extensions.h"
-#include "ui/chat/chat_style.h"
-#include "ui/chat/chat_theme.h"
-#include "ui/layers/generic_box.h"
-#include "ui/effects/radial_animation.h"
-#include "ui/style/style_palette_colorizer.h"
-#include "ui/toast/toast.h"
-#include "ui/image/image.h"
-#include "ui/painter.h"
-#include "ui/rect.h"
-#include "ui/vertical_list.h"
-#include "ui/ui_utility.h"
-#include "ui/widgets/menu/menu_add_action_callback.h"
-#include "history/view/history_view_quick_action.h"
-#include "lang/lang_keys.h"
-#include "lottie/lottie_icon.h"
-#include "window/themes/window_theme.h"
-#include "window/themes/window_themes_embedded.h"
-#include "window/themes/window_theme_editor_box.h"
-#include "window/themes/window_themes_cloud_list.h"
-#include "window/window_adaptive.h"
-#include "window/window_session_controller.h"
-#include "window/window_controller.h"
-#include "info/info_memento.h"
-#include "storage/localstorage.h"
-#include "core/file_utilities.h"
+#include "chat_helpers/emoji_sets_manager.h"
 #include "core/application.h"
 #include "core/core_settings.h"
-#include "data/data_session.h"
+#include "core/file_utilities.h"
 #include "data/data_cloud_themes.h"
 #include "data/data_file_origin.h"
 #include "data/data_message_reactions.h"
 #include "data/data_peer_values.h"
+#include "data/data_session.h"
 #include "data/data_user.h"
-#include "chat_helpers/emoji_sets_manager.h"
-#include "base/platform/base_platform_info.h"
-#include "support/support_common.h"
-#include "support/support_templates.h"
+#include "dialogs/ui/dialogs_quick_action_context.h"
+#include "dialogs/dialogs_quick_action.h"
+#include "history/view/history_view_quick_action.h"
+#include "info/info_memento.h"
+#include "lang/lang_keys.h"
+#include "lottie/lottie_icon.h"
 #include "main/main_session.h"
 #include "main/main_session_settings.h"
 #include "mainwidget.h"
+#include "settings/sections/settings_advanced.h"
+#include "settings/sections/settings_main.h"
+#include "settings/sections/settings_privacy_security.h"
+#include "settings/sections/settings_shortcuts.h"
+#include "settings/sections/settings_silent_send.h"
+#include "settings/settings_builder.h"
+#include "settings/settings_common_session.h"
+#include "storage/localstorage.h"
+#include "support/support_common.h"
+#include "support/support_templates.h"
+#include "ui/boxes/choose_font_box.h"
+#include "ui/boxes/confirm_box.h"
+#include "ui/chat/attach/attach_extensions.h"
+#include "ui/chat/chat_style.h"
+#include "ui/chat/chat_theme.h"
+#include "ui/effects/radial_animation.h"
+#include "ui/image/image.h"
+#include "ui/layers/generic_box.h"
+#include "ui/style/style_palette_colorizer.h"
+#include "ui/toast/toast.h"
+#include "ui/widgets/fields/input_field.h"
+#include "ui/widgets/menu/menu_add_action_callback.h"
+#include "ui/widgets/menu/menu_item_base.h"
+#include "ui/widgets/buttons.h"
+#include "ui/widgets/checkbox.h"
+#include "ui/widgets/color_editor.h"
+#include "ui/widgets/labels.h"
+#include "ui/wrap/slide_wrap.h"
+#include "ui/wrap/vertical_layout.h"
+#include "ui/painter.h"
+#include "ui/rect.h"
+#include "ui/ui_utility.h"
+#include "ui/vertical_list.h"
+#include "window/themes/window_theme.h"
+#include "window/themes/window_theme_editor_box.h"
+#include "window/themes/window_themes_cloud_list.h"
+#include "window/themes/window_themes_embedded.h"
+#include "window/window_adaptive.h"
+#include "window/window_controller.h"
+#include "window/window_session_controller.h"
+
 #include "styles/style_chat_helpers.h" // stickersRemove
-#include "styles/style_settings.h"
+#include "styles/style_dialogs.h"
 #include "styles/style_layers.h"
 #include "styles/style_menu_icons.h"
+#include "styles/style_settings.h"
 #include "styles/style_window.h"
-#include "styles/style_dialogs.h"
-
-#include <QAction>
 
 // AyuGram includes
 #include "ayu/features/message_shot/message_shot.h"
@@ -237,7 +237,7 @@ Ui::RpWidget *ColorsPalette::Button::widget() const {
 
 void ColorsPalette::Button::paint() {
 	auto p = QPainter(&_widget);
-	PainterHighQualityEnabler hq(p);
+	auto hq = PainterHighQualityEnabler(p);
 
 	if (_colors.size() == 1) {
 		PaintRoundColorButton(
@@ -522,7 +522,7 @@ void BackgroundRow::paintEvent(QPaintEvent *e) {
 		p.setBrush(st::radialBg);
 
 		{
-			PainterHighQualityEnabler hq(p);
+			auto hq = PainterHighQualityEnabler(p);
 			p.drawEllipse(inner);
 		}
 
@@ -656,7 +656,7 @@ void BackgroundRow::updateImage() {
 			return result;
 		}
 		auto p = QPainter(&result);
-		PainterHighQualityEnabler hq(p);
+		auto hq = PainterHighQualityEnabler(p);
 		const auto w = prepared.width();
 		const auto h = prepared.height();
 		const auto s = std::min(w, h);
@@ -1057,7 +1057,6 @@ void BuildSensitiveContentSection(SectionBuilder &builder) {
 
 void BuildArchiveSection(SectionBuilder &builder) {
 	const auto controller = builder.controller();
-	const auto showOther = builder.showOther();
 	const auto session = builder.session();
 
 	builder.addSkip();
@@ -1555,7 +1554,7 @@ void SetupMessages(
 				value,
 				text,
 				st::settingsSendType),
-			st::settingsSendTypePadding);
+			st::settingsSendKeyPadding);
 	};
 	const auto sendEnter = addSend(
 		SendByType::Enter,
@@ -1566,11 +1565,21 @@ void SetupMessages(
 			{ .radius = st::boxRadius },
 		} });
 	}
-	addSend(
+	const auto sendModified = addSend(
 		SendByType::CtrlEnter,
 		(Platform::IsMac()
 			? tr::lng_settings_send_cmdenter(tr::now)
 			: tr::lng_settings_send_ctrlenter(tr::now)));
+
+	SetupSilentSendToggle(
+		inner,
+		sendEnter,
+		sendModified,
+		Core::App().settings().sendSilentByDefault(),
+		[](bool silent) {
+			Core::App().settings().setSendSilentByDefault(silent);
+			Core::App().saveSettingsDelayed();
+		});
 
 	groupSend->setChangedCallback([=](SendByType value) {
 		Core::App().settings().setSendSubmitWay(value);

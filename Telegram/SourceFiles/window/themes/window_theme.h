@@ -7,8 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
-#include "data/data_wall_paper.h"
 #include "data/data_cloud_themes.h"
+#include "data/data_wall_paper.h"
 #include "ui/style/style_core_palette.h"
 
 class QFileSystemWatcher;
@@ -229,7 +229,6 @@ private:
 	void saveForRevert();
 	void setPreparedAfterPaper(QImage image);
 	void setPrepared(QImage original, QImage prepared, QImage gradient);
-	void prepareImageForTiled();
 	void writeNewBackgroundSettings();
 	void setPaper(const Data::WallPaper &paper);
 

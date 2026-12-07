@@ -411,13 +411,16 @@ QByteArray Settings::serialize() const {
 		+ sizeof(qint32) // _mediaGridZoomStep
 		+ sizeof(qint32) // _pullToNextChannel
 		+ sizeof(qint32) // _chatFiltersTabsMode
-		+ sizeof(qint32)		+ sizeof(qint32)		+ ranges::accumulate(
+		+ sizeof(qint32)
+		+ sizeof(qint32)
+		+ ranges::accumulate(
 			skipTranslationLanguageCodes,
 			0,
 			[](int sum, const QString &code) {
 				return sum + Serialize::stringSize(code);
 			})
-		+ Serialize::stringSize(translateToCode);
+		+ Serialize::stringSize(translateToCode)
+		+ sizeof(qint32); // _sendSilentByDefault
 
 	auto result = QByteArray();
 	result.reserve(size);
@@ -603,7 +606,7 @@ QByteArray Settings::serialize() const {
 		for (const auto &code : skipTranslationLanguageCodes) {
 			stream << code;
 		}
-		stream << translateToCode;
+		stream << translateToCode << qint32(_sendSilentByDefault ? 1 : 0);
 	}
 
 	Ensures(result.size() == size);
@@ -750,6 +753,7 @@ void Settings::addFromSerialized(
 		: 0;
 	qint32 usePlatformTranslation = _usePlatformTranslation ? 1 : 0;
 	qint32 systemTextReplace = _systemTextReplace.current() ? 1 : 0;
+	auto sendSilentByDefault = qint32(0);
 	qint32 languageCodesFormat = 0;
 	QStringList skipTranslationLanguageCodes;
 	QString translateToCode;
@@ -1185,6 +1189,10 @@ void Settings::addFromSerialized(
 				}
 			}
 		}
+		if (languageCodesFormat == kLanguageCodesFormat
+			&& !tailStream.atEnd()) {
+			tailStream >> sendSilentByDefault;
+		}
 	}
 	if (stream.status() != QDataStream::Ok) {
 		LOG(("App Error: "
@@ -1495,6 +1503,7 @@ void Settings::addFromSerialized(
 	_chatFiltersHorizontal = (chatFiltersHorizontal == 1);
 	_quickDialogAction = Dialogs::Ui::QuickDialogAction(quickDialogAction);
 	_notificationsVolume = notificationsVolume;
+	_sendSilentByDefault = (sendSilentByDefault == 1);
 }
 
 void Settings::clearPref(std::string_view key) {
@@ -1556,6 +1565,22 @@ void Settings::writePrefImpl<int>(std::string_view key, int value) {
 }
 
 template <>
+std::optional<quint64> Settings::readPrefImpl<quint64>(std::string_view key) {
+	if (const auto data = readPrefGeneric(key)) {
+		auto ok = false;
+		if (const auto result = data->toULongLong(&ok); ok) {
+			return result;
+		}
+	}
+	return {};
+}
+
+template <>
+void Settings::writePrefImpl<quint64>(std::string_view key, quint64 value) {
+	writePrefGeneric(key, QByteArray::number(value));
+}
+
+template <>
 std::optional<QByteArray> Settings::readPrefImpl<QByteArray>(
 		std::string_view key) {
 	return readPrefGeneric(key);
@@ -1579,79 +1604,22 @@ QString Settings::getSoundPath(const QString &key) const {
 void Settings::setTabbedSelectorSectionEnabled(bool enabled) {
 	_tabbedSelectorSectionEnabled = enabled;
 	if (enabled) {
-		setThirdSectionInfoEnabled(false);
+		_thirdSectionInfoEnabled = false;
 	}
-	setTabbedReplacedWithInfo(false);
-}
-
-rpl::producer<bool> Settings::tabbedReplacedWithInfoValue() const {
-	return _tabbedReplacedWithInfoValue.events_starting_with(
-		tabbedReplacedWithInfo());
 }
 
 void Settings::setThirdSectionInfoEnabled(bool enabled) {
-	if (_thirdSectionInfoEnabled != enabled) {
-		_thirdSectionInfoEnabled = enabled;
-		if (enabled) {
-			setTabbedSelectorSectionEnabled(false);
-		}
-		setTabbedReplacedWithInfo(false);
-		_thirdSectionInfoEnabledValue.fire_copy(enabled);
+	_thirdSectionInfoEnabled = enabled;
+	if (enabled) {
+		_tabbedSelectorSectionEnabled = false;
 	}
 }
 
-rpl::producer<bool> Settings::thirdSectionInfoEnabledValue() const {
-	return _thirdSectionInfoEnabledValue.events_starting_with(
-		thirdSectionInfoEnabled());
-}
-
-void Settings::setTabbedReplacedWithInfo(bool enabled) {
-	if (_tabbedReplacedWithInfo != enabled) {
-		_tabbedReplacedWithInfo = enabled;
-		_tabbedReplacedWithInfoValue.fire_copy(enabled);
-	}
-}
-
-void Settings::updateDialogsWidthRatio(float64 ratio, bool nochat) {
-	const auto changeWithChat = !nochat
-		|| (dialogsWithChatWidthRatio() > 0)
-		|| _dialogsWidthSetToZeroWithoutChat;
-	const auto changedWithChat = changeWithChat
-		&& (dialogsWithChatWidthRatio() != ratio);
-
-	const auto changeNoChat = nochat
-		|| (dialogsWithChatWidthRatio() != ratio);
-	const auto changedNoChat = changeNoChat
-		&& (dialogsNoChatWidthRatio() != ratio);
-
-	if (changedWithChat) {
-		_dialogsWidthSetToZeroWithoutChat = nochat && !(ratio > 0);
+void Settings::updateDialogsWidthRatio(float64 ratio) {
+	if (_dialogsWithChatWidthRatio.current() != ratio) {
 		_dialogsWithChatWidthRatio = ratio;
-	}
-	if (changedNoChat) {
 		_dialogsNoChatWidthRatio = ratio;
 	}
-}
-
-float64 Settings::dialogsWidthRatio(bool nochat) const {
-	const auto withchat = dialogsWithChatWidthRatio();
-	return (!nochat || withchat > 0) ? withchat : dialogsNoChatWidthRatio();
-}
-
-float64 Settings::dialogsWithChatWidthRatio() const {
-	return _dialogsWithChatWidthRatio.current();
-}
-
-rpl::producer<float64> Settings::dialogsWithChatWidthRatioChanges() const {
-	return _dialogsWithChatWidthRatio.changes();
-}
-
-float64 Settings::dialogsNoChatWidthRatio() const {
-	return _dialogsNoChatWidthRatio.current();
-}
-
-rpl::producer<float64> Settings::dialogsNoChatWidthRatioChanges() const {
-	return _dialogsNoChatWidthRatio.changes();
 }
 
 void Settings::setThirdColumnWidth(int width) {
@@ -1669,12 +1637,24 @@ rpl::producer<QString> Settings::deviceModelChanges() const {
 	});
 }
 
-int Settings::thirdColumnWidth() const {
-	return _thirdColumnWidth.current();
+WindowColumns Settings::windowColumns() const {
+	return {
+		.dialogsWithChatWidthRatio = _dialogsWithChatWidthRatio.current(),
+		.dialogsNoChatWidthRatio = _dialogsNoChatWidthRatio.current(),
+		.thirdColumnWidth = _thirdColumnWidth.current(),
+		.thirdSectionExtendedBy = _thirdSectionExtendedBy,
+		.tabbedSelectorSectionEnabled = _tabbedSelectorSectionEnabled,
+		.thirdSectionInfoEnabled = _thirdSectionInfoEnabled,
+	};
 }
 
-rpl::producer<int> Settings::thirdColumnWidthChanges() const {
-	return _thirdColumnWidth.changes();
+void Settings::setWindowColumns(const WindowColumns &columns) {
+	_dialogsWithChatWidthRatio = columns.dialogsWithChatWidthRatio;
+	_dialogsNoChatWidthRatio = columns.dialogsNoChatWidthRatio;
+	_thirdColumnWidth = columns.thirdColumnWidth;
+	_thirdSectionExtendedBy = columns.thirdSectionExtendedBy;
+	_tabbedSelectorSectionEnabled = columns.tabbedSelectorSectionEnabled;
+	_thirdSectionInfoEnabled = columns.thirdSectionInfoEnabled;
 }
 
 const std::vector<RecentEmoji> &Settings::recentEmoji() const {
@@ -1917,6 +1897,7 @@ void Settings::resetOnLastLogout() {
 	_lastSeenWarningSeen = false;
 	_sendFilesWay = Ui::SendFilesWay();
 	//_sendSubmitWay = Ui::InputSubmitSettings::Enter;
+	_sendSilentByDefault = false;
 	_soundOverrides = {};
 
 	_noWarningExtensions.clear();
@@ -1945,7 +1926,6 @@ void Settings::resetOnLastLogout() {
 	_dialogsNoChatWidthRatio = DefaultDialogsWidthRatio(); // per-window
 	_thirdColumnWidth = kDefaultThirdColumnWidth; // p-w
 	_notifyFromAll = true;
-	_tabbedReplacedWithInfo = false; // per-window
 	_hiddenGroupCallTooltips = 0;
 	_storiesClickTooltipHidden = false;
 	_ttlVoiceClickTooltipHidden = false;

@@ -13,10 +13,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_document.h"
 #include "data/data_session.h"
 #include "editor/editor_layer_widget.h"
+#include "history/view/media/history_view_document.h"
+#include "history/view/history_view_element.h"
 #include "history/history.h"
 #include "history/history_item.h"
-#include "history/view/history_view_element.h"
-#include "history/view/media/history_view_document.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "mainwidget.h"
@@ -25,17 +25,18 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/chat/chat_style.h"
 #include "ui/chat/chat_theme.h"
 #include "ui/effects/path_shift_gradient.h"
-#include "ui/painter.h"
-#include "ui/rect.h"
 #include "ui/text/text_utilities.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/labels.h"
 #include "ui/widgets/tooltip.h"
+#include "ui/painter.h"
+#include "ui/rect.h"
 #include "ui/ui_utility.h"
-#include "window/section_widget.h" // Window::ChatThemeValueFromPeer.
 #include "window/themes/window_theme.h"
+#include "window/section_widget.h" // Window::ChatThemeValueFromPeer.
 #include "window/window_controller.h"
 #include "window/window_session_controller.h"
+
 #include "styles/style_chat.h"
 #include "styles/style_chat_helpers.h"
 #include "styles/style_dialogs.h"
@@ -147,17 +148,21 @@ PreviewWrap::PreviewWrap(
 	[=] { update(_elementGeometry); }))
 , _globalViewport(std::move(viewportValue)) {
 	const auto closeCallback = [=] { _closeRequests.fire({}); };
-	HistoryView::TTLVoiceStops(
-		item->fullId()
-	) | rpl::on_next([=] {
-		_lastFrameCache = Ui::GrabWidgetToImage(this, _elementGeometry);
-		closeCallback();
-	}, lifetime());
-
 	const auto isRound = _item
 		&& _item->media()
 		&& _item->media()->document()
 		&& _item->media()->document()->isVideoMessage();
+
+	HistoryView::TTLVoiceStops(
+		item->fullId()
+	) | rpl::on_next([=] {
+		if (isRound && !_item->out()) {
+			clear();
+		} else {
+			_lastFrameCache = Ui::GrabWidgetToImage(this, _elementGeometry);
+		}
+		closeCallback();
+	}, lifetime());
 
 	std::move(
 		theme
@@ -342,6 +347,14 @@ void PreviewWrap::paintEvent(QPaintEvent *e) {
 			Rect(_element->currentSize()),
 			!window()->isActiveWindow());
 		context.outbg = _element->hasOutLayout();
+		const auto media = _item->media();
+		const auto document = media ? media->document() : nullptr;
+		if (document
+			&& document->isVideoMessage()
+			&& _item->isIncomingUnreadMedia()) {
+			context.skipDrawingParts
+				= Ui::ChatPaintContext::SkipDrawingParts::Content;
+		}
 		_element->draw(p, context);
 	}
 }
@@ -378,6 +391,62 @@ void ShowTTLMediaLayerWidget(
 		not_null<HistoryItem*> item) {
 	const auto parent = controller->content();
 	const auto show = controller->uiShow();
+	auto stops = rpl::lifetime();
+	const auto media = item->media();
+	const auto document = media ? media->document() : nullptr;
+	const auto fullId = item->fullId();
+	if (!item->out()
+		&& document
+		&& (document->isVoiceMessage() || document->isVideoMessage())) {
+		const auto data = &item->history()->owner();
+		const auto isRound = document->isVideoMessage();
+		const auto streamable = document->supportsStreaming();
+		const auto failed = stops.make_state<bool>(false);
+		const auto failedState = [=](
+				const ::Media::Player::TrackState &state) {
+			return (state.state == ::Media::Player::State::StoppedAtError)
+				&& (state.id.audio() == document)
+				&& (state.id.contextId() == fullId);
+		};
+		if (isRound) {
+			::Media::Player::instance()->updatedNotifier(
+			) | rpl::filter(
+				failedState
+			) | rpl::on_next([=] {
+				const auto item = data->message(fullId);
+				if (!item || !item->isIncomingUnreadMedia() || *failed) {
+					return;
+				}
+				*failed = true;
+				::Media::Player::instance()->stop(AudioMsgId::Type::Voice);
+			}, stops);
+		}
+		HistoryView::TTLVoiceStops(
+			fullId
+		) | rpl::on_next([=] {
+			const auto item = data->message(fullId);
+			if (!item) {
+				return;
+			}
+			if (isRound) {
+				const auto player = ::Media::Player::instance();
+				if (failedState(player->getState(AudioMsgId::Type::Voice))) {
+					*failed = true;
+				}
+				const auto streamFailed = streamable
+					&& !document->supportsStreaming();
+				if (item->isIncomingUnreadMedia()
+					&& (*failed
+						|| streamFailed
+						|| document->inappPlaybackFailed()
+						|| Core::Quitting())) {
+					return;
+				}
+				data->markMediaRead(document);
+			}
+			item->clearMediaAsExpired();
+		}, stops);
+	}
 	auto preview = base::make_unique_q<PreviewWrap>(
 		parent,
 		item,
@@ -393,7 +462,14 @@ void ShowTTLMediaLayerWidget(
 	auto layer = std::make_unique<Editor::LayerWidget>(
 		parent,
 		std::move(preview));
-	layer->lifetime().add([] { ::Media::Player::instance()->stop(); });
+	layer->lifetime().add(std::move(stops));
+	layer->lifetime().add([=] {
+		const auto player = ::Media::Player::instance();
+		const auto current = player->current(AudioMsgId::Type::Voice);
+		if (current.contextId() == fullId) {
+			player->stop(AudioMsgId::Type::Voice);
+		}
+	});
 	Core::App().screenshotProtection().addContentReason(
 		controller->widget(),
 		rpl::single(true),

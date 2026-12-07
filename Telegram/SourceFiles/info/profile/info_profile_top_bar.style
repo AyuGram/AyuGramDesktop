@@ -32,6 +32,11 @@ infoTopBarBlackMenu: IconButton(infoTopBarMenu) {
 	iconOver: icon {{ "title_menu_dots", windowBoldFg }};
 	ripple: universalRippleAnimation;
 }
+infoLayerTopBarBlackMenu: IconButton(infoLayerTopBarMenu) {
+	icon: icon {{ "title_menu_dots", windowBoldFg }};
+	iconOver: icon {{ "title_menu_dots", windowBoldFg }};
+	ripple: universalRippleAnimation;
+}
 infoTopBarBlackSearch: IconButton(infoTopBarSearch) {
 	icon: icon {{ "top_bar_search", windowBoldFg }};
 	iconOver: icon {{ "top_bar_search", windowBoldFg }};
@@ -41,16 +46,6 @@ infoTopBarBlackGroup: IconButton(infoTopBarSearch) {
 	icon: icon {{ "menu/admin", windowBoldFg }};
 	iconOver: icon {{ "menu/admin", windowBoldFg }};
 	iconPosition: point(15px, -1px);
-	ripple: universalRippleAnimation;
-}
-infoTopBarBlackEdit: IconButton(infoTopBarEdit) {
-	icon: icon {{ "menu/edit", windowBoldFg }};
-	iconOver: icon {{ "menu/edit", windowBoldFg }};
-	ripple: universalRippleAnimation;
-}
-infoLayerTopBarBlackEdit: IconButton(infoLayerTopBarEdit) {
-	icon: icon {{ "menu/edit", windowBoldFg }};
-	iconOver: icon {{ "menu/edit", windowBoldFg }};
 	ripple: universalRippleAnimation;
 }
 infoProfileTopBarTitleTop: 113px;
@@ -86,6 +81,9 @@ infoProfileTopBarActionMore: icon{{ "profile/profile_more", windowBoldFg }};
 infoProfileTopBarActionManage: icon{{ "profile/profile_manage", windowBoldFg }};
 infoProfileTopBarActionSearch: icon{{ "menu/search", windowBoldFg }};
 infoProfileTopBarActionLiveStream: icon{{ "profile/live_stream-23x23", windowBoldFg }};
+infoProfileTopBarActionStory: icon{{ "profile/add_story-23x23", windowBoldFg }};
+infoProfileTopBarActionSetPhoto: icon{{ "photo_editor/camera-24x24", windowBoldFg }};
+infoProfileTopBarActionEditInfo: icon{{ "profile/edit_info-23x23", windowBoldFg }};
 infoProfileTopBarTopicStatusButton: RoundButton(defaultTableSmallButton) {
 	radius: 4px;
 }

@@ -6,8 +6,10 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "iv/editor/iv_editor_state.h"
+
 #include "iv/editor/iv_editor_page_media.h"
 #include "iv/editor/iv_editor_page_table_grid.h"
+#include "iv/editor/iv_editor_page_table_remove.h"
 #include "iv/editor/iv_editor_text_entities.h"
 #include "iv/markdown/iv_markdown_prepare_serialize.h"
 #include "lang/lang_keys.h"
@@ -484,6 +486,47 @@ bool SetMediaBlockSpoiler(Block *block, bool enabled) {
 		path.container,
 		list,
 		removedItemIndex);
+}
+
+[[nodiscard]] LeafPath ShiftLeafPathAfterRemovedBlocks(
+		LeafPath leaf,
+		const BlockContainerPath &container,
+		int from,
+		int till) {
+	auto shifted = leaf.block;
+	for (auto i = till; i != from;) {
+		--i;
+		if (!ShiftBlockPathAfterRemovedBlock(shifted, BlockPath{
+				.container = container,
+				.index = i,
+			})) {
+			return leaf;
+		}
+	}
+	leaf.block = shifted;
+	return leaf;
+}
+
+[[nodiscard]] LeafPath ShiftLeafPathAfterRemovedListItems(
+		LeafPath leaf,
+		const BlockPath &list,
+		int from,
+		int till) {
+	if (leaf.block == list && leaf.kind == LeafKind::ListItemText) {
+		if (leaf.listItemIndex >= till) {
+			leaf.listItemIndex -= (till - from);
+		}
+		return leaf;
+	}
+	auto shifted = leaf.block;
+	for (auto i = till; i != from;) {
+		--i;
+		if (!ShiftBlockPathAfterRemovedListItem(shifted, list, i)) {
+			return leaf;
+		}
+	}
+	leaf.block = shifted;
+	return leaf;
 }
 
 [[nodiscard]] std::optional<int> BlockIndexInContainer(
@@ -3308,6 +3351,41 @@ bool State::isActiveTopLevelParagraphOrHeading() const {
 			|| (owner->kind == BlockKind::Footer));
 }
 
+bool State::isActiveInsertableParagraph() const {
+	const auto descriptor = textNode(_activeTextOrdinal);
+	if (!descriptor) {
+		return false;
+	}
+	const auto &leaf = descriptor->leaf;
+	const auto owner = block(leaf.block);
+	if (!owner) {
+		return false;
+	} else if (leaf.kind == LeafKind::ListItemText) {
+		if (owner->kind != BlockKind::List) {
+			return false;
+		}
+	} else if (leaf.kind != LeafKind::BlockText
+		|| owner->kind != BlockKind::Paragraph) {
+		return false;
+	}
+	auto container = leaf.block.container;
+	while (!container.steps.empty()) {
+		const auto step = container.steps.back();
+		container.steps.pop_back();
+		const auto parent = block({
+			.container = container,
+			.index = step.blockIndex,
+		});
+		const auto expected = (step.kind == BlockContainerKind::BlockChildren)
+			? BlockKind::Details
+			: BlockKind::List;
+		if (!parent || parent->kind != expected) {
+			return false;
+		}
+	}
+	return true;
+}
+
 bool State::hasActiveListItemSurface() const {
 	return activeListItemSurface().has_value();
 }
@@ -4484,18 +4562,11 @@ State::LeafPath State::shiftLeafAfterRemovedSelection(
 	if (!range || leafWillBeRemoved(leaf, *range)) {
 		return leaf;
 	}
-	auto shifted = leaf.block;
-	for (auto i = range->till; i != range->from;) {
-		--i;
-		if (!ShiftBlockPathAfterRemovedBlock(shifted, BlockPath{
-				.container = range->container,
-				.index = i,
-			})) {
-			return leaf;
-		}
-	}
-	leaf.block = shifted;
-	return leaf;
+	return ShiftLeafPathAfterRemovedBlocks(
+		std::move(leaf),
+		range->container,
+		range->from,
+		range->till);
 }
 
 std::optional<int> State::removeStructuralSelection(
@@ -4697,7 +4768,7 @@ std::optional<int> State::removeStructuralSelection(
 		if (!range) {
 			return std::nullopt;
 		}
-		const auto plannedFocus = plannedFocusForRange(*range, forward);
+		auto plannedFocus = plannedFocusForRange(*range, forward);
 		const auto blocks = blockContainer(range->container);
 		if (!blocks) {
 			return std::nullopt;
@@ -4705,6 +4776,13 @@ std::optional<int> State::removeStructuralSelection(
 		blocks->erase(
 			blocks->begin() + range->from,
 			blocks->begin() + range->till);
+		if (plannedFocus) {
+			plannedFocus = ShiftLeafPathAfterRemovedBlocks(
+				*plannedFocus,
+				range->container,
+				range->from,
+				range->till);
+		}
 		return finish([&] {
 			return leafNearBlockRange(*range, forward);
 		}, plannedFocus);
@@ -4714,7 +4792,7 @@ std::optional<int> State::removeStructuralSelection(
 		if (!range) {
 			return std::nullopt;
 		}
-		const auto plannedFocus = plannedFocusForRange(*range, forward);
+		auto plannedFocus = plannedFocusForRange(*range, forward);
 		const auto owner = block(range->block);
 		if (!owner || owner->kind != BlockKind::List) {
 			return std::nullopt;
@@ -4730,9 +4808,23 @@ std::optional<int> State::removeStructuralSelection(
 				})) {
 				return std::nullopt;
 			}
+			if (plannedFocus) {
+				plannedFocus = ShiftLeafPathAfterRemovedBlocks(
+					*plannedFocus,
+					removed.container,
+					removed.index,
+					removed.index + 1);
+			}
 			return finish([&] {
 				return focusForRemovedBlock(removed, forward);
 			}, plannedFocus);
+		}
+		if (plannedFocus) {
+			plannedFocus = ShiftLeafPathAfterRemovedListItems(
+				*plannedFocus,
+				range->block,
+				range->from,
+				range->till);
 		}
 		return finish([&] {
 			return leafNearListItemRange(*range, forward);
@@ -4748,9 +4840,11 @@ std::optional<int> State::removeStructuralSelection(
 		if (!owner || owner->kind != BlockKind::Table) {
 			return std::nullopt;
 		}
-		owner->tableRows.erase(
-			owner->tableRows.begin() + range->from,
-			owner->tableRows.begin() + range->till);
+		EraseTableRowsKeepingSpans(
+			owner,
+			tableRenderLimits(),
+			range->from,
+			range->till);
 		if (owner->tableRows.empty() && RichTextIsEmpty(owner->text)) {
 			const auto removed = range->block;
 			if (!removeTarget({

@@ -17,6 +17,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_session.h"
 #include "menu/menu_send.h"
 #include "ui/widgets/popup_menu.h"
+#include "ui/painter.h"
+
+#include "styles/style_basic.h"
 #include "styles/style_chat_helpers.h"
 
 namespace HistoryView {
@@ -92,9 +95,7 @@ void MediaEditManager::showMenu(
 		return;
 	}
 	const auto media = _item->media();
-	const auto hasPreview = media && media->hasReplyPreview();
-	const auto preview = hasPreview ? media->replyPreview() : nullptr;
-	if (!preview || (media && media->webpage())) {
+	if (!media || media->webpage()) {
 		return;
 	}
 	_menu = base::make_unique_q<Ui::PopupMenu>(
@@ -104,14 +105,16 @@ void MediaEditManager::showMenu(
 		apply(action, show);
 	};
 	const auto position = QCursor::pos();
-	SendMenu::FillSendMenu(
+	const auto result = SendMenu::FillSendMenu(
 		_menu.get(),
 		nullptr,
 		sendMenuDetails(hasCaptionText),
 		callback,
 		&st::defaultComposeIcons,
 		position);
-	_menu->popup(position);
+	if (result == SendMenu::FillMenuResult::Prepared) {
+		_menu->popupPrepared();
+	}
 }
 
 Image *MediaEditManager::mediaPreview() {
@@ -147,6 +150,23 @@ Image *MediaEditManager::mediaPreview() {
 		}
 	}
 	return nullptr;
+}
+
+void MediaEditManager::PaintPreviewHover(
+		Painter &p,
+		QRect rect,
+		float64 opacity) {
+	if (opacity <= 0.) {
+		return;
+	}
+	const auto radius = st::roundRadiusSmall;
+	auto shape = QPainterPath();
+	shape.addRoundedRect(rect, radius, radius);
+	auto hq = PainterHighQualityEnabler(p);
+	p.setOpacity(opacity);
+	p.fillPath(shape, st::historyEditMediaBg);
+	st::historyEditMedia.paintInCenter(p, rect);
+	p.setOpacity(1.);
 }
 
 void MediaEditManager::paintCoverUpload(Painter &p, QRect to) {
@@ -242,7 +262,11 @@ bool MediaEditManager::CanEditVideoCover(not_null<HistoryItem*> item) {
 	return document
 		&& document->isVideoFile()
 		&& !document->dimensions.isEmpty()
-		&& (peer->isBroadcast() || peer->isSelf() || peer->isBot());
+		&& (peer->isBroadcast()
+			|| peer->isMegagroup()
+			|| peer->isChat()
+			|| peer->isSelf()
+			|| peer->isBot());
 }
 
 void MediaEditManager::editVideoCover(

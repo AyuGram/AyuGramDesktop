@@ -8,10 +8,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #pragma once
 
 #include "data/notify/data_peer_notify_settings.h"
-#include "data/data_types.h"
-#include "data/data_flags.h"
 #include "data/data_cloud_file.h"
+#include "data/data_flags.h"
 #include "data/data_peer_common.h"
+#include "data/data_types.h"
 #include "ui/userpic_view.h"
 
 struct BotInfo;
@@ -183,7 +183,9 @@ enum class PeerBarSetting {
 	HasBusinessBot = (1 << 8),
 	BusinessBotPaused = (1 << 9),
 	BusinessBotCanReply = (1 << 10),
-	Unknown = (1 << 11),
+	HasBotInviter = (1 << 11),
+	Unknown = (1 << 12),
+	Spam = (1 << 13),
 };
 inline constexpr bool is_flag_type(PeerBarSetting) { return true; };
 using PeerBarSettings = base::flags<PeerBarSetting>;
@@ -196,6 +198,8 @@ struct PeerBarDetails {
 	QString requestChatTitle;
 	TimeId requestChatDate = 0;
 	UserData *businessBot = nullptr;
+	UserData *botInviter = nullptr;
+	UserData *botOwner = nullptr;
 	QString businessBotManageUrl;
 	int paysPerMessage = 0;
 };
@@ -505,6 +509,10 @@ public:
 			? _barSettings.changes()
 			: (_barSettings.value() | rpl::type_erased);
 	}
+	[[nodiscard]] bool isSpamMarked() const;
+	void setSpamMarked(bool marked);
+	[[nodiscard]] mtpRequestId notSpamRequestId() const;
+	void setNotSpamRequestId(mtpRequestId requestId);
 	[[nodiscard]] int paysPerMessage() const;
 	void clearPaysPerMessage();
 	[[nodiscard]] bool hideLinks() const;
@@ -514,6 +522,8 @@ public:
 	[[nodiscard]] UserData *businessBot() const;
 	[[nodiscard]] QString businessBotManageUrl() const;
 	void clearBusinessBot();
+	[[nodiscard]] UserData *botInviter() const;
+	[[nodiscard]] UserData *botOwner() const;
 	[[nodiscard]] QString phoneCountryCode() const;
 	[[nodiscard]] int registrationMonth() const;
 	[[nodiscard]] int registrationYear() const;
@@ -654,8 +664,10 @@ private:
 	uint32 _sensitiveContent : 1 = 0;
 	uint32 _wallPaperOverriden : 1 = 0;
 	uint32 _checkedTrustedPayForMessage : 1 = 0;
+	uint32 _spamMarked : 1 = 0;
 
 	TimeId _ttlPeriod = 0;
+	mtpRequestId _notSpamRequestId = 0;
 
 	BarSettings _barSettings = PeerBarSettings(PeerBarSetting::Unknown);
 	std::unique_ptr<PeerBarDetails> _barDetails;

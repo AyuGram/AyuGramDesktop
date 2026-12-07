@@ -32,6 +32,8 @@ bool UnsafeShowOpenWith(const QString &filepath);
 void UnsafeLaunch(const QString &filepath);
 
 void PostprocessDownloaded(const QString &filepath);
+[[nodiscard]] bool IsUnmoved(const QFile &file);
+void CloseAndRemoveIfUnmoved(QFile &file);
 
 } // namespace File
 
@@ -55,8 +57,8 @@ bool Get(
 
 #if defined Q_OS_WINRT || defined Q_OS_WIN
 #include "platform/win/file_utilities_win.h"
-#elif defined Q_OS_MAC // Q_OS_WINRT || Q_OS_WIN
+#elif defined Q_OS_MACOS // Q_OS_WINRT || Q_OS_WIN
 #include "platform/mac/file_utilities_mac.h"
-#else // Q_OS_WINRT || Q_OS_WIN || Q_OS_MAC
+#else // Q_OS_WINRT || Q_OS_WIN || Q_OS_MACOS
 #include "platform/linux/file_utilities_linux.h"
-#endif // else for Q_OS_WINRT || Q_OS_WIN || Q_OS_MAC
+#endif // else for Q_OS_WINRT || Q_OS_WIN || Q_OS_MACOS

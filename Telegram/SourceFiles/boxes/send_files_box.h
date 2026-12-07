@@ -9,9 +9,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "base/flags.h"
 #include "data/data_msg_id.h"
-#include "ui/layers/box_content.h"
 #include "ui/chat/attach/attach_prepare.h"
 #include "ui/chat/attach/attach_send_files_way.h"
+#include "ui/layers/box_content.h"
 
 namespace style {
 struct ComposeControls;
@@ -77,6 +77,7 @@ enum class SendFilesAllow {
 	Gifs = (1 << 6),
 	EmojiWithoutPremium = (1 << 7),
 	Texts = (1 << 8),
+	Voice = (1 << 9),
 };
 inline constexpr bool is_flag_type(SendFilesAllow) { return true; }
 using SendFilesLimits = base::flags<SendFilesAllow>;

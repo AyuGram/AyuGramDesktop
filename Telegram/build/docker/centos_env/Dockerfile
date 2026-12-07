@@ -5,12 +5,15 @@ SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
 
 ENV LANG=C.UTF-8
 ENV TOOLSET=gcc-toolset-15
-ENV PATH=/opt/rh/$TOOLSET/root/usr/bin:$PATH
+ENV RUSTUP_HOME=/opt/rust/rustup
+ENV CARGO_HOME=/opt/rust/cargo
+ENV PATH=$CARGO_HOME/bin:/opt/rh/$TOOLSET/root/usr/bin:$PATH
 ENV LIBRARY_PATH=/opt/rh/$TOOLSET/root/usr/lib64:/opt/rh/$TOOLSET/root/usr/lib:/usr/local/lib64:/usr/local/lib:/lib64:/lib:/usr/lib64:/usr/lib
 ENV LD_LIBRARY_PATH=$LIBRARY_PATH
 ENV PKG_CONFIG_PATH=/opt/rh/$TOOLSET/root/usr/lib64/pkgconfig:/opt/rh/$TOOLSET/root/usr/lib/pkgconfig:/usr/local/lib64/pkgconfig:/usr/local/lib/pkgconfig:/usr/local/share/pkgconfig
 
 RUN --mount=type=cache,target=/var/cache/dnf <<EOF
+dnf -y upgrade
 dnf -y install epel-release
 dnf config-manager --set-enabled powertools
 dnf -y install cmake autoconf automake libtool pkgconfig make patch git \
@@ -80,6 +83,14 @@ ENV CMAKE_GENERATOR=Ninja
 ENV CMAKE_BUILD_TYPE=None
 ENV CMAKE_BUILD_PARALLEL_LEVEL='{{ JOBS }}'
 
+ENV CARGO_BUILD_JOBS='{{ JOBS or "default" }}'
+ENV CARGO_PROFILE_RELEASE_DEBUG='{% if DEBUG %}full{% else %}none{% endif %}'
+ENV CARGO_PROFILE_RELEASE_OPT_LEVEL='{% if MINSIZE %}z{% else %}3{% endif %}'
+ENV CARGO_PROFILE_RELEASE_LTO='{% if LTO %}thin{% else %}off{% endif %}'
+ENV CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1
+ENV CARGO_PROFILE_RELEASE_PANIC=unwind
+ENV RUSTFLAGS='{% if DEBUG %}-Cllvm-args=-dwarf64{% endif %}'
+
 ENV SOURCE_DATE_EPOCH=1
 
 RUN <<EOF
@@ -95,14 +106,14 @@ cd build
 implib() {
 	LIBFILE=$(basename $1)
 	LIBNAME=$(basename $1 .so)
-	../implib-gen.py -q $1
+	../implib-gen.py -q "$@"
 	gcc $CFLAGS -g0 -c -o $LIBFILE.tramp.o $LIBFILE.tramp.S
 	gcc $CFLAGS -c -o $LIBFILE.init.o $LIBFILE.init.c
 	ar rcs /usr/local/lib64/$LIBNAME.a $LIBFILE.tramp.o $LIBFILE.init.o
 }
 
 implib /usr/lib64/libgtk-3.so
-implib /usr/lib64/libgdk-3.so
+implib /usr/lib64/libgdk-3.so --dlsym-callback=implib_gdk_dlsym
 implib /usr/lib64/libgdk_pixbuf-2.0.so
 implib /usr/lib64/libvdpau.so
 implib /usr/lib64/libva-x11.so
@@ -152,6 +163,29 @@ EOF2
 gcc $CFLAGS -c -o libX11.locks.o libX11.locks.c
 ar rs /usr/local/lib64/libX11.a libX11.locks.o
 
+# Qt checks the GdkWindow type of both backends, while GTK
+# may be built without one of them.
+cat > libgdk-3.dlsym.c <<'EOF2'
+#include <dlfcn.h>
+#include <string.h>
+
+static unsigned long InvalidType(void) {
+	return 0;
+}
+
+void *implib_gdk_dlsym(void *handle, const char *name) {
+	void *result = dlsym(handle, name);
+	if (!result
+		&& (!strcmp(name, "gdk_wayland_window_get_type")
+			|| !strcmp(name, "gdk_x11_window_get_type"))) {
+		return (void*)InvalidType;
+	}
+	return result;
+}
+EOF2
+gcc $CFLAGS -c -o libgdk-3.dlsym.o libgdk-3.dlsym.c
+ar rs /usr/local/lib64/libgdk-3.a libgdk-3.dlsym.o
+
 cd ../..
 rm -rf Implib.so
 EOF
@@ -161,7 +195,7 @@ RUN <<EOF
 git init patches
 cd patches
 git remote add origin https://github.com/desktop-app/patches.git
-git fetch --depth=1 origin a59fc82462fb2987e9f0ee1498e2db694410ae81
+git fetch --depth=1 origin cb0462cbe5e54f7db94d91a5986ecd32ce65943b
 git reset --hard FETCH_HEAD
 rm -rf .git
 EOF
@@ -250,19 +284,22 @@ EOF
 
 FROM builder AS opus
 RUN --mount=type=cache,target=/var/cache/ccache <<EOF
-git clone -b v1.5.2 --depth=1 https://github.com/xiph/opus.git
-cd opus
-cmake -B build .
+curl -sSL -o opus.tar.gz https://downloads.xiph.org/releases/opus/opus-1.6.1.tar.gz
+echo "6ffcb593207be92584df15b32466ed64bbec99109f007c82205f0194572411a1  opus.tar.gz" | sha256sum -c -
+tar -xzf opus.tar.gz
+cd opus-1.6.1
+CFLAGS="$CFLAGS -DUSE_WEIGHTS_FILE" cmake -B build . -DOPUS_DRED=ON
 cmake --build build
 DESTDIR=/usr/src/opus-cache cmake --install build
 cd ..
-rm -rf opus
+rm -rf opus.tar.gz opus-1.6.1
 EOF
 
-FROM builder AS dav1d
+FROM patches AS dav1d
 RUN --mount=type=cache,target=/var/cache/ccache <<EOF
 git clone -b 1.5.4 --depth=1 https://github.com/videolan/dav1d.git
 cd dav1d
+git apply ../patches/dav1d.patch
 meson build \
 	--buildtype=plain \
 	--default-library=static \
@@ -606,12 +643,15 @@ COPY --link --from=xv /usr/src/xv-cache /
 COPY --link --from=nv-codec-headers /usr/src/nv-codec-headers-cache /
 
 RUN --mount=type=cache,target=/var/cache/ccache <<EOF
-git clone -b n8.1.3 --depth=1 https://github.com/FFmpeg/FFmpeg.git
+git init FFmpeg
 cd FFmpeg
+git remote add origin https://github.com/FFmpeg/FFmpeg.git
+git fetch --depth=1 origin e22a4510c982b048945052bd6a503475014b7ba0
+git reset --hard FETCH_HEAD
 find ../patches/ffmpeg -type f -name '*.patch' -print0 | sort -z | xargs -r0 git apply
 ./configure \
-	--extra-cflags="-fno-lto -DCONFIG_SAFE_BITSTREAM_READER=1" \
-	--extra-cxxflags="-fno-lto -DCONFIG_SAFE_BITSTREAM_READER=1" \
+	--extra-cflags="-fno-lto" \
+	--extra-cxxflags="-fno-lto" \
 	--extra-ldflags="-Wl,--push-state,--no-as-needed,-lstdc++,--pop-state" \
 	--disable-debug \
 	--disable-programs \
@@ -632,9 +672,9 @@ find ../patches/ffmpeg -type f -name '*.patch' -print0 | sort -z | xargs -r0 git
 	--enable-libdrm \
 	--enable-ffnvcodec \
 	--enable-nvdec \
-	--enable-cuvid \
 	--enable-protocol=file \
 	--enable-hwaccel=av1_vaapi \
+	--enable-hwaccel=av1_vdpau \
 	--enable-hwaccel=av1_nvdec \
 	--enable-hwaccel=h264_vaapi \
 	--enable-hwaccel=h264_vdpau \
@@ -642,6 +682,8 @@ find ../patches/ffmpeg -type f -name '*.patch' -print0 | sort -z | xargs -r0 git
 	--enable-hwaccel=hevc_vaapi \
 	--enable-hwaccel=hevc_vdpau \
 	--enable-hwaccel=hevc_nvdec \
+	--enable-hwaccel=mpeg1_vdpau \
+	--enable-hwaccel=mpeg1_nvdec \
 	--enable-hwaccel=mpeg2_vaapi \
 	--enable-hwaccel=mpeg2_vdpau \
 	--enable-hwaccel=mpeg2_nvdec \
@@ -657,7 +699,6 @@ find ../patches/ffmpeg -type f -name '*.patch' -print0 | sort -z | xargs -r0 git
 	--enable-decoder=ac3 \
 	--enable-decoder=alac \
 	--enable-decoder=av1 \
-	--enable-decoder=av1_cuvid \
 	--enable-decoder=eac3 \
 	--enable-decoder=flac \
 	--enable-decoder=gif \
@@ -671,11 +712,11 @@ find ../patches/ffmpeg -type f -name '*.patch' -print0 | sort -z | xargs -r0 git
 	--enable-decoder=mp2 \
 	--enable-decoder=mp2float \
 	--enable-decoder=mp3 \
-	--enable-decoder=mp3adu \
-	--enable-decoder=mp3adufloat \
 	--enable-decoder=mp3float \
 	--enable-decoder=mp3on4 \
 	--enable-decoder=mp3on4float \
+	--enable-decoder=mpeg1video \
+	--enable-decoder=mpeg2video \
 	--enable-decoder=mpeg4 \
 	--enable-decoder=msmpeg4v2 \
 	--enable-decoder=msmpeg4v3 \
@@ -685,23 +726,16 @@ find ../patches/ffmpeg -type f -name '*.patch' -print0 | sort -z | xargs -r0 git
 	--enable-decoder=pcm_f32le \
 	--enable-decoder=pcm_f64be \
 	--enable-decoder=pcm_f64le \
-	--enable-decoder=pcm_lxf \
 	--enable-decoder=pcm_mulaw \
 	--enable-decoder=pcm_s16be \
-	--enable-decoder=pcm_s16be_planar \
 	--enable-decoder=pcm_s16le \
-	--enable-decoder=pcm_s16le_planar \
 	--enable-decoder=pcm_s24be \
-	--enable-decoder=pcm_s24daud \
 	--enable-decoder=pcm_s24le \
-	--enable-decoder=pcm_s24le_planar \
 	--enable-decoder=pcm_s32be \
 	--enable-decoder=pcm_s32le \
-	--enable-decoder=pcm_s32le_planar \
 	--enable-decoder=pcm_s64be \
 	--enable-decoder=pcm_s64le \
 	--enable-decoder=pcm_s8 \
-	--enable-decoder=pcm_s8_planar \
 	--enable-decoder=pcm_u16be \
 	--enable-decoder=pcm_u16le \
 	--enable-decoder=pcm_u24be \
@@ -709,7 +743,6 @@ find ../patches/ffmpeg -type f -name '*.patch' -print0 | sort -z | xargs -r0 git
 	--enable-decoder=pcm_u32be \
 	--enable-decoder=pcm_u32le \
 	--enable-decoder=pcm_u8 \
-	--enable-decoder=pcm_zork \
 	--enable-decoder=vorbis \
 	--enable-decoder=vp8 \
 	--enable-decoder=wavpack \
@@ -726,27 +759,25 @@ find ../patches/ffmpeg -type f -name '*.patch' -print0 | sort -z | xargs -r0 git
 	--enable-filter=atempo \
 	--enable-parser=aac \
 	--enable-parser=aac_latm \
+	--enable-parser=ac3 \
 	--enable-parser=flac \
 	--enable-parser=gif \
 	--enable-parser=h264 \
 	--enable-parser=hevc \
 	--enable-parser=mpeg4video \
 	--enable-parser=mpegaudio \
+	--enable-parser=mpegvideo \
 	--enable-parser=opus \
 	--enable-parser=vorbis \
 	--enable-demuxer=aac \
 	--enable-demuxer=flac \
 	--enable-demuxer=gif \
-	--enable-demuxer=h264 \
-	--enable-demuxer=hevc \
 	--enable-demuxer=matroska \
-	--enable-demuxer=m4v \
 	--enable-demuxer=mov \
 	--enable-demuxer=mp3 \
 	--enable-demuxer=ogg \
 	--enable-demuxer=wav \
 	--enable-muxer=mp4 \
-	--enable-muxer=ogg \
 	--enable-muxer=opus \
 	--enable-muxer=wav \
 	--enable-muxer=webm
@@ -872,7 +903,7 @@ COPY --link --from=openssl /usr/src/openssl-cache /
 COPY --link --from=xkbcommon /usr/src/xkbcommon-cache /
 
 RUN --mount=type=cache,target=/var/cache/ccache <<EOF
-QT=6.11.2
+QT=6.12.0
 git clone -b v$QT --depth=1 https://github.com/qt/qt5.git
 cd qt5
 git submodule update --init --recursive --depth=1 \
@@ -955,7 +986,7 @@ RUN --mount=type=cache,target=/var/cache/ccache <<EOF
 git init tg_owt
 cd tg_owt
 git remote add origin https://github.com/desktop-app/tg_owt.git
-git fetch --depth=1 origin 020feec5c040fdae2cf752c2c2be62ddde7c236d
+git fetch --depth=1 origin a9aea5d1b0bb02a9646941906d671186e9b8bace
 git reset --hard FETCH_HEAD
 git submodule update --init --recursive --depth=1
 cmake -B build . -DTG_OWT_DLOPEN_PIPEWIRE=ON
@@ -963,17 +994,6 @@ cmake --build build
 DESTDIR=/usr/src/webrtc-cache cmake --install build
 cd ..
 rm -rf tg_owt
-EOF
-
-FROM builder AS ada
-RUN --mount=type=cache,target=/var/cache/ccache <<EOF
-git clone -b v3.2.9 --depth=1 https://github.com/ada-url/ada.git
-cd ada
-cmake -B build . -DADA_TESTING=OFF -DADA_TOOLS=OFF -DADA_INCLUDE_URL_PATTERN=OFF
-cmake --build build
-DESTDIR=/usr/src/ada-cache cmake --install build
-cd ..
-rm -rf ada
 EOF
 
 FROM builder AS tde2e
@@ -994,18 +1014,19 @@ cd ..
 rm -rf tde2e
 EOF
 
-FROM patches AS tdesktop_rust
+FROM builder AS rust
 RUN <<EOF
-RUST_TOOLCHAIN=1.96.1
-export RUSTUP_HOME=/usr/src/rustup
-export CARGO_HOME=/usr/src/cargo
-export CARGO_BUILD_JOBS={{ JOBS or "default" }}
 wget -O rustup-init.sh https://sh.rustup.rs
-sh rustup-init.sh -y --no-modify-path --profile minimal --default-toolchain $RUST_TOOLCHAIN
+sh rustup-init.sh -y --no-modify-path --profile minimal --default-toolchain 1.96.1
 rm rustup-init.sh
-export RUSTUP_TOOLCHAIN=$RUST_TOOLCHAIN
-export PATH=$CARGO_HOME/bin:$PATH
+strip --strip-debug $(rustc --print target-libdir)/*.rlib
+EOF
+
+FROM patches AS tdesktop_rust
+COPY --link --from=rust /opt/rust /opt/rust
+RUN --mount=type=cache,target=/opt/rust/cargo/registry --mount=type=cache,target=/var/cache/tdesktop_rust,sharing=locked <<EOF
 export DESTDIR=/usr/src/tdesktop_rust-cache
+export CARGO_TARGET_DIR=/var/cache/tdesktop_rust
 git init tlottie
 cd tlottie
 git remote add origin https://github.com/dkaraush/tlottie.git
@@ -1019,29 +1040,59 @@ git fetch --depth=1 origin e59e0d89d7ee90c388bf36e3334c5b276f396697
 git reset --hard FETCH_HEAD
 git apply ../patches/wallet-engine.patch
 cd ..
+git init tinyasr
+cd tinyasr
+git remote add origin https://github.com/dkaraush/tinyasr.git
+git sparse-checkout set --cone include src
+git fetch --depth=1 --filter=blob:none origin e034289132667fa8e87dd8d474a4dc59d447b2dc
+git checkout FETCH_HEAD
+cd ..
+git init tinylid
+cd tinylid
+git remote add origin https://github.com/dkaraush/tinylid.git
+git fetch --depth=1 origin dc720ee2289ff0cbf5959a888294be1b928ac072
+git reset --hard FETCH_HEAD
+cd ..
+git init tmath
+cd tmath
+git remote add origin https://github.com/desktop-app/tmath.git
+git fetch --depth=1 origin 07d318749f99f6fb876d94191fb816595eb32eb3
+git reset --hard FETCH_HEAD
+cd ..
+git init tmarkdown
+cd tmarkdown
+git remote add origin https://github.com/desktop-app/tmarkdown.git
+git fetch --depth=1 origin dd7cf4866be733acc1e22becc257143f4720c198
+git reset --hard FETCH_HEAD
+cd ..
 # One archive for every Rust library. Each staticlib carries its own copy of
 # the Rust standard library, so separate builds define the runtime symbols
 # that must stay global twice and the linker refuses the binary.
 cargo new --lib --vcs none tdesktop_rust
 cd tdesktop_rust
-printf 'pub use ::tlottie;\npub use ::wallet_engine;\n' > src/lib.rs
+printf 'pub use ::tlottie;\npub use ::wallet_engine;\npub use ::tinyasr;\npub use ::tinylid;\npub use ::tmath_c;\npub use ::tmarkdown_c;\n' > src/lib.rs
 cargo add --path ../tlottie --features c-api
 cargo add --path ../wallet-engine
+cargo add --path ../tinyasr --features c-api
+cargo add --path ../tinylid --features c-api
+cargo add --path ../tmath/ffi
+cargo add --path ../tmarkdown/ffi
 cargo rustc --lib --release \
 	--crate-type staticlib --crate-type cdylib \
-	--config "profile.release.opt-level={% if MINSIZE %}'z'{% else %}3{% endif %}" \
-	--config "profile.release.lto='{% if LTO %}thin{% else %}off{% endif %}'" \
-	--config "profile.release.codegen-units=1" \
-	--config "profile.release.panic='unwind'" \
 	-- --print native-static-libs
-mkdir -p $DESTDIR/usr/local/lib64 $DESTDIR/usr/local/include/tlottie $DESTDIR/usr/local/include/wallet_engine
-objcopy --strip-debug target/release/libtdesktop_rust.a $DESTDIR/usr/local/lib64/libtdesktop_rust.a
+mkdir -p $DESTDIR/usr/local/lib64 $DESTDIR/usr/local/include/tlottie $DESTDIR/usr/local/include/wallet_engine $DESTDIR/usr/local/include/tinyasr $DESTDIR/usr/local/include/tinylid $DESTDIR/usr/local/include/tmath $DESTDIR/usr/local/include/tmarkdown
+cp $CARGO_TARGET_DIR/release/libtdesktop_rust.a $DESTDIR/usr/local/lib64/libtdesktop_rust.a
 cp ../tlottie/include/tlottie.h $DESTDIR/usr/local/include/tlottie/tlottie.h
+cp ../tinyasr/include/tinyasr.h $DESTDIR/usr/local/include/tinyasr/tinyasr.h
+cp ../tinylid/include/tinylid.h $DESTDIR/usr/local/include/tinylid/tinylid.h
+cp ../tmath/include/tmath.h $DESTDIR/usr/local/include/tmath/
+cp -R ../tmath/replay/. $DESTDIR/usr/local/include/tmath/
+cp ../tmarkdown/include/tmarkdown.h $DESTDIR/usr/local/include/tmarkdown/
 cargo run --manifest-path ../wallet-engine/bindgen/cpp/bindgen/Cargo.toml --locked -- \
 	--library --out-dir $DESTDIR/usr/local/include/wallet_engine \
-	target/release/libtdesktop_rust.so
+	$CARGO_TARGET_DIR/release/libtdesktop_rust.so
 cd ..
-rm -rf tlottie wallet-engine tdesktop_rust rustup cargo
+rm -rf tlottie wallet-engine tinyasr tinylid tmath tmarkdown tdesktop_rust
 EOF
 
 FROM builder
@@ -1083,9 +1134,9 @@ COPY --link --from=qt /usr/src/qt-cache /
 COPY --link --from=boost /usr/src/boost-cache /
 COPY --link --from=breakpad /usr/src/breakpad-cache /
 COPY --link --from=webrtc /usr/src/webrtc-cache /
-COPY --link --from=ada /usr/src/ada-cache /
 COPY --link --from=tde2e /usr/src/tde2e-cache /
 COPY --link --from=tdesktop_rust /usr/src/tdesktop_rust-cache /
+COPY --link --from=rust /opt/rust /opt/rust
 
 COPY --link --from=patches /usr/src/patches patches
 RUN <<EOF
@@ -1093,6 +1144,7 @@ patch -p1 -d /usr/lib64/gobject-introspection -i $PWD/patches/gobject-introspect
 rm -rf patches
 EOF
 
+ENV CARGO_HOME=/usr/src/tdesktop/.cargo
 ENV CCACHE_DISABLE=true
 WORKDIR /usr/src/tdesktop
 USER user
