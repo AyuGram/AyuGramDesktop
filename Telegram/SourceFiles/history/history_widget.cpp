@@ -8960,10 +8960,9 @@ int HistoryWidget::countAutomaticScrollTop() {
 
 	if (const auto unread = _history->firstUnreadMessage()) {
 		const auto firstUnreadTop = _list->itemTop(unread);
-		const auto possibleUnreadBarTop = _scroll->scrollTopMax()
-			+ HistoryView::UnreadBar::height()
-			- HistoryView::UnreadBar::marginTop();
-		if (firstUnreadTop < possibleUnreadBarTop) {
+		const auto unreadNotNearBottom = firstUnreadTop
+			< _scroll->scrollTopMax() + _scroll->height() / 2;
+		if (unreadNotNearBottom) {
 			createUnreadBarAndResize();
 			if (_history->unreadBar() != nullptr) {
 				setMsgId(ShowAtUnreadMsgId);
