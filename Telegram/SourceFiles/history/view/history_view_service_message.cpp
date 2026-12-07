@@ -685,7 +685,7 @@ bool Service::isHidden() const {
 int Service::marginTop() const {
 	auto result = isHidden() ? 0 : st::msgServiceMargin.top();
 	result += displayedDateHeight();
-	if (const auto bar = Get<UnreadBar>()) {
+	if (const auto bar = isHidden() ? nullptr : Get<UnreadBar>()) {
 		result += bar->height();
 	}
 	if (const auto bar = Get<ForumThreadBar>()) {
@@ -715,7 +715,7 @@ void Service::draw(Painter &p, const PaintContext &context) const {
 	}
 
 	const auto st = context.st;
-	if (const auto bar = Get<UnreadBar>()) {
+	if (const auto bar = isHidden() ? nullptr : Get<UnreadBar>()) {
 		auto unreadbarh = bar->height();
 		auto aboveh = 0;
 		if (const auto date = Get<DateBadge>()) {
