@@ -10,7 +10,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/object_ptr.h"
 
 struct HistoryMessageSuggestion;
-class Painter;
+class QPainter;
 
 namespace Window {
 class SessionController;
@@ -24,6 +24,10 @@ namespace Data {
 struct UniqueGift;
 class SavedStarGiftId;
 } // namespace Data
+
+namespace Gram {
+struct NftItem;
+} // namespace Gram
 
 namespace MTP {
 class Error;
@@ -114,7 +118,7 @@ void ShowActionLocked(
 	const QString &slug);
 
 void PaintGiftMoveUserpic(
-	Painter &p,
+	QPainter &p,
 	int x,
 	int y,
 	int outerWidth,
@@ -131,6 +135,9 @@ void ShowGiftMovedToast(
 	TextWithEntities text,
 	Fn<void()> view);
 [[nodiscard]] TextWithEntities WalletCollectiblesPath();
+[[nodiscard]] bool ListedGift(
+	const Gram::NftItem &item,
+	const std::shared_ptr<Data::UniqueGift> &gift);
 
 struct GiftPasswordStep {
 	Fn<void(

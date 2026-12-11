@@ -260,7 +260,9 @@ def include_blocks(source, root, line_starts, line_at):
         block = []
         for node in pending.pop().named_children:
             path = node.child_by_field_name("path") if node.type == "preproc_include" else None
-            if path is not None and path.type == "string_literal":
+            if path is not None and (path.type == "string_literal"
+                    or path.type == "system_lib_string"
+                    and re.match(rb"<(?:Qt[A-Za-z0-9]+/|Q[A-Z]\w*>)", path.text)):
                 start = line_starts[line_at(node.start_byte) - 1]
                 end = node.end_byte
                 line = source[start:end]
@@ -288,10 +290,12 @@ def include_sort_key(name):
 def include_edits(source, root, path, line_starts, line_at):
     own = os.fsencode(Path(path).with_suffix(".h").as_posix()) if path else None
     for block in include_blocks(source, root, line_starts, line_at):
-        groups = [[], [], []]
+        groups = [[], [], [], []]
         for _, _, name, line in block:
             header = name[1:-1]
-            if own is not None and (own == header or own.endswith(b"/" + header)):
+            if name.startswith(b"<"):
+                group = 3
+            elif own is not None and (own == header or own.endswith(b"/" + header)):
                 group = 0
             elif name.startswith(b'"styles/style_'):
                 group = 2
@@ -861,6 +865,42 @@ def qt_style_name(node):
     return name.text if name else None
 
 
+def widget_method_receiver(call, name):
+    if call.type != "call_expression":
+        return None
+    function = call.child_by_field_name("function")
+    args = call.child_by_field_name("arguments")
+    if args is None or any(not child.is_extra for child in args.named_children):
+        return None
+    if function.type == "identifier" and function.text == name:
+        return b"this"
+    if function.type != "field_expression":
+        return None
+    if function.child_by_field_name("field").text == name:
+        return function.child_by_field_name("argument").text
+    return None
+
+
+def simple_widget_paint(node):
+    receiver = widget_method_receiver(node.child_by_field_name("left"), b"paintRequest")
+    stage = node.child_by_field_name("right")
+    if receiver is None or stage.type != "call_expression":
+        return None
+    if stage.child_by_field_name("function").text != b"rpl::on_next":
+        return None
+    args = [child for child in stage.child_by_field_name("arguments").named_children
+        if not child.is_extra]
+    if len(args) != 2 or args[0].type != "lambda_expression":
+        return None
+    if widget_method_receiver(args[1], b"lifetime") != receiver:
+        return None
+    declarator = args[0].child_by_field_name("declarator")
+    parameters = declarator.child_by_field_name("parameters") if declarator else None
+    if parameters and any(not child.is_extra for child in parameters.named_children):
+        return None
+    return args[0].child_by_field_name("body")
+
+
 def bitwise_or(node):
     return (node.type == "binary_expression"
         and node.child_by_field_name("operator").type == "|")
@@ -1026,9 +1066,10 @@ def layout_errors(source, added_lines, path="", deletion_lines=()):
             node = node.parent
         previous = node.prev_named_sibling
         if previous is not None and previous.type == "comment":
-            if previous.start_point.row == previous.end_point.row:
+            comment_line = line_at(previous.start_byte)
+            if comment_line == line_at(previous.end_byte):
                 before = previous.prev_named_sibling
-                if before and before.end_point.row == previous.start_point.row:
+                if before and line_at(before.end_byte) == comment_line:
                     previous = before
         if previous is None or previous.type not in (
                 "declaration", "alias_declaration", "type_definition",
@@ -1070,6 +1111,11 @@ def layout_errors(source, added_lines, path="", deletion_lines=()):
             if alias:
                 yield line_at(node.start_byte), f"Use style::{alias} instead of the Qt spelling."
         if application and bitwise_or(node):
+            body = simple_widget_paint(node)
+            if body is not None:
+                first, last = line_at(node.start_byte), line_at(body.start_byte)
+                if any(line in added_set for line in range(first, last + 1)):
+                    yield first, "Use paintOn with QPainter & for a widget-owned paint handler without event arguments."
             parent = node.parent
             while parent.type == "parenthesized_expression":
                 parent = parent.parent

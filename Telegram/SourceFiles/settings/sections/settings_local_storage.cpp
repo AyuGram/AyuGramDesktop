@@ -8,7 +8,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "settings/sections/settings_local_storage.h"
 
 #include "base/call_delayed.h"
-#include "base/random.h"
 #include "data/data_session.h"
 #include "lang/lang_keys.h"
 #include "lottie/lottie_icon.h"
@@ -1900,7 +1899,8 @@ void LocalStorage::setupControls(not_null<Ui::VerticalLayout*> container) {
 			const auto percent = int(base::SafeRound(
 				sizes[index] / float64(total) * 100.));
 			if (percent > 0) {
-				result.append(u" · "_q).append(QString::number(percent) + '%');
+				result.append(u" \u00B7 "_q).append(
+					QString::number(percent) + '%');
 			}
 		}
 		return result;

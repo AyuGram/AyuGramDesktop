@@ -17,10 +17,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/text/format_values.h"
 #include "ui/cached_round_corners.h"
 #include "ui/item_text_options.h"
-#include "ui/painter.h"
 #include "ui/power_saving.h"
 
 #include "styles/style_chat.h"
+
+#include <QtGui/QPainter>
 
 namespace {
 
@@ -241,7 +242,7 @@ void Invoice::refreshParentId(not_null<HistoryItem*> realParent) {
 	}
 }
 
-void Invoice::draw(Painter &p, const PaintContext &context) const {
+void Invoice::draw(QPainter &p, const PaintContext &context) const {
 	if (width() < st::msgPadding.left() + st::msgPadding.right() + 1) return;
 	auto paintw = width();
 
@@ -259,20 +260,30 @@ void Invoice::draw(Painter &p, const PaintContext &context) const {
 	auto lineHeight = UnitedLineHeight();
 	if (_titleHeight) {
 		p.setPen(semibold);
-		p.setTextPalette(stm->semiboldPalette);
 
 		auto endskip = 0;
 		if (_title.hasSkipBlock()) {
 			endskip = _parent->skipBlockWidth();
 		}
-		_title.drawLeftElided(p, padding.left(), tshift, paintw, width(), _titleHeight / lineHeight, style::al_left, 0, -1, endskip, false, context.selection);
+		_title.draw(
+			p,
+			{
+				.position = style::rtlpoint(
+					padding.left(),
+					tshift,
+					width() - paintw),
+				.availableWidth = paintw,
+				.palette = &stm->semiboldPalette,
+				.paused = context.paused,
+				.selection = context.selection,
+				.elisionLines = _titleHeight / lineHeight,
+				.elisionRemoveFromEnd = endskip,
+			});
 		tshift += _titleHeight;
-
-		p.setTextPalette(stm->textPalette);
 	}
 	if (_descriptionHeight) {
 		p.setPen(stm->historyTextFg);
-		_parent->prepareCustomEmojiPaint(p, context, _description);
+		_parent->prepareCustomEmojiPaint(_description);
 		_description.draw(p, {
 			.position = { padding.left(), tshift },
 			.outerWidth = width(),
@@ -314,13 +325,34 @@ void Invoice::draw(Painter &p, const PaintContext &context) const {
 
 			p.setFont(st::msgDateFont);
 			p.setPen(st->msgDateImgFg());
-			_status.drawLeftElided(p, statusX + st::msgDateImgPadding.x(), statusY + st::msgDateImgPadding.y(), available, pixwidth);
+			_status.draw(
+				p,
+				{
+					.position = style::rtlpoint(
+						statusX + st::msgDateImgPadding.x(),
+						statusY + st::msgDateImgPadding.y(),
+						pixwidth - available),
+					.availableWidth = available,
+					.palette = context.textPalette,
+					.paused = context.paused,
+					.elisionLines = 1,
+				});
 		}
 
 		p.translate(-attachLeft, -attachTop);
 	} else if (_statusVisible) {
 		p.setPen(stm->historyTextFg);
-		_status.drawLeft(p, padding.left(), tshift + st::mediaInBubbleSkip, paintw, width());
+		_status.draw(
+			p,
+			{
+				.position = style::rtlpoint(
+					padding.left(),
+					tshift + st::mediaInBubbleSkip,
+					width() - paintw),
+				.availableWidth = paintw,
+				.palette = context.textPalette,
+				.paused = context.paused,
+			});
 	}
 }
 

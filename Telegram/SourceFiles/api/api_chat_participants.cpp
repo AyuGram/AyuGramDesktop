@@ -738,9 +738,7 @@ void ChatParticipants::sendSelfRequest(
 		channel->inviteDate = inviteDate;
 		channel->inviteViaRequest = inviteViaRequest;
 		if (news) {
-			if (NewsCheckEligible(channel)) {
-				applyInNews(channel, participant);
-			}
+			applyInNews(channel, participant);
 			return;
 		}
 		if (const auto history = channel->owner().historyLoaded(channel)) {
@@ -862,6 +860,9 @@ void ChatParticipants::sendNewsChecks() {
 void ChatParticipants::applyInNews(
 		not_null<ChannelData*> channel,
 		bool inNews) {
+	if (!NewsCheckEligible(channel)) {
+		return;
+	}
 	_newsConfirmed[channel] = inNews;
 	const auto was = channel->inNews();
 	if (inNews) {

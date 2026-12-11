@@ -30,8 +30,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_session.h"
 #include "ui/text/text_utilities.h"
 #include "ui/widgets/buttons.h"
-#include "ui/painter.h"
-#include "ui/ui_utility.h"
 #include "window/section_widget.h"
 #include "window/window_session_controller.h"
 
@@ -105,6 +103,12 @@ void BottomControls::updateReportMessagesText(int selectedCount) {
 			selectedCount,
 			tr::upper)
 		: tr::lng_report_messages_none(tr::now, tr::upper));
+}
+
+void BottomControls::setChannelBarVisit(not_null<QWidget*> list) {
+	if (_joinChannel) {
+		_joinChannel->bindVisit(list);
+	}
 }
 
 void BottomControls::applyPeerUpdate(Data::PeerUpdate::Flags flags) {
@@ -262,13 +266,18 @@ void BottomControls::setupButtons() {
 		});
 		_joinChannel->setClickedCallback([=] {
 			const auto show = _controller->uiShow();
-			if (!HandleChannelBarClick(_joinChannel.get(), _history, show)) {
+			const auto join = _joinChannel.get();
+			if (!HandleChannelBarClick(join, join, _history, show)) {
 				_actionRequests.fire(BottomControlsAction::JoinChannel);
 			}
 		});
 		_muteUnmute->setClickedCallback([=] {
 			const auto show = _controller->uiShow();
-			if (!HandleChannelBarClick(_muteUnmute.get(), _history, show)) {
+			if (!HandleChannelBarClick(
+					_muteUnmute.get(),
+					_joinChannel.get(),
+					_history,
+					show)) {
 				_actionRequests.fire(BottomControlsAction::MuteUnmute);
 			}
 		});

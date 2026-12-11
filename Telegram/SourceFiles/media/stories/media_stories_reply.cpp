@@ -243,6 +243,7 @@ bool ReplyArea::sendReaction(const Data::ReactionId &id) {
 }
 
 void ReplyArea::send(Api::SendOptions options) {
+	options.fromStickerSet = _controls->hasEmojiFromPack();
 	auto text = _controls->getTextWithAppliedMarkdown();
 	const auto stars = _controls->chosenStarsForMessage();
 	if (const auto stream = _videoStream.get()) {
@@ -345,6 +346,9 @@ void ReplyArea::sendVoice(const VoiceToSend &data) {
 	auto action = prepareSendAction(data.options);
 
 	const auto withPaymentApproved = [=](int approved) {
+		if (data.outdated && data.outdated()) {
+			return;
+		}
 		auto copy = data;
 		copy.options.starsApproved = approved;
 		sendVoice(copy);
@@ -532,6 +536,7 @@ Api::SendAction ReplyArea::prepareSendAction(
 	auto result = Api::SendAction(history(), options);
 	result.options.sendAs = _controls->sendAsPeer();
 	result.replyTo.storyId = { .peer = _data.peer->id, .story = _data.id };
+	result.clearDraft = false;
 	return result;
 }
 
@@ -695,8 +700,7 @@ void ReplyArea::sendingFilesConfirmed(
 	}
 	const auto compress = bundle->way.sendImagesAsPhotos();
 	const auto type = compress ? SendMediaType::Photo : SendMediaType::File;
-	auto action = prepareSendAction(options);
-	action.clearDraft = false;
+	const auto action = prepareSendAction(options);
 
 	const auto withPaymentApproved = [=](int approved) {
 		auto copy = options;
@@ -828,7 +832,8 @@ void ReplyArea::show(
 	if (_data == data) {
 		return;
 	}
-	_controls->discardVoiceRecognition();
+	_sendPayment.clear();
+	_controls->discardVoiceRecording();
 	const auto stream = data.videoStream.get();
 	const auto peerChanged = (_data.peer != data.peer);
 	const auto streamChanged = (_data.videoStream.get() != stream);

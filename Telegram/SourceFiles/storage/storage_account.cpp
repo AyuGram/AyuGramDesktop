@@ -28,7 +28,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_session.h"
 #include "mtproto/mtp_instance.h"
 #include "mtproto/mtproto_config.h"
-#include "mtproto/mtproto_dc_options.h"
 #include "settings/settings_recent_searches.h"
 #include "storage/cache/storage_cache_types.h"
 #include "storage/details/storage_file_utilities.h"
@@ -1338,6 +1337,17 @@ void Account::unregisterDraftSource(
 			_draftSources.erase(i);
 		}
 	}
+}
+
+const void *Account::draftSourceOwner(
+		not_null<History*> history,
+		Data::DraftKey key) const {
+	const auto i = _draftSources.find(history);
+	if (i == _draftSources.end()) {
+		return nullptr;
+	}
+	const auto j = i->second.find(key);
+	return (j != i->second.end()) ? j->second.owner : nullptr;
 }
 
 void Account::writeDrafts(not_null<History*> history) {
@@ -4018,6 +4028,22 @@ std::optional<bool> Account::readPrefImpl<bool>(std::string_view key) {
 template <>
 void Account::writePrefImpl<bool>(std::string_view key, bool value) {
 	writePrefGeneric(key, value ? "\x1"_q : QByteArray());
+}
+
+template <>
+std::optional<int> Account::readPrefImpl<int>(std::string_view key) {
+	if (const auto data = readPrefGeneric(key)) {
+		auto ok = false;
+		if (const auto result = data->toInt(&ok); ok) {
+			return result;
+		}
+	}
+	return {};
+}
+
+template <>
+void Account::writePrefImpl<int>(std::string_view key, int value) {
+	writePrefGeneric(key, QByteArray::number(value));
 }
 
 template <>

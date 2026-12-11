@@ -1195,7 +1195,7 @@ void Panel::Button::setupProgressGeometry() {
 }
 
 void Panel::Button::paintEvent(QPaintEvent *e) {
-	Painter p(this);
+	auto p = QPainter(this);
 
 	_roundRect.paint(p, rect());
 
@@ -1354,7 +1354,7 @@ Panel::Panel(Args &&args)
 	_externalTitleBadgeVisible = (args.titleBadge.paint != nullptr);
 	_widget->setTitleBadge(std::move(args.titleBadge));
 
-	if (!showWebview(std::move(args), params)) {
+	if (!showWebview(std::move(args), params) && !_vulnerableRefused) {
 		if (_externalLayer) {
 			const auto available = Webview::Availability();
 			if (available.error != Webview::Available::Error::None) {
@@ -2247,12 +2247,16 @@ bool Panel::createWebview(const Webview::ThemeParams &params) {
 		container->show();
 	}
 	_externalWindowCloseRequested = false;
+	const auto allowVulnerable = _delegate->botVulnerableWebViewAllowed();
 	_webview = std::make_unique<WebviewWithLifetime>(
 		container,
 		Webview::WindowConfig{
 			.opaqueBg = params.bodyBg,
 			.storageId = _storageId,
 			.allowThirdPartyCookies = _externalShell,
+			.refusedVulnerableHandler = (allowVulnerable
+				? Fn<void()>()
+				: Fn<void()>([=] { _vulnerableRefused = true; })),
 			.mode = _externalShell
 				? Webview::WindowMode::External
 				: Webview::WindowMode::Embedded,
@@ -2295,6 +2299,11 @@ bool Panel::createWebview(const Webview::ThemeParams &params) {
 		}
 	});
 	if (!raw->widget()) {
+		if (_vulnerableRefused) {
+			base::take(_webview);
+			_widget->hideForStacking();
+			_delegate->botRefusedVulnerableWebView();
+		}
 		return false;
 	}
 
@@ -2366,6 +2375,7 @@ bool Panel::createWebview(const Webview::ThemeParams &params) {
 				});
 			}
 		}, _webview->lifetime);
+		raw->widget()->show();
 	}
 
 	raw->setMessageHandler([=](Webview::Message message) {

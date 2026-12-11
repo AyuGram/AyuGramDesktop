@@ -12,6 +12,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_updates.h"
 #include "apiwrap.h"
 #include "base/global_shortcuts.h"
+#include "base/platform/base_platform_info.h"
 #include "base/random.h"
 #include "base/unixtime.h"
 #include "boxes/peers/edit_participants_box.h" // SubscribeToMigration.
@@ -30,15 +31,14 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_peer_values.h"
 #include "data/data_session.h"
 #include "data/data_user.h"
-#include "lang/lang_hardcoded.h"
 #include "lang/lang_keys.h"
 #include "main/session/session_show.h"
 #include "main/main_app_config.h"
 #include "main/main_session.h"
+#include "platform/platform_specific.h"
 #include "tde2e/tde2e_api.h"
 #include "tde2e/tde2e_integration.h"
 #include "test/test_call_microphone.h"
-#include "ui/text/text_utilities.h"
 #include "ui/toast/toast.h"
 #include "ui/ui_utility.h"
 #include "webrtc/webrtc_create_adm.h"
@@ -209,6 +209,13 @@ GroupCall::VideoTrack::VideoTrack(
 		}
 	}
 	return false;
+}
+
+bool MicrophonePermissionUndecided() {
+	return Platform::IsMac()
+		&& (Platform::GetPermissionStatus(
+			Platform::PermissionType::Microphone)
+			== Platform::PermissionStatus::CanRequest);
 }
 
 bool VideoEndpoint::rtmp() const noexcept {
@@ -2249,7 +2256,11 @@ void GroupCall::setMuted(MuteState mute) {
 		}
 	};
 	if (mute == MuteState::Active || mute == MuteState::PushToTalk) {
-		_delegate->groupCallRequestPermissionsOrFail(crl::guard(this, set));
+		_delegate->groupCallRequestPermissionsOrFail(crl::guard(this, [=] {
+			if (!MicrophonePermissionUndecided()) {
+				set();
+			}
+		}));
 	} else {
 		set();
 	}
@@ -2643,7 +2654,8 @@ void GroupCall::setupMediaDevices() {
 			const auto devices = &Core::App().mediaDevices();
 			const auto muted = (state != MuteState::Active)
 				&& (state != MuteState::PushToTalk);
-			const auto track = !muted || (state == MuteState::Muted);
+			const auto track = (!muted || (state == MuteState::Muted))
+				&& !MicrophonePermissionUndecided();
 			devices->setCaptureMuted(muted);
 			devices->setCaptureMuteTracker(this, track);
 		}, _lifetime);

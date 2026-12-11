@@ -152,7 +152,7 @@ QSize Viewport::VideoTile::PinInnerSize(bool pinned) {
 }
 
 void Viewport::VideoTile::PaintPinButton(
-		Painter &p,
+		QPainter &p,
 		bool pinned,
 		int x,
 		int y,
@@ -168,7 +168,8 @@ void Viewport::VideoTile::PaintPinButton(
 		pinned ? 1. : 0.);
 	p.setPen(st::groupCallVideoTextFg);
 	p.setFont(st::semiboldFont);
-	p.drawTextLeft(
+	Ui::DrawTextLeft(
+		p,
 		(x
 			+ st.pinPadding.left()
 			+ st::groupCallVideoTile.pin.icon.width()
@@ -200,7 +201,7 @@ QSize Viewport::VideoTile::BackInnerSize() {
 }
 
 void Viewport::VideoTile::PaintBackButton(
-		Painter &p,
+		QPainter &p,
 		int x,
 		int y,
 		int outerWidth,
@@ -214,7 +215,8 @@ void Viewport::VideoTile::PaintBackButton(
 		outerWidth);
 	p.setPen(st::groupCallVideoTextFg);
 	p.setFont(st::semiboldFont);
-	p.drawTextLeft(
+	Ui::DrawTextLeft(
+		p,
 		(x
 			+ st.pinPadding.left()
 			+ st::groupCallVideoTile.pin.icon.width()

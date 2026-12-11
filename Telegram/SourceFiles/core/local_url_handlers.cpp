@@ -37,7 +37,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "boxes/language_box.h"
 #include "boxes/url_auth_box.h"
 #include "passport/passport_form_controller.h"
-#include "ui/text/text_utilities.h"
 #include "ui/toast/toast.h"
 #include "ui/vertical_list.h"
 #include "data/components/credits.h"
@@ -67,7 +66,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_app_config.h"
 #include "main/main_domain.h"
 #include "main/main_session.h"
-#include "main/main_session_settings.h"
 #include "info/info_controller.h"
 #include "info/info_memento.h"
 #include "info/profile/info_profile_values.h"
@@ -584,6 +582,15 @@ bool SidebarRequested(const QMap<QString, QString> &params) {
 		&& value != u"0"_q;
 }
 
+std::optional<TimeId> VideoTimestampParam(
+		const QMap<QString, QString> &params) {
+	const auto value = params.value(u"t"_q);
+	if (value.isEmpty()) {
+		return std::nullopt;
+	}
+	return ParseVideoTimestamp(value);
+}
+
 bool OpenTonConnectQuery(
 		not_null<Window::SessionController*> controller,
 		const QString &query) {
@@ -750,7 +757,6 @@ bool ResolveUsernameOrPhone(
 	const auto threadParam = params.value(u"thread"_q);
 	const auto threadId = topicId ? topicId : threadParam.toInt();
 	const auto gameParam = params.value(u"game"_q);
-	const auto videot = params.value(u"t"_q);
 	const auto pollOption = PollOptionFromLink(
 		params.value(u"option"_q));
 	if (params.contains(u"direct"_q)) {
@@ -777,9 +783,7 @@ bool ResolveUsernameOrPhone(
 		.giftCollectionId = giftCollectionId,
 		.sharedMediaTab = sharedMediaTab,
 		.sidebar = SidebarRequested(params),
-		.videoTimestamp = (!videot.isEmpty()
-			? ParseVideoTimestamp(videot)
-			: std::optional<TimeId>()),
+		.videoTimestamp = VideoTimestampParam(params),
 		.text = params.value(u"text"_q),
 		.repliesInfo = commentId
 			? Window::RepliesByLinkInfo{
@@ -858,6 +862,7 @@ bool ResolvePrivatePost(
 		.pollOption = pollOption,
 		.sharedMediaTab = ParseSharedMediaType(params.value(u"tab"_q)),
 		.sidebar = SidebarRequested(params),
+		.videoTimestamp = VideoTimestampParam(params),
 		.repliesInfo = commentId
 			? Window::RepliesByLinkInfo{
 				Window::CommentId{ commentId }
@@ -933,7 +938,9 @@ bool OpenMediaTimestamp(
 				context ? context->topicRootId() : MsgId(0),
 				context ? context->sublistPeerId() : PeerId(0),
 				false,
-				time));
+				time,
+				false,
+				true));
 		} else if (document->isSong() || document->isVoiceMessage()) {
 			session->local().setMediaLastPlaybackPosition(documentId, time);
 			Media::Player::instance()->play({ document, itemId });
@@ -1849,8 +1856,12 @@ bool ResolveOAuth(
 
 bool TryRouterForLocalUrl(
 		Window::SessionController *controller,
-		const QString &command) {
-	return DeepLinks::Router::Instance().tryHandle(controller, command);
+		const QString &command,
+		const QVariant &context) {
+	return DeepLinks::Router::Instance().tryHandle(
+		controller,
+		command,
+		context.value<ClickHandlerContext>().preview);
 }
 
 const std::vector<LocalUrlHandler> &LocalUrlHandlers() {
@@ -2441,11 +2452,20 @@ void ResolveAndShowUniqueGift(
 TimeId ParseVideoTimestamp(QStringView value) {
 	const auto kExp = u"^(?:(\\d+)h)?(?:(\\d+)m)?(?:(\\d+)s)?$"_q;
 	const auto m = QRegularExpression(kExp).match(value);
-	return m.hasMatch()
-		? (m.capturedView(1).toInt() * 3600
-			+ m.capturedView(2).toInt() * 60
-			+ m.capturedView(3).toInt())
-		: value.toInt();
+	if (!m.hasMatch()) {
+		return value.toInt();
+	}
+	auto total = int64(0);
+	for (auto i = 1; i != 4; ++i) {
+		const auto component = m.capturedView(i);
+		auto ok = true;
+		const auto parsed = component.isEmpty() ? 0 : component.toInt(&ok);
+		if (!ok) {
+			return 0;
+		}
+		total = total * 60 + parsed;
+	}
+	return (total > std::numeric_limits<TimeId>::max()) ? 0 : TimeId(total);
 }
 
 } // namespace Core

@@ -13,6 +13,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "window/section_memento.h"
 #include "window/section_widget.h"
 
+class QPainter;
 class History;
 class SendFilesBox;
 enum class SendMediaType;
@@ -34,6 +35,7 @@ namespace Api {
 struct MessageToSend;
 struct SendOptions;
 struct SendAction;
+struct AlbumOrder;
 struct VideoCoverEdit;
 } // namespace Api
 
@@ -176,7 +178,7 @@ public:
 		FullMsgId context,
 		bool showInMediaView) override;
 	void listPaintEmpty(
-		Painter &p,
+		QPainter &p,
 		const Ui::ChatPaintContext &context) override;
 	QString listElementAuthorRank(not_null<const Element*> view) override;
 	bool listElementHideTopicButton(not_null<const Element*> view) override;
@@ -235,8 +237,13 @@ private:
 
 	[[nodiscard]] Api::SendAction prepareSendAction(
 		Api::SendOptions options) const;
+	[[nodiscard]] bool showSendMessageError(
+		const TextWithTags &textWithTags) const;
 	void send();
 	void send(Api::SendOptions options);
+	void sendTextWithTags(
+		TextWithTags textWithTags,
+		Api::SendOptions options);
 	void sendVoice(const Controls::VoiceToSend &data);
 	void sendVoice(
 		const Controls::VoiceToSend &data,
@@ -246,7 +253,8 @@ private:
 		Api::SendOptions options,
 		mtpRequestId *const saveEditMsgRequestId,
 		bool spoilered,
-		Api::VideoCoverEdit videoCover);
+		Api::VideoCoverEdit videoCover,
+		std::shared_ptr<Api::AlbumOrder> albumOrder);
 	void highlightSingleNewMessage(const Data::MessagesSlice &slice);
 	void chooseAttach();
 	[[nodiscard]] SendMenu::Details sendMenuDetails() const override;

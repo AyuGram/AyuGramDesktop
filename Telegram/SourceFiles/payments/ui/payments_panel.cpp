@@ -73,6 +73,10 @@ not_null<QWidget*> Panel::widget() const {
 	return _widget.get();
 }
 
+rpl::producer<bool> Panel::screenshotProtectionValue() const {
+	return _screenshotProtection.value();
+}
+
 Panel::Panel(not_null<PanelDelegate*> delegate)
 : _delegate(delegate)
 , _widget(std::make_unique<SeparatePanel>()) {
@@ -244,6 +248,7 @@ void Panel::showForm(
 		const RequestedInformation &current,
 		const PaymentMethodDetails &method,
 		const ShippingOptions &options) {
+	_screenshotProtection = false;
 	if (invoice
 		&& method.savedMethods.empty()
 		&& !method.native.supported) {
@@ -605,6 +610,7 @@ bool Panel::createWebview(const Webview::ThemeParams &params) {
 			view->setGeometry(geometry.marginsRemoved({ 0, 0, 0, footer }));
 		}
 	}, _webview->lifetime);
+	raw->widget()->show();
 
 	raw->setMessageHandler([=](const QJsonDocument &message) {
 		if (_webviewMode != WebviewMode::PaymentMethod) {
@@ -822,6 +828,11 @@ void Panel::showEditCard(
 	_weakEditCard = edit.get();
 	_widget->showInner(std::move(edit));
 	_widget->setBackAllowed(true);
+	_weakEditCard->sensitiveTextPresent(
+	) | rpl::on_next([=](bool sensitive) {
+		_screenshotProtection = sensitive && !_testMode;
+	}, _weakEditCard->lifetime());
+	_weakEditCard->lifetime().add([=] { _screenshotProtection = false; });
 	_weakEditCard->setFocusFast(field);
 	setupProgressGeometry();
 }

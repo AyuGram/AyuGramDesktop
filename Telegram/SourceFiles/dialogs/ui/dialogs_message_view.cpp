@@ -16,6 +16,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history.h"
 #include "history/history_item.h"
 #include "history/history_item_components.h"
+#include "history/history_item_helpers.h"
 #include "lang/lang_keys.h"
 #include "lang/lang_text_entity.h"
 #include "main/main_session.h"
@@ -23,11 +24,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/text/custom_emoji_helper.h"
 #include "ui/text/text_options.h"
 #include "ui/text/text_utilities.h"
-#include "ui/painter.h"
 #include "ui/power_saving.h"
 #include "ui/rect.h"
 
 #include "styles/style_dialogs.h"
+
+#include <QtGui/QPainter>
 
 namespace {
 
@@ -46,6 +48,10 @@ struct TextWithTagOffset {
 	TextWithEntities text;
 	int offset = -1;
 };
+
+[[nodiscard]] bool QuoteTargetLoaded(not_null<const HistoryItem*> item) {
+	return LookupReplyTo(item->history(), item->replyToFullId()) != nullptr;
+}
 
 } // namespace
 
@@ -147,6 +153,7 @@ bool MessageView::prepared(
 		Data::SavedMessages *monoforum) const {
 	return (_textCachedFor == item.get())
 		&& (_unreadMedia == item->isUnreadMedia())
+		&& (!_quoteTargetMissing || !QuoteTargetLoaded(item))
 		&& ((!forum && !monoforum)
 			|| (_topics
 				&& _topics->forum() == forum
@@ -178,7 +185,8 @@ void MessageView::prepare(
 			_topics->prepare(item->sublistPeerId(), customEmojiRepaint);
 		}
 	}
-	if (_textCachedFor == item.get()) {
+	if (_textCachedFor == item.get()
+		&& (!_quoteTargetMissing || !QuoteTargetLoaded(item))) {
 		_unreadMedia = item->isUnreadMedia();
 		return;
 	}
@@ -215,6 +223,7 @@ void MessageView::prepare(
 	TextUtilities::Trim(preview.text);
 	auto textToCache = DialogsPreviewText(std::move(preview.text));
 
+	_quoteTargetMissing = false;
 	if (!options.searchLowerText.isEmpty()) {
 		static constexpr auto kLeftShift = 15;
 		auto minFrom = std::numeric_limits<uint16>::max();
@@ -243,7 +252,11 @@ void MessageView::prepare(
 		const auto quote = (reply && reply->messageId())
 			? reply->fields().displayQuote()
 			: TextWithEntities();
-		if (!quote.empty()) {
+		const auto quoted = quote.empty()
+			? nullptr
+			: LookupReplyTo(history, item->replyToFullId());
+		if (!quote.empty()
+			&& (!quoted || quoted->computeUnavailableReason().isEmpty())) {
 			auto textQuote = TextWithEntities();
 			for (const auto &word : words) {
 				const auto selection = HistoryView::FindSearchQueryHighlight(
@@ -272,7 +285,7 @@ void MessageView::prepare(
 						image.setDevicePixelRatio(style::DevicePixelRatio());
 						image.fill(Qt::transparent);
 						{
-							auto p = Painter(&image);
+							auto p = QPainter(&image);
 							icon.paintInCenter(
 								p,
 								Rect(icon.size()),
@@ -290,6 +303,7 @@ void MessageView::prepare(
 					.append(helper.paletteDependent(factory))
 					.append(std::move(textToCache));
 				context = helper.context(customEmojiRepaint);
+				_quoteTargetMissing = !quoted;
 			}
 		}
 
@@ -411,7 +425,7 @@ void MessageView::resetLastPaintGeometry() {
 }
 
 void MessageView::paint(
-		Painter &p,
+		QPainter &p,
 		const QRect &geometry,
 		const PaintContext &context) const {
 	if (geometry.isEmpty()) {
@@ -556,7 +570,7 @@ void MessageView::paint(
 }
 
 void MessageView::paintJumpToLast(
-		Painter &p,
+		QPainter &p,
 		const QRect &rect,
 		const PaintContext &context,
 		int width1) const {

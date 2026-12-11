@@ -7,7 +7,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/media/history_view_html_widget.h"
 
-#include "data/data_message_reaction_id.h"
 #include "data/data_session.h"
 #include "history/view/history_view_cursor_state.h"
 #include "history/view/history_view_element.h"
@@ -20,13 +19,15 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/chat/chat_style.h"
 #include "ui/style/style_core_direction.h"
 #include "ui/style/style_core_scale.h"
+#include "ui/cached_round_corners.h"
 #include "ui/painter.h"
 #include "ui/round_rect.h"
 
-#include <QtGui/QGuiApplication>
-
 #include "styles/style_chat.h"
 #include "styles/style_tgw.h"
+
+#include <QtGui/QPainter>
+#include <QtGui/QGuiApplication>
 
 namespace HistoryView {
 namespace {
@@ -413,7 +414,7 @@ QPointF HtmlWidget::gesturePoint(QPoint point) const {
 	return QPointF(width - css.x(), css.y());
 }
 
-void HtmlWidget::draw(Painter &p, const PaintContext &context) const {
+void HtmlWidget::draw(QPainter &p, const PaintContext &context) const {
 	const auto card = cardRect();
 	if (card.isEmpty() || !_runtime) {
 		return;
@@ -471,7 +472,7 @@ void HtmlWidget::draw(Painter &p, const PaintContext &context) const {
 }
 
 void HtmlWidget::drawStopped(
-		Painter &p,
+		QPainter &p,
 		const PaintContext &context,
 		QRect card) const {
 	const auto sti = context.imageStyle();

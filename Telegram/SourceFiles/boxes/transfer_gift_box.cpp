@@ -502,15 +502,6 @@ void ExportOnBlockchain(
 	});
 }
 
-[[nodiscard]] bool ListedGift(
-		const Gram::NftItem &item,
-		const std::shared_ptr<Data::UniqueGift> &gift) {
-	return Wallet::UniqueGiftMatchesAddress(gift, item.address)
-		|| (item.kind == Gram::NftKind::TelegramGift
-			&& !item.key.isEmpty()
-			&& !item.key.compare(gift->slug, Qt::CaseInsensitive));
-}
-
 [[nodiscard]] rpl::producer<TextWithEntities> CollectiblesPathText() {
 	return rpl::single(
 		rpl::empty
@@ -879,7 +870,7 @@ void MoveToWalletBox(
 		-> PaintRoundImageCallback override {
 			const auto toWallet = _toWallet;
 			return [=](
-					Painter &p,
+					QPainter &p,
 					int x,
 					int y,
 					int outerWidth,
@@ -1432,7 +1423,7 @@ object_ptr<Ui::GenericBox> MakeResaleGiftPriceChangeBox(
 }
 
 void PaintGiftMoveUserpic(
-		Painter &p,
+		QPainter &p,
 		int x,
 		int y,
 		int outerWidth,
@@ -1445,7 +1436,7 @@ void PaintGiftMoveUserpic(
 		{ 0., st::historyPeerSavedMessagesBg->c },
 		{ 1., st::historyPeerSavedMessagesBg2->c }
 	});
-	PainterHighQualityEnabler hq(p);
+	auto hq = PainterHighQualityEnabler(p);
 	p.setBrush(bg);
 	p.setPen(Qt::NoPen);
 	p.drawEllipse(x, y, size, size);
@@ -1541,6 +1532,15 @@ TextWithEntities WalletCollectiblesPath() {
 			&st::giftMoveToWalletCollectiblesEmoji,
 			tr::lng_wallet_rows_collectibles(tr::now)),
 		tr::marked);
+}
+
+bool ListedGift(
+		const Gram::NftItem &item,
+		const std::shared_ptr<Data::UniqueGift> &gift) {
+	return Wallet::UniqueGiftMatchesAddress(gift, item.address)
+		|| (item.kind == Gram::NftKind::TelegramGift
+			&& !item.key.isEmpty()
+			&& !item.key.compare(gift->slug, Qt::CaseInsensitive));
 }
 
 void RequestWithGiftPassword(

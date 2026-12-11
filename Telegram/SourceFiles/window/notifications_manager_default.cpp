@@ -27,7 +27,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_account.h"
 #include "main/main_session.h"
 #include "platform/platform_notifications_manager.h"
-#include "platform/platform_specific.h"
 #include "storage/file_download.h"
 #include "ui/platform/ui_platform_utility.h"
 #include "ui/text/text_options.h"
@@ -672,7 +671,7 @@ Background::Background(QWidget *parent) : RpWidget(parent) {
 }
 
 void Background::paintEvent(QPaintEvent *e) {
-	Painter p(this);
+	auto p = QPainter(this);
 
 	p.fillRect(rect(), st::notificationBg);
 	p.fillRect(0, 0, st::notifyBorderWidth, height(), st::notifyBorder);
@@ -790,10 +789,15 @@ void Notification::prepareActionsCache() {
 	actionsCacheImg.setDevicePixelRatio(style::DevicePixelRatio());
 	actionsCacheImg.fill(Qt::transparent);
 	{
-		Painter p(&actionsCacheImg);
+		auto p = QPainter(&actionsCacheImg);
 		st::notifyFadeRight.fill(p, style::rtlrect(0, 0, fadeWidth, actionsCacheHeight, actionsCacheWidth));
 		p.fillRect(style::rtlrect(fadeWidth, 0, actionsCacheWidth - fadeWidth, actionsCacheHeight, actionsCacheWidth), st::notificationBg);
-		p.drawPixmapRight(replyRight, _reply->y() - actionsTop, actionsCacheWidth, replyCache);
+		Ui::DrawPixmapRight(
+			p,
+			replyRight,
+			_reply->y() - actionsTop,
+			actionsCacheWidth,
+			replyCache);
 	}
 	_buttonsCache = Ui::PixmapFromImage(std::move(actionsCacheImg));
 }
@@ -841,16 +845,26 @@ void Notification::updateGeometry(int x, int y, int width, int height) {
 void Notification::paintEvent(QPaintEvent *e) {
 	repaintText();
 
-	Painter p(this);
+	auto p = QPainter(this);
 	p.setClipRect(e->rect());
 	p.drawImage(0, 0, _cache);
 
 	auto buttonsTop = st::notifyTextTop + st::semiboldFont->height;
 	if (a_actionsOpacity.animating()) {
 		p.setOpacity(a_actionsOpacity.value(1.));
-		p.drawPixmapRight(st::notifyBorderWidth, buttonsTop, width(), _buttonsCache);
+		Ui::DrawPixmapRight(
+			p,
+			st::notifyBorderWidth,
+			buttonsTop,
+			width(),
+			_buttonsCache);
 	} else if (_actionsVisible) {
-		p.drawPixmapRight(st::notifyBorderWidth, buttonsTop, width(), _buttonsCache);
+		Ui::DrawPixmapRight(
+			p,
+			st::notifyBorderWidth,
+			buttonsTop,
+			width(),
+			_buttonsCache);
 	}
 }
 
@@ -877,7 +891,7 @@ void Notification::repaintText() {
 	if (_cache.isNull()) {
 		return;
 	}
-	Painter p(&_cache);
+	auto p = QPainter(&_cache);
 	const auto adjusted = Ui::Text::AdjustCustomEmojiSize(st::emojiSize);
 	const auto skip = (adjusted - st::emojiSize + 1) / 2;
 	const auto margin = QMargins{ skip, skip, skip, skip };
@@ -888,7 +902,7 @@ void Notification::repaintText() {
 	update();
 }
 
-void Notification::paintTitle(Painter &p) {
+void Notification::paintTitle(QPainter &p) {
 	p.setPen(st::dialogsNameFg);
 	p.setFont(st::semiboldFont);
 	_titleCache.draw(p, {
@@ -902,7 +916,7 @@ void Notification::paintTitle(Painter &p) {
 	});
 }
 
-void Notification::paintText(Painter &p) {
+void Notification::paintText(QPainter &p) {
 	p.setPen(st::dialogsTextFg);
 	p.setFont(st::dialogsTextFont);
 	_textCache.draw(p, {
@@ -936,7 +950,7 @@ void Notification::updateNotifyDisplay() {
 	img.fill(st::notificationBg->c);
 
 	{
-		Painter p(&img);
+		auto p = QPainter(&img);
 		p.fillRect(0, 0, w - st::notifyBorderWidth, st::notifyBorderWidth, st::notifyBorder);
 		p.fillRect(w - st::notifyBorderWidth, 0, st::notifyBorderWidth, h - st::notifyBorderWidth, st::notifyBorder);
 		p.fillRect(st::notifyBorderWidth, h - st::notifyBorderWidth, w - st::notifyBorderWidth, st::notifyBorderWidth, st::notifyBorder);
@@ -1093,7 +1107,7 @@ void Notification::updatePeerPhoto() {
 	}
 	_userpicLoaded = true;
 
-	Painter p(&_cache);
+	auto p = QPainter(&_cache);
 	p.fillRect(
 		style::rtlrect(
 			QRect(
@@ -1385,7 +1399,7 @@ void HideAllButton::mouseReleaseEvent(QMouseEvent *e) {
 }
 
 void HideAllButton::paintEvent(QPaintEvent *e) {
-	Painter p(this);
+	auto p = QPainter(this);
 	p.setClipRect(e->rect());
 
 	p.fillRect(rect(), _mouseOver ? st::lightButtonBgOver : st::lightButtonBg);

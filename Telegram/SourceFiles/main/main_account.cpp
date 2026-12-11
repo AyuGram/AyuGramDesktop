@@ -12,7 +12,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/application.h"
 #include "data/data_changes.h"
 #include "data/data_session.h"
-#include "data/data_user.h"
 #include "main/main_app_config.h"
 #include "main/main_domain.h"
 #include "main/main_session.h"
@@ -590,8 +589,11 @@ void Account::destroyMtpKeys(MTP::AuthKeysList &&keys) {
 	) | rpl::on_next([=] {
 		LOG(("MTP Info: all keys scheduled for destroy are destroyed."));
 		crl::on_main(this, [=] {
-			_mtpForKeysDestroy = nullptr;
-			local().writeMtpData();
+			if (_mtpForKeysDestroy
+				&& _mtpForKeysDestroy->getKeysForWrite().empty()) {
+				_mtpForKeysDestroy = nullptr;
+				local().writeMtpData();
+			}
 		});
 	}, _mtpForKeysDestroy->lifetime());
 }

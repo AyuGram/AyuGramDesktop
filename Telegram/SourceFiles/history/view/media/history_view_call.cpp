@@ -11,13 +11,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/application.h"
 #include "core/click_handler_types.h"
 #include "data/data_media_types.h"
-#include "data/data_user.h"
 #include "history/view/history_view_cursor_state.h"
 #include "history/view/history_view_element.h"
 #include "history/history.h"
 #include "history/history_item.h"
 #include "lang/lang_keys.h"
-#include "layout/layout_selection.h" // FullSelection
 #include "main/main_session.h"
 #include "ui/chat/chat_style.h"
 #include "ui/text/format_values.h"
@@ -103,7 +101,7 @@ QSize Call::countOptimalSize() {
 	return { maxWidth, minHeight };
 }
 
-void Call::draw(Painter &p, const PaintContext &context) const {
+void Call::draw(QPainter &p, const PaintContext &context) const {
 	if (width() < st::msgPadding.left() + st::msgPadding.right() + 1) return;
 	auto paintw = width();
 
@@ -130,7 +128,8 @@ void Call::draw(Painter &p, const PaintContext &context) const {
 		- st::historyCallIconPosition.x();
 	p.setFont(st::semiboldFont);
 	p.setPen(stm->historyFileNameFg);
-	p.drawTextLeft(
+	Ui::DrawTextLeft(
+		p,
 		nameleft,
 		nametop,
 		paintw,
@@ -148,7 +147,7 @@ void Call::draw(Painter &p, const PaintContext &context) const {
 
 	p.setFont(st::normalFont);
 	p.setPen(stm->mediaFg);
-	p.drawTextLeft(statusleft, statustop, paintw, _status);
+	Ui::DrawTextLeft(p, statusleft, statustop, paintw, _status);
 
 	icon.paint(p, paintw - st::historyCallIconPosition.x() - icon.width(), st::historyCallIconPosition.y() - topMinus, paintw);
 }

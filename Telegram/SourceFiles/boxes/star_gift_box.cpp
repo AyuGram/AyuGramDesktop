@@ -182,78 +182,11 @@ struct SessionResalePrices {
 	return i->second.get();
 }
 
-class PeerRow final : public PeerListRow {
-public:
-	using PeerListRow::PeerListRow;
-
-	QSize rightActionSize() const override;
-	QMargins rightActionMargins() const override;
-	void rightActionPaint(
-		Painter &p,
-		int x,
-		int y,
-		int outerWidth,
-		bool selected,
-		bool actionSelected) override;
-
-	void rightActionAddRipple(
-		QPoint point,
-		Fn<void()> updateCallback) override;
-	void rightActionStopLastRipple() override;
-
-private:
-	std::unique_ptr<Ui::RippleAnimation> _actionRipple;
-
-};
-
-QSize PeerRow::rightActionSize() const {
-	return QSize(
-		st::inviteLinkThreeDotsIcon.width(),
-		st::inviteLinkThreeDotsIcon.height());
-}
-
-QMargins PeerRow::rightActionMargins() const {
-	return QMargins(
-		0,
-		(st::inviteLinkList.item.height - rightActionSize().height()) / 2,
-		st::inviteLinkThreeDotsSkip,
-		0);
-}
-
-void PeerRow::rightActionPaint(
-		Painter &p,
-		int x,
-		int y,
-		int outerWidth,
-		bool selected,
-		bool actionSelected) {
-	if (_actionRipple) {
-		_actionRipple->paint(p, x, y, outerWidth);
-		if (_actionRipple->empty()) {
-			_actionRipple.reset();
-		}
-	}
-	(actionSelected
-		? st::inviteLinkThreeDotsIconOver
-		: st::inviteLinkThreeDotsIcon).paint(p, x, y, outerWidth);
-}
-
-void PeerRow::rightActionAddRipple(QPoint point, Fn<void()> updateCallback) {
-	if (!_actionRipple) {
-		auto mask = Ui::RippleAnimation::EllipseMask(
-			Size(st::inviteLinkThreeDotsIcon.height()));
-		_actionRipple = std::make_unique<Ui::RippleAnimation>(
-			st::defaultRippleAnimation,
-			std::move(mask),
-			std::move(updateCallback));
-	}
-	_actionRipple->add(point);
-}
-
-void PeerRow::rightActionStopLastRipple() {
-	if (_actionRipple) {
-		_actionRipple->lastStop();
-	}
+[[nodiscard]] std::unique_ptr<PeerListRow> MakePeerRow(
+		not_null<PeerData*> peer) {
+	return std::make_unique<PeerListRowWithMenu>(
+		peer,
+		st::inviteLinkList.item.height);
 }
 
 class PreviewDelegate final : public DefaultElementDelegate {
@@ -315,14 +248,14 @@ public:
 		style::align align = style::al_top);
 
 	void draw(
-		Painter &p,
+		QPainter &p,
 		not_null<const MediaGeneric*> owner,
 		const PaintContext &context,
 		int outerWidth) const override;
 
 private:
 	void setupPen(
-		Painter &p,
+		QPainter &p,
 		not_null<const MediaGeneric*> owner,
 		const PaintContext &context) const override;
 	int elisionLines() const override;
@@ -340,7 +273,7 @@ TextBubblePart::TextBubblePart(
 }
 
 void TextBubblePart::draw(
-		Painter &p,
+		QPainter &p,
 		not_null<const MediaGeneric*> owner,
 		const PaintContext &context,
 		int outerWidth) const {
@@ -355,7 +288,7 @@ void TextBubblePart::draw(
 }
 
 void TextBubblePart::setupPen(
-		Painter &p,
+		QPainter &p,
 		not_null<const MediaGeneric*> owner,
 		const PaintContext &context) const {
 	auto pen = context.st->msgServiceFg()->c;
@@ -834,7 +767,7 @@ void PreviewWrap::resizeTo(int width) {
 }
 
 void PreviewWrap::paintEvent(QPaintEvent *e) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 
 	const auto clip = e->rect();
 	if (!clip.isEmpty()) {
@@ -2132,7 +2065,7 @@ Controller::Controller(not_null<Main::Session*> session, PickCallback pick)
 			});
 
 			for (const auto &user : usersWithBirthdays) {
-				auto row = std::make_unique<PeerRow>(user);
+				auto row = MakePeerRow(user);
 				if (auto s = status(user->birthday()); !s.isEmpty()) {
 					row->setCustomStatus(std::move(s));
 				}
@@ -2152,8 +2085,7 @@ Controller::Controller(not_null<Main::Session*> session, PickCallback pick)
 		session,
 		[=](not_null<PeerListController*> controller) {
 			for (const auto &user : _frequentUsers) {
-				controller->delegate()->peerListAppendRow(
-					std::make_unique<PeerRow>(user));
+				controller->delegate()->peerListAppendRow(MakePeerRow(user));
 			}
 			controller->delegate()->peerListRefreshRows();
 		},
@@ -2270,7 +2202,7 @@ std::unique_ptr<PeerListRow> Controller::createRow(
 		|| user->isInaccessible()) {
 		return nullptr;
 	}
-	return std::make_unique<PeerRow>(user);
+	return MakePeerRow(user);
 }
 
 void Controller::prepareViewHook() {
@@ -2716,7 +2648,7 @@ void AddWearGiftCover(
 	}, cover->lifetime());
 
 	cover->paintRequest() | rpl::on_next([=] {
-		auto p = Painter(cover);
+		auto p = QPainter(cover);
 
 		const auto width = cover->width();
 		const auto pointsHeight = st::uniqueGiftSubtitleTop;
@@ -3894,10 +3826,10 @@ void UpgradePriceValue::update() {
 	}
 
 	const auto next = std::min({
-		partDate ? partDate : TimeId(INT_MAX),
-		fullDate ? fullDate : TimeId(INT_MAX),
+		partDate ? partDate : std::numeric_limits<TimeId>::max(),
+		fullDate ? fullDate : std::numeric_limits<TimeId>::max(),
 	});
-	if (next != TimeId(INT_MAX)) {
+	if (next != std::numeric_limits<TimeId>::max()) {
 		_tillNext = next - now;
 	} else {
 		_tillNext = 0;

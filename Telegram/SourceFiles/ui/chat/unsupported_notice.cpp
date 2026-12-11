@@ -97,7 +97,7 @@ int UnsupportedNoticeCard::resizeGetHeight(int availableWidth) {
 }
 
 void UnsupportedNoticeCard::paint(
-		Painter &p,
+		QPainter &p,
 		const ChatPaintContext &context,
 		QRect cardRect,
 		RippleAnimation *ripple) const {
@@ -112,7 +112,7 @@ void UnsupportedNoticeCard::paint(
 }
 
 void UnsupportedNoticeCard::paintInBubble(
-		Painter &p,
+		QPainter &p,
 		const ChatPaintContext &context,
 		QRect cardRect,
 		RippleAnimation *ripple) const {
@@ -127,7 +127,7 @@ void UnsupportedNoticeCard::paintInBubble(
 }
 
 void UnsupportedNoticeCard::paintColored(
-		Painter &p,
+		QPainter &p,
 		const ChatPaintContext &context,
 		QRect cardRect,
 		RippleAnimation *ripple,
@@ -157,14 +157,25 @@ void UnsupportedNoticeCard::paintColored(
 			+ st::unsupportedNoticeBadgeSkip;
 		const auto top = cardRect.y() + padding.top();
 		p.setPen(colors.fg);
-		_title.drawElided(p, left, top, _columnWidth);
-		p.setPen(colors.text);
-		_text.drawElided(
+		_title.draw(
 			p,
-			left,
-			top + st::msgServiceFont->height,
-			_columnWidth,
-			_textLines);
+			{
+				.position = { left, top },
+				.availableWidth = _columnWidth,
+				.palette = context.textPalette,
+				.paused = context.paused,
+				.elisionLines = 1,
+			});
+		p.setPen(colors.text);
+		_text.draw(
+			p,
+			{
+				.position = { left, top + st::msgServiceFont->height },
+				.availableWidth = _columnWidth,
+				.palette = context.textPalette,
+				.paused = context.paused,
+				.elisionLines = _textLines,
+			});
 	}
 
 	const auto button = buttonRect().translated(cardRect.topLeft());
@@ -190,10 +201,16 @@ void UnsupportedNoticeCard::paintColored(
 	p.setPen(colors.fg);
 	_button.draw(
 		p,
-		button.x(),
-		button.y() + (button.height() - _button.minHeight()) / 2,
-		button.width(),
-		style::al_top);
+		{
+			.position = {
+				button.x(),
+				button.y() + (button.height() - _button.minHeight()) / 2,
+			},
+			.availableWidth = button.width(),
+			.align = style::al_top,
+			.palette = context.textPalette,
+			.paused = context.paused,
+		});
 }
 
 void UnsupportedNoticeCard::buttonPressedChanged(

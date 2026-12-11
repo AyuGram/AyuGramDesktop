@@ -81,7 +81,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history_item_components.h"
 #include "history/history_item_helpers.h" // GetErrorForSending.
 #include "info/channel_statistics/boosts/info_boosts_widget.h"
-#include "info/channel_statistics/earn/earn_icons.h"
 #include "info/channel_statistics/earn/info_channel_earn_widget.h"
 #include "info/profile/info_profile_cover.h"
 #include "info/profile/info_profile_values.h"
@@ -4315,6 +4314,31 @@ Fn<void()> ClearHistoryHandler(
 	};
 }
 
+void LeaveAsCreator(
+		std::shared_ptr<Ui::Show> show,
+		not_null<PeerData*> peer,
+		std::shared_ptr<mtpRequestId> requestId,
+		Fn<void()> leave) {
+	if (*requestId > 0) {
+		return;
+	}
+	*requestId = peer->session().api().request(
+		MTPmessages_GetFutureChatCreatorAfterLeave(
+			peer->input()
+	)).done([=](const MTPUser &result) {
+		*requestId = 0;
+		if (result.type() == mtpc_userEmpty) {
+			leave();
+		} else {
+			const auto user = peer->owner().processUser(result);
+			show->show(Box(SelectFutureOwnerbox, peer, user, leave));
+		}
+	}).fail([=](const MTP::Error &error) {
+		*requestId = 0;
+		leave();
+	}).send();
+}
+
 Fn<void()> DeleteAndLeaveHandler(
 		not_null<Window::SessionController*> controller,
 		not_null<PeerData*> peer) {
@@ -4330,24 +4354,7 @@ Fn<void()> DeleteAndLeaveHandler(
 		const auto requestId = std::make_shared<mtpRequestId>(0);
 		const auto show = controller->uiShow();
 		const auto leaveAsCreator = [=](Fn<void()> leave) {
-			if (*requestId > 0) {
-				return;
-			}
-			*requestId = peer->session().api().request(
-				MTPmessages_GetFutureChatCreatorAfterLeave(
-					peer->input()
-			)).done([=](const MTPUser &result) {
-				*requestId = 0;
-				if (result.type() == mtpc_userEmpty) {
-					leave();
-				} else {
-					const auto user = peer->owner().processUser(result);
-					show->show(Box(SelectFutureOwnerbox, peer, user, leave));
-				}
-			}).fail([=](const MTP::Error &error) {
-				*requestId = 0;
-				leave();
-			}).send();
+			LeaveAsCreator(show, peer, requestId, leave);
 		};
 		return [=] {
 			if (controller->showFrozenError() || (*requestId > 0)) {

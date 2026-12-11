@@ -17,7 +17,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "boxes/share_box.h"
 #include "boxes/sticker_set_box.h"
 #include "boxes/stickers_box.h"
-#include "boxes/stickers_box.h"
 #include "chat_helpers/stickers_list_footer.h"
 #include "chat_helpers/stickers_lottie.h"
 #include "core/application.h"
@@ -30,9 +29,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_message_reactions.h"
 #include "data/data_peer_values.h"
 #include "data/data_session.h"
-#include "dialogs/ui/dialogs_layout.h"
 #include "editor/editor_weather.h"
-#include "inline_bots/inline_bot_result.h"
 #include "lang/lang_keys.h"
 #include "lottie/lottie_animation.h"
 #include "lottie/lottie_multi_player.h"
@@ -41,6 +38,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_session_settings.h"
 #include "media/clip/media_clip_reader.h"
 #include "menu/menu_send.h" // SendMenu::FillSendMenu
+#include "settings/sections/settings_stickers.h"
 #include "storage/storage_account.h"
 #include "ui/boxes/confirm_box.h"
 #include "ui/controls/tabbed_search.h"
@@ -60,7 +58,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "window/window_session_controller.h" // GifPauseReason.
 
 #include "styles/style_chat_helpers.h"
-#include "styles/style_menu_icons.h"
 #include "styles/style_window.h"
 
 #include <QtWidgets/QApplication>
@@ -340,16 +337,7 @@ StickersListWidget::StickersListWidget(
 		setupSearch();
 	}
 
-	_settings->addClickHandler([=] {
-		if (const auto window = _show->resolveWindow()) {
-			// While media viewer can't show StickersBox.
-			using Section = StickersBox::Section;
-			window->show(
-				Box<StickersBox>(_show, Section::Installed, _isMasks));
-			Core::App().hideMediaView();
-			Window::ActivateWindow(window);
-		}
-	});
+	_settings->addClickHandler([=] { openSettings(); });
 
 	session().downloaderTaskFinished(
 	) | rpl::on_next([=] {
@@ -368,6 +356,34 @@ StickersListWidget::StickersListWidget(
 	}, lifetime());
 
 	if (!_isEffects) {
+		session().data().stickers().setDeleted(
+		) | rpl::on_next([=](uint64 id) {
+			clearSelection();
+			const auto belongs = [=](not_null<DocumentData*> document) {
+				const auto sticker = document->sticker();
+				return sticker && sticker->set.id == id;
+			};
+			std::erase_if(_filteredStickers, belongs);
+			for (auto &[query, ids] : _searchSetsCache) {
+				std::erase(ids, id);
+			}
+			for (auto &[query, ids] : _searchStickersCache) {
+				std::erase_if(ids, [&](DocumentId documentId) {
+					return belongs(session().data().document(documentId));
+				});
+			}
+			const auto row = ranges::find(_officialSets, id, &Set::id);
+			if (row != end(_officialSets)) {
+				if (row - begin(_officialSets) < _featuredSetsCount) {
+					--_featuredSetsCount;
+				}
+				_officialSets.erase(row);
+			}
+			refreshStickers();
+			if (_section == Section::Search) {
+				refreshSearchRows();
+			}
+		}, lifetime());
 		session().data().stickers().recentUpdated(_isMasks
 			? Data::StickersType::Masks
 			: Data::StickersType::Stickers
@@ -458,17 +474,7 @@ object_ptr<TabbedSelector::InnerFooter> StickersListWidget::createFooter() {
 	}, _footer->lifetime());
 
 	_footer->openSettingsRequests(
-	) | rpl::on_next([=] {
-		const auto onlyFeatured = !_isMasks && _mySets.empty();
-		_show->showBox(Box<StickersBox>(
-			_show,
-			(onlyFeatured
-				? StickersBox::Section::Featured
-				: _isMasks
-				? StickersBox::Section::Masks
-				: StickersBox::Section::Installed),
-			onlyFeatured ? false : _isMasks));
-	}, _footer->lifetime());
+	) | rpl::on_next([=] { openSettings(); }, _footer->lifetime());
 
 	return result;
 }
@@ -1226,7 +1232,7 @@ int StickersListWidget::mediaButtonIndexAt(QPoint point) const {
 }
 
 void StickersListWidget::paintReactionButton(
-		Painter &p,
+		QPainter &p,
 		MediaButton &button,
 		QRect rect) {
 	auto hq = PainterHighQualityEnabler(p);
@@ -1318,7 +1324,7 @@ void StickersListWidget::checkWeatherSlide() {
 }
 
 void StickersListWidget::paintWeatherButton(
-		Painter &p,
+		QPainter &p,
 		MediaButton &button,
 		QRect rect) {
 	const auto &padding = st::stickersPhotoButtonPadding;
@@ -1375,7 +1381,8 @@ void StickersListWidget::paintWeatherButton(
 	const auto slide = float64(font->height);
 	if (animating) {
 		p.setOpacity(1. - progress);
-		p.drawTextLeft(
+		Ui::DrawTextLeft(
+			p,
 			textLeft,
 			textTop + int(slide * progress),
 			width(),
@@ -1383,7 +1390,8 @@ void StickersListWidget::paintWeatherButton(
 			button.slide->previousWidth);
 	}
 	p.setOpacity(animating ? progress : 1.);
-	p.drawTextLeft(
+	Ui::DrawTextLeft(
+		p,
 		textLeft,
 		textTop - int(animating ? (slide * (1. - progress)) : 0.),
 		width(),
@@ -1419,7 +1427,7 @@ void StickersListWidget::pickMediaButtonReaction(MediaButton &button) {
 	button.reaction = list[base::RandomIndex(list.size())].id;
 }
 
-void StickersListWidget::paintMediaButtons(Painter &p, QRect clip) {
+void StickersListWidget::paintMediaButtons(QPainter &p, QRect clip) {
 	if (!mediaButtonsRowHeight()) {
 		return;
 	}
@@ -1461,7 +1469,8 @@ void StickersListWidget::paintMediaButtons(Painter &p, QRect clip) {
 			+ st::stickersPhotoButtonIconSkip;
 		p.setFont(font);
 		p.setPen(st().textFg);
-		p.drawTextLeft(
+		Ui::DrawTextLeft(
+			p,
 			textLeft,
 			rect.y() + (rect.height() - font->height) / 2,
 			width(),
@@ -1855,7 +1864,7 @@ QRect StickersListWidget::stickerRect(int section, int sel) {
 }
 
 void StickersListWidget::paintEvent(QPaintEvent *e) {
-	Painter p(this);
+	auto p = QPainter(this);
 	auto clip = e->rect();
 	if (st().bg->c.alpha() > 0) {
 		p.fillRect(clip, st().bg);
@@ -1884,7 +1893,7 @@ void StickersListWidget::paintEvent(QPaintEvent *e) {
 	paintStickers(p, clip);
 }
 
-void StickersListWidget::paintSearchShortcuts(Painter &p, QRect clip) {
+void StickersListWidget::paintSearchShortcuts(QPainter &p, QRect clip) {
 	if (!searchShortcutsShown()
 		|| clip.bottom() < searchShortcutsTop()
 		|| clip.top() >= searchShortcutsTop() + searchShortcutsHeight()) {
@@ -1915,7 +1924,8 @@ void StickersListWidget::paintSearchShortcuts(Painter &p, QRect clip) {
 		}
 		p.setFont(font);
 		p.setPen(st().headerFg);
-		p.drawTextLeft(
+		Ui::DrawTextLeft(
+			p,
 			st().searchBackTextLeft,
 			back.y() + st().searchBackTextTop,
 			width(),
@@ -1976,7 +1986,8 @@ void StickersListWidget::paintSearchShortcuts(Painter &p, QRect clip) {
 			: (rect.x() + st().searchPackTextPadding);
 		p.setFont(st::normalFont);
 		p.setPen(st().textFg);
-		p.drawTextLeft(
+		Ui::DrawTextLeft(
+			p,
 			titleLeft,
 			rect.y() + st().searchPackTextTop,
 			width(),
@@ -1992,7 +2003,8 @@ void StickersListWidget::paintSearchShortcuts(Painter &p, QRect clip) {
 			+ st().searchPacksBottom;
 		p.setFont(st::emojiPanHeaderFont);
 		p.setPen(st().headerFg);
-		p.drawTextLeft(
+		Ui::DrawTextLeft(
+			p,
 			st().headerLeft - st().margin.left(),
 			top + st().searchResultsTextTop,
 			width(),
@@ -2001,7 +2013,7 @@ void StickersListWidget::paintSearchShortcuts(Painter &p, QRect clip) {
 }
 
 void StickersListWidget::paintSearchShortcutIcon(
-		Painter &p,
+		QPainter &p,
 		Set &set,
 		QRect rect) {
 	if (set.stickers.empty()) {
@@ -2023,7 +2035,7 @@ void StickersListWidget::paintSearchShortcutIcon(
 		(rect.height() - size.height()) / 2);
 	if (const auto image = media->getStickerSmall()) {
 		const auto pixmap = image->pixSingle(size, { .outer = size });
-		p.drawPixmapLeft(point, width(), pixmap);
+		Ui::DrawPixmapLeft(p, point, width(), pixmap);
 	} else {
 		PaintStickerThumbnailPath(
 			p,
@@ -2033,7 +2045,7 @@ void StickersListWidget::paintSearchShortcutIcon(
 	}
 }
 
-void StickersListWidget::paintStickers(Painter &p, QRect clip) {
+void StickersListWidget::paintStickers(QPainter &p, QRect clip) {
 	auto [fromColumn, toColumn] = Ui::RowsInRange(
 		clip.x() - stickersLeft(),
 		clip.x() + clip.width() - stickersLeft(),
@@ -2115,7 +2127,8 @@ void StickersListWidget::paintStickers(Painter &p, QRect clip) {
 					: st::stickersTrendingAdd;
 				p.setFont(st.style.font);
 				p.setPen(selected ? st.textFgOver : st.textFg);
-				p.drawTextLeft(
+				Ui::DrawTextLeft(
+					p,
 					add.x() - (st.width / 2),
 					add.y() + st.textTop,
 					width(),
@@ -2140,7 +2153,8 @@ void StickersListWidget::paintStickers(Painter &p, QRect clip) {
 			}
 			p.setFont(st::stickersTrendingHeaderFont);
 			p.setPen(st().trendingHeaderFg);
-			p.drawTextLeft(
+			Ui::DrawTextLeft(
+				p,
 				st().headerLeft - st().margin.left(),
 				info.top + st::stickersTrendingHeaderTop,
 				width(),
@@ -2152,7 +2166,7 @@ void StickersListWidget::paintStickers(Painter &p, QRect clip) {
 				p.setBrush(st().trendingUnreadFg);
 
 				{
-					PainterHighQualityEnabler hq(p);
+					auto hq = PainterHighQualityEnabler(p);
 					p.drawEllipse(
 						style::rtlrect(
 							st().headerLeft
@@ -2172,7 +2186,8 @@ void StickersListWidget::paintStickers(Painter &p, QRect clip) {
 				: tr::lng_contacts_loading(tr::now);
 			p.setFont(st::stickersTrendingSubheaderFont);
 			p.setPen(st().trendingSubheaderFg);
-			p.drawTextLeft(
+			Ui::DrawTextLeft(
+				p,
 				st().headerLeft - st().margin.left(),
 				info.top + st::stickersTrendingSubheaderTop,
 				width(),
@@ -2257,7 +2272,8 @@ void StickersListWidget::paintStickers(Painter &p, QRect clip) {
 			}
 			p.setFont(st::emojiPanHeaderFont);
 			p.setPen(st().headerFg);
-			p.drawTextLeft(
+			Ui::DrawTextLeft(
+				p,
 				st().headerLeft - st().margin.left(),
 				info.top + st().headerTop,
 				width(),
@@ -2432,7 +2448,7 @@ int StickersListWidget::megagroupSetInfoLeft() const {
 }
 
 void StickersListWidget::paintMegagroupEmptySet(
-		Painter &p,
+		QPainter &p,
 		int y,
 		bool buttonSelected) {
 	p.setPen(st().headerFg);
@@ -2454,7 +2470,8 @@ void StickersListWidget::paintMegagroupEmptySet(
 	p.setPen(buttonSelected
 		? st::stickerGroupCategoryAdd.textFgOver
 		: st::stickerGroupCategoryAdd.textFg);
-	p.drawTextLeft(
+	Ui::DrawTextLeft(
+		p,
 		button.x() - (st::stickerGroupCategoryAdd.width / 2),
 		button.y() + st::stickerGroupCategoryAdd.textTop,
 		width(),
@@ -2645,7 +2662,7 @@ QSize StickersListWidget::boundingBoxSize() const {
 }
 
 void StickersListWidget::paintSticker(
-		Painter &p,
+		QPainter &p,
 		Set &set,
 		int y,
 		int section,
@@ -2742,7 +2759,7 @@ void StickersListWidget::paintSticker(
 			}
 		} else if (image) {
 			const auto pixmap = image->pixSingle(size, { .outer = size });
-			p.drawPixmapLeft(ppos, width(), pixmap);
+			Ui::DrawPixmapLeft(p, ppos, width(), pixmap);
 			if (sticker.savedFrame.isNull()) {
 				sticker.savedFrame = pixmap.toImage().convertToFormat(
 					QImage::Format_ARGB32_Premultiplied);
@@ -3107,7 +3124,9 @@ base::unique_qptr<Ui::PopupMenu> StickersListWidget::fillContextMenu(
 	auto menu = base::make_unique_q<Ui::PopupMenu>(this, st().menu);
 
 	const auto document = set.stickers[sticker->index].document;
+	const auto fromSet = (set.set != nullptr);
 	const auto send = crl::guard(this, [=](Api::SendOptions options) {
+		options.fromStickerSet = fromSet;
 		_chosen.fire({
 			.document = document,
 			.options = options,
@@ -3365,9 +3384,10 @@ void StickersListWidget::mouseReleaseEvent(QMouseEvent *e) {
 				auto from = messageSentAnimationInfo(
 					sticker->section,
 					sticker->index,
-					document
-				);
-				auto options = Api::SendOptions();
+					document);
+				auto options = Api::SendOptions{
+					.fromStickerSet = (set.set != nullptr),
+				};
 				auto sendStickerCallback = crl::guard(
 					this,
 					[=, this]
@@ -3738,6 +3758,17 @@ void StickersListWidget::refreshSearchIndex() {
 		const auto string = set.title + ' ' + set.shortName;
 		const auto list = TextUtilities::PrepareSearchWords(string);
 		_searchIndex.emplace_back(set.id, list);
+	}
+}
+
+void StickersListWidget::openSettings() {
+	if (_isMasks) {
+		_show->showBox(
+			Box<StickersBox>(_show, StickersBox::Section::Masks, true));
+	} else if (const auto window = _show->resolveWindow()) {
+		window->showSettings(Settings::StickersId());
+		Core::App().hideMediaView();
+		Window::ActivateWindow(window);
 	}
 }
 
@@ -4575,38 +4606,10 @@ object_ptr<Ui::BoxContent> MakeConfirmRemoveSetBox(
 							MTP_string(set->shortName)))
 					).send();
 				}
-				auto writeRecent = false;
-				auto &recent = session->data().stickers().getRecentPack();
-				for (auto i = recent.begin(); i != recent.cend();) {
-					if (set->stickers.indexOf(i->first) >= 0) {
-						i = recent.erase(i);
-						writeRecent = true;
-					} else {
-						++i;
-					}
-				}
-				set->flags &= ~SetFlag::Installed;
-				set->installDate = TimeId(0);
-				auto &orderRef = (set->type() == Data::StickersType::Emoji)
-					? session->data().stickers().emojiSetsOrderRef()
-					: (set->type() == Data::StickersType::Masks)
-					? session->data().stickers().maskSetsOrderRef()
-					: session->data().stickers().setsOrderRef();
-				const auto removeIndex = orderRef.indexOf(setId);
-				if (removeIndex >= 0) {
-					orderRef.removeAt(removeIndex);
-				}
-				if (set->type() == Data::StickersType::Emoji) {
-					session->local().writeInstalledCustomEmoji();
-				} else if (set->type() == Data::StickersType::Masks) {
-					session->local().writeInstalledMasks();
-				} else {
-					session->local().writeInstalledStickers();
-				}
-				if (writeRecent) {
-					session->saveSettings();
-				}
-				session->data().stickers().notifyUpdated(set->type());
+				session->data().stickers().removeFromInstalled(
+					set->type(),
+					{ setId },
+					Data::Stickers::Removal::Uninstall);
 			}
 		},
 		.confirmText = tr::lng_stickers_remove_pack_confirm(),

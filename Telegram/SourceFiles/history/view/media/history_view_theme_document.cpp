@@ -270,7 +270,7 @@ QSize ThemeDocument::countCurrentSize(int newWidth) {
 	return { newWidth, newHeight };
 }
 
-void ThemeDocument::draw(Painter &p, const PaintContext &context) const {
+void ThemeDocument::draw(QPainter &p, const PaintContext &context) const {
 	if (width() < st::msgPadding.left() + st::msgPadding.right() + 1) return;
 
 	ensureDataMediaCreated();
@@ -313,7 +313,13 @@ void ThemeDocument::draw(Painter &p, const PaintContext &context) const {
 			Ui::FillRoundRect(p, style::rtlrect(statusX - st::msgDateImgPadding.x(), statusY - st::msgDateImgPadding.y(), statusW, statusH, width()), sti->msgDateImgBg, sti->msgDateImgBgCorners);
 			p.setFont(st::normalFont);
 			p.setPen(st->msgDateImgFg());
-			p.drawTextLeft(statusX, statusY, width(), _statusText, statusW - 2 * st::msgDateImgPadding.x());
+			Ui::DrawTextLeft(
+				p,
+				statusX,
+				statusY,
+				width(),
+				_statusText,
+				statusW - 2 * st::msgDateImgPadding.x());
 		}
 		if ((radial || (!loaded && !_data->loading()))
 			&& (_parent->context() != Context::MediaEditor)
@@ -337,7 +343,7 @@ void ThemeDocument::draw(Painter &p, const PaintContext &context) const {
 			p.setOpacity(radialOpacity * p.opacity());
 
 			{
-				PainterHighQualityEnabler hq(p);
+				auto hq = PainterHighQualityEnabler(p);
 				p.drawEllipse(inner);
 			}
 
@@ -631,7 +637,7 @@ ClickHandlerPtr ThemeDocumentBox::createViewLink() {
 }
 
 void ThemeDocumentBox::draw(
-		Painter &p,
+		QPainter &p,
 		const PaintContext &context,
 		const QRect &geometry) {
 	if (_preview) {
@@ -939,7 +945,7 @@ void GiftServiceBox::cacheUniqueBackground(int width, int height) {
 }
 
 void GiftServiceBox::draw(
-		Painter &p,
+		QPainter &p,
 		const PaintContext &context,
 		const QRect &geometry) {
 	cacheUniqueBackground(geometry.width(), geometry.height());

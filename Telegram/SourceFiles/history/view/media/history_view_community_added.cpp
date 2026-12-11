@@ -17,7 +17,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history_item.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
-#include "ui/text/text_utilities.h"
 #include "ui/dynamic_image.h"
 #include "ui/painter.h"
 #include "ui/userpic_view.h"
@@ -109,14 +108,14 @@ QImage CommunityServiceUserpic::image(int size) {
 		_frame.fill(Qt::transparent);
 
 		if (hasUserpic) {
-			auto p = Painter(&_frame);
+			auto p = QPainter(&_frame);
 			_community->paintUserpic(p, _subscribed->view, {
 				.position = QPoint(),
 				.size = size,
 				.shape = Ui::PeerUserpicShape::Forum,
 			});
 		} else {
-			auto p = Painter(&_frame);
+			auto p = QPainter(&_frame);
 			auto hq = PainterHighQualityEnabler(p);
 			const auto radius = size * Ui::ForumUserpicRadiusMultiplier();
 			p.setPen(Qt::NoPen);

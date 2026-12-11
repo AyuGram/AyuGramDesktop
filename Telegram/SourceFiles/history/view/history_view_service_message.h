@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "history/view/history_view_element.h"
 
+class QPainter;
 class HistoryItem;
 
 namespace Ui {
@@ -40,7 +41,7 @@ public:
 	int marginTop() const override;
 	int marginBottom() const override;
 	bool isHidden() const override;
-	void draw(Painter &p, const PaintContext &context) const override;
+	void draw(QPainter &p, PaintContext context) const override;
 	PointState pointState(QPoint point) const override;
 	TextState textState(
 		QPoint point,
@@ -64,7 +65,7 @@ public:
 	void animateReaction(Ui::ReactionFlyAnimationArgs &&args) override;
 
 private:
-	[[nodiscard]] QRect countGeometry() const;
+	[[nodiscard]] QRect countGeometry() const override;
 
 	QSize performCountOptimalSize() override;
 	QSize performCountCurrentSize(int newWidth) override;
@@ -77,21 +78,21 @@ int WideChatWidth();
 class ServiceMessagePainter {
 public:
 	static void PaintDate(
-		Painter &p,
+		QPainter &p,
 		not_null<const Ui::ChatStyle*> st,
 		const QDateTime &date,
 		int y,
 		int w,
 		bool chatWide);
 	static void PaintDate(
-		Painter &p,
+		QPainter &p,
 		not_null<const Ui::ChatStyle*> st,
 		const QString &dateText,
 		int y,
 		int w,
 		bool chatWide);
 	static void PaintDate(
-		Painter &p,
+		QPainter &p,
 		not_null<const Ui::ChatStyle*> st,
 		const QString &dateText,
 		int dateTextWidth,
@@ -99,7 +100,7 @@ public:
 		int w,
 		bool chatWide);
 	static void PaintDate(
-		Painter &p,
+		QPainter &p,
 		const style::color &bg,
 		const Ui::CornersPixmaps &corners,
 		const style::color &fg,
@@ -110,17 +111,17 @@ public:
 		bool chatWide);
 
 	static void PaintBubble(
-		Painter &p,
+		QPainter &p,
 		not_null<const Ui::ChatStyle*> st,
 		QRect rect);
 	static void PaintBubble(
-		Painter &p,
+		QPainter &p,
 		const style::color &bg,
 		const Ui::CornersPixmaps &corners,
 		QRect rect);
 
 	static void PaintComplexBubble(
-		Painter &p,
+		QPainter &p,
 		not_null<const Ui::ChatStyle*> st,
 		int left,
 		int width,
@@ -146,7 +147,7 @@ public:
 	~EmptyPainter();
 
 	void paint(
-		Painter &p,
+		QPainter &p,
 		not_null<const Ui::ChatStyle*> st,
 		int width,
 		int height);

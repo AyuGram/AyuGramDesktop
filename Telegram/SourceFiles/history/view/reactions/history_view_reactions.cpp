@@ -457,7 +457,7 @@ void InlineList::flipToRight() {
 }
 
 void InlineList::paint(
-		Painter &p,
+		QPainter &p,
 		const PaintContext &context,
 		int outerWidth,
 		const QRect &clip) const {
@@ -535,7 +535,16 @@ void InlineList::paint(
 				flipped ? 0 : bubbleSkip,
 				0,
 			});
-			paintSingleBg(p, fill, color, opacity);
+			p.setOpacity(opacity);
+			if (tags) {
+				paintTagBg(p, fill, color);
+			} else if (const auto radius = AyuUserpic::ComputeRadiusF(
+					fill.height()); radius * 2 < fill.height()) {
+				p.setBrush(color);
+				p.drawRoundedRect(fill, radius, radius);
+			} else {
+				st->paintReactionBackground(p, fill, color);
+			}
 			if (inbubble && !chosen) {
 				p.setOpacity(bubbleProgress);
 			}
@@ -710,18 +719,10 @@ void InlineList::validateTagBg(const QColor &color) const {
 	_tagBg = PrepareTagBg(color, anim::with_alpha(color, TagDotAlpha()));
 }
 
-void InlineList::paintSingleBg(
-		Painter &p,
+void InlineList::paintTagBg(
+		QPainter &p,
 		const QRect &fill,
-		const QColor &color,
-		float64 opacity) const {
-	p.setOpacity(opacity);
-	if (!areTags()) {
-		const auto radius = AyuUserpic::ComputeRadiusF(fill.height());
-		p.setBrush(color);
-		p.drawRoundedRect(fill, radius, radius);
-		return;
-	}
+		const QColor &color) const {
 	validateTagBg(color);
 	const auto ratio = style::DevicePixelRatio();
 	const auto left = st::reactionInlineTagLeftRadius;
@@ -855,7 +856,7 @@ void InlineList::resolveUserpicsImage(const Button &button) const {
 }
 
 void InlineList::paintCustomFrame(
-		Painter &p,
+		QPainter &p,
 		not_null<Ui::Text::CustomEmoji*> emoji,
 		QPoint innerTopLeft,
 		const PaintContext &context,

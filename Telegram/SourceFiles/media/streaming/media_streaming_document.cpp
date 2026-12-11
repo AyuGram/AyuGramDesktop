@@ -9,7 +9,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "data/data_document.h"
 #include "data/data_document_media.h"
-#include "data/data_file_origin.h"
 #include "data/data_photo.h"
 #include "data/data_session.h"
 #include "data/data_streaming.h"
@@ -249,16 +248,24 @@ bool Document::checkSwitchToLowerQuality() {
 
 void Document::handleError(Error &&error) {
 	if (_document) {
+		const auto failedVideo = (error == Error::NotStreamable)
+			&& (_document->isVideoFile() || _document->isAnimation());
 		if (error == Error::NotStreamable) {
 			_document->setNotSupportsStreaming();
 		} else if (error == Error::OpenFailed) {
 			_document->setInappPlaybackFailed();
-		} else if (error == Error::LoadFailed) {
+		}
+		if (failedVideo || error == Error::LoadFailed) {
 			// The reader keeps its error, so a retry needs a new one.
 			_document->owner().streaming().forgetFailed(
 				_document,
 				this,
-				_reader);
+				_reader,
+				failedVideo && !_document->loading());
+			if (failedVideo) {
+				_radial.stop(anim::type::instant);
+				_document->owner().requestDocumentViewRepaint(_document);
+			}
 		}
 	} else if (_photo) {
 		if (error == Error::NotStreamable || error == Error::OpenFailed) {
@@ -357,6 +364,9 @@ void Document::validateGoodThumbnail() {
 			}
 			if (bytes != "(failed)"_q) {
 				document->setGoodThumbnailChecked(true);
+			}
+			if (document->forbidsFileSave()) {
+				return;
 			}
 			document->owner().cache().putIfEmpty(
 				document->goodThumbnailCacheKey(),

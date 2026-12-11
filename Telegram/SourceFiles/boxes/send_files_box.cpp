@@ -14,6 +14,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "boxes/send_credits_box.h"
 #include "boxes/send_files_box_reply_header.h"
 #include "boxes/send_gif_with_caption_box.h"
+#include "chat_helpers/emoji_pack_source.h"
 #include "chat_helpers/emoji_suggestions_widget.h"
 #include "chat_helpers/field_autocomplete.h"
 #include "chat_helpers/message_field.h"
@@ -41,16 +42,13 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/view/history_view_schedule_box.h"
 #include "history/history_drag_area.h"
 #include "lang/lang_keys.h"
-#include "lottie/lottie_single_player.h"
 #include "main/main_app_config.h"
 #include "main/main_session.h"
 #include "main/main_session_settings.h"
 #include "mainwidget.h"
 #include "menu/menu_checked_action.h"
 #include "menu/menu_send.h"
-#include "mtproto/mtproto_config.h"
 #include "storage/localimageloader.h"
-#include "storage/localstorage.h"
 #include "storage/storage_folder_archive.h"
 #include "storage/storage_media_prepare.h"
 #include "ui/boxes/time_picker_box.h"
@@ -60,15 +58,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/controls/compose_ai_button_factory.h"
 #include "ui/controls/emoji_button.h"
 #include "ui/effects/scroll_content_shadow.h"
-#include "ui/text/format_values.h"
 #include "ui/text/text_utilities.h"
-#include "ui/toast/toast.h"
 #include "ui/widgets/fields/number_input.h"
 #include "ui/widgets/menu/menu_multiline_action.h"
 #include "ui/widgets/checkbox.h"
 #include "ui/widgets/popup_menu.h"
 #include "ui/widgets/scroll_area.h"
-#include "ui/grouped_layout.h"
 #include "ui/painter.h"
 #include "ui/ui_utility.h"
 #include "ui/vertical_list.h"
@@ -2596,7 +2591,7 @@ void SendFilesBox::setupEmojiPanel() {
 			&& !Data::AllowEmojiWithoutPremium(_toPeer, data.document)) {
 			ShowPremiumPreviewBox(_show, PremiumFeature::AnimatedEmoji);
 		} else {
-			Data::InsertCustomEmoji(_caption.data(), data.document);
+			ChatHelpers::InsertEmojiFromPicker(_caption.data(), data);
 		}
 	}, lifetime());
 
@@ -2820,11 +2815,12 @@ void SendFilesBox::paintEvent(QPaintEvent *e) {
 	BoxContent::paintEvent(e);
 
 	if (!_titleText.isEmpty()) {
-		Painter p(this);
+		auto p = QPainter(this);
 
 		p.setFont(st::boxTitleFont);
 		p.setPen(getDelegate()->style().title.textFg);
-		p.drawTextLeft(
+		Ui::DrawTextLeft(
+			p,
 			st::boxPhotoTitlePosition.x(),
 			st::boxTitlePosition.y() - st::boxTopMargin,
 			width(),
@@ -3026,6 +3022,8 @@ void SendFilesBox::send(
 			|| (_limits & SendFilesAllow::Videos);
 		Storage::ApplyModifications(_list, animated);
 		saveSendWaySettings(_wayRemember && _wayRemember->checked());
+		options.fromStickerSet = !_caption->isHidden()
+			&& ChatHelpers::HasEmojiFromPack(_caption.data());
 		options.invertCaption = _invertCaption;
 		options.price = hasPrice() ? _price.current() : 0;
 		if (options.price > 0) {

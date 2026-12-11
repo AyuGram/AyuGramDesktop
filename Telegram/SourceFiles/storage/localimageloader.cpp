@@ -30,11 +30,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "lottie/lottie_animation.h"
 #include "main/main_session.h"
 #include "mainwidget.h"
-#include "mainwindow.h"
 #include "media/audio/media_audio.h"
 #include "media/clip/media_clip_reader.h"
 #include "media/media_video_encode.h"
-#include "mtproto/facade.h"
 #include "storage/file_download.h"
 #include "storage/storage_folder_archive.h"
 #include "storage/storage_media_prepare.h"
@@ -938,7 +936,9 @@ void FileLoadTask::process(ProcessArgs &&args) {
 			fullimagebytes = fullimageformat = QByteArray();
 		}
 	}
-	_result->filesize = std::min(filesize, qint64(UINT_MAX));
+	_result->filesize = std::min(
+		filesize,
+		qint64(std::numeric_limits<uint32>::max()));
 
 	if (!filesize || filesize > kFileSizePremiumLimit) {
 		return;

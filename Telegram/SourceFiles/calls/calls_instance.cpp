@@ -24,8 +24,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/application.h"
 #include "core/core_settings.h"
 #include "data/data_changes.h"
-#include "data/data_channel.h"
-#include "data/data_chat.h"
 #include "data/data_group_call.h"
 #include "data/data_histories.h"
 #include "data/data_session.h"
@@ -44,10 +42,13 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "mtproto/mtproto_dh_utils.h"
 #include "platform/platform_specific.h"
 #include "ui/boxes/confirm_box.h"
-#include "ui/toast/toast.h"
 
 #include <tgcalls/VideoCaptureInterface.h>
 #include <tgcalls/StaticThreads.h>
+
+#include <QtCore/QVersionNumber>
+
+#include <opus.h>
 
 namespace Calls {
 namespace {
@@ -78,6 +79,24 @@ using GroupCallSound = GroupCall::Delegate::GroupCallSound;
 	return QDir(VoipModelsFolder()).entryInfoList(
 		QDir::Files,
 		QDir::Time);
+}
+
+[[nodiscard]] bool VoipModelsUsable() {
+	static const auto result = [] {
+		const auto version = QString::fromLatin1(opus_get_version_string());
+		// The models are DRED weights, other versions use another format.
+		const auto number = QVersionNumber::fromString(
+			version.section(' ', 1));
+		const auto usable = (opus_dred_get_size() > 0)
+			&& (number.majorVersion() == 1)
+			&& (number.minorVersion() == 6);
+		if (!usable) {
+			LOG(("Calls Info: No Opus DRED in %1, skipping VoIP models."
+				).arg(version));
+		}
+		return usable;
+	}();
+	return result;
 }
 
 [[nodiscard]] QString FindVoipModel() {
@@ -225,7 +244,7 @@ Instance::Instance()
 , _cachedDhConfig(std::make_unique<DhConfig>())
 , _chooseJoinAs(std::make_unique<Group::ChooseJoinAsProcess>())
 , _startWithRtmp(std::make_unique<Group::StartRtmpProcess>())
-, _voipModelPath(FindVoipModel())
+, _voipModelPath(VoipModelsUsable() ? FindVoipModel() : QString())
 , _voipModelsTimer([=] {
 	if (const auto session = Core::App().maybePrimarySession()) {
 		requestVoipModels(session);
@@ -264,8 +283,10 @@ void Instance::startOutgoingCall(
 			user->name())));
 		return;
 	}
-	requestPermissionsOrFail(crl::guard(this, [=] {
-		if (activateCurrentCall()
+	const auto session = &user->session();
+	requestPermissionsOrFail(crl::guard(session, [=] {
+		if (session->account().maybeSession() != session
+			|| activateCurrentCall()
 			|| (!args.isConfirmed && activateUnconfirmedCall(user))) {
 			return;
 		}
@@ -702,6 +723,9 @@ bool Instance::waitForVoipModel(
 }
 
 void Instance::requestVoipModels(not_null<Main::Session*> session) {
+	if (!VoipModelsUsable()) {
+		return;
+	}
 	_voipModelsTimer.callOnce(kDailyRefreshTimeout, Qt::PreciseTimer);
 	_voipModelsRequestId = session->api().request(
 		MTPmessages_GetVoipModels(MTP_int(kVoipModelsVersion))
@@ -847,21 +871,13 @@ void Instance::showInfoPanel(not_null<GroupCall*> call) {
 }
 
 FnMut<void()> Instance::addAsyncWaiter() {
-	auto semaphore = std::make_unique<crl::semaphore>();
-	const auto raw = semaphore.get();
+	const auto semaphore = std::make_shared<crl::semaphore>();
 	const auto weak = base::make_weak(this);
-	_asyncWaiters.emplace(std::move(semaphore));
-	return [raw, weak] {
-		raw->release();
-		crl::on_main(weak, [raw, weak] {
-			auto &waiters = weak->_asyncWaiters;
-			auto wrapped = std::unique_ptr<crl::semaphore>(raw);
-			const auto i = waiters.find(wrapped);
-			wrapped.release();
-
-			if (i != end(waiters)) {
-				waiters.erase(i);
-			}
+	_asyncWaiters.emplace(semaphore);
+	return [semaphore, weak] {
+		semaphore->release();
+		crl::on_main(weak, [semaphore, weak] {
+			weak->_asyncWaiters.remove(semaphore);
 		});
 	};
 }
@@ -1250,7 +1266,8 @@ std::shared_ptr<tgcalls::VideoCaptureInterface> Instance::getVideoCapture(
 	auto result = std::shared_ptr<tgcalls::VideoCaptureInterface>(
 		tgcalls::VideoCaptureInterface::Create(
 			tgcalls::StaticThreads::getThreads(),
-			startDeviceId.toStdString()));
+			startDeviceId.toStdString(),
+			isScreenCapture));
 	_videoCapture = result;
 	return result;
 }
@@ -1376,7 +1393,6 @@ void Instance::showConferenceInvite(
 	const auto media = item ? item->media() : nullptr;
 	const auto call = media ? media->call() : nullptr;
 	const auto conferenceId = call ? call->conferenceId : 0;
-	const auto video = call->video;
 	if (!conferenceId
 		|| call->state != Data::CallState::Invitation
 		|| user->isSelf()
@@ -1405,6 +1421,7 @@ void Instance::showConferenceInvite(
 		LOG(("Ignoring too old conference call invitation."));
 	} else {
 		const auto delegate = _delegate.get();
+		const auto video = call->video;
 		auto call = std::make_unique<Call>(
 			delegate,
 			user,

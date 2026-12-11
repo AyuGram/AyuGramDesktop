@@ -215,6 +215,8 @@ public:
 	}
 
 	void setMuted(bool mute);
+	void setPlaybackVolume(int percent);
+	[[nodiscard]] int playbackVolume() const;
 	[[nodiscard]] bool muted() const {
 		return _muted.current();
 	}
@@ -390,11 +392,14 @@ private:
 	bool _videoCaptureIsScreencast = false;
 	bool _screenWithAudio = false;
 	uint32 _screenGeneration = 0;
+	uint32 _screenToggleGeneration = 0;
 	std::unique_ptr<Webrtc::SystemAudioCapture> _systemAudioCapture;
 	const std::unique_ptr<Webrtc::VideoTrack> _videoIncoming;
 	const std::unique_ptr<Webrtc::VideoTrack> _videoOutgoing;
 
 	std::unique_ptr<Media::Audio::Track> _waitingTrack;
+
+	int _playbackVolume = 100;
 
 	rpl::lifetime _instanceLifetime;
 	rpl::lifetime _lifetime;

@@ -28,20 +28,16 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/core_settings.h"
 #include "data/data_changes.h"
 #include "data/data_cloud_file.h"
-#include "data/data_file_origin.h"
 #include "data/data_photo.h"
-#include "data/data_photo_media.h"
 #include "data/data_session.h"
 #include "data/data_user.h"
 #include "lang/lang_keys.h"
 #include "main/session/session_show.h"
 #include "main/main_session.h"
 #include "media/streaming/media_streaming_utility.h"
-#include "platform/platform_specific.h"
 #include "ui/controls/call_button.h"
-#include "ui/gl/gl_shader.h"
+#include "ui/controls/menu_volume_item.h"
 #include "ui/gl/gl_surface.h"
-#include "ui/image/image.h"
 #include "ui/layers/generic_box.h"
 #include "ui/layers/layer_manager.h"
 #include "ui/platform/ui_platform_utility.h"
@@ -52,12 +48,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/widgets/labels.h"
 #include "ui/widgets/popup_menu.h"
 #include "ui/widgets/rp_window.h"
-#include "ui/widgets/shadow.h"
 #include "ui/widgets/tooltip.h"
 #include "ui/wrap/fade_wrap.h"
 #include "ui/wrap/padding_wrap.h"
-#include "ui/emoji_config.h"
-#include "ui/empty_userpic.h"
 #include "ui/integration.h"
 #include "ui/painter.h"
 #include "ui/rect.h"
@@ -1131,6 +1124,16 @@ void Panel::showDevicesMenu(
 		&Core::App().mediaDevices(),
 		std::move(types),
 		chosen);
+	if (button == _audioDeviceToggle && !_call->conferenceInvite()) {
+		_devicesMenu->addSeparator();
+		Ui::AddVolumeAction(
+			_devicesMenu.get(),
+			_call->playbackVolume() / 200.,
+			crl::guard(_call, [call = _call](float64 value) {
+				call->setPlaybackVolume(base::SafeRound(value * 200));
+			}),
+			_devicesMenu->st().menu);
+	}
 	_devicesMenu->setForcedVerticalOrigin(
 		Ui::PopupMenu::VerticalOrigin::Bottom);
 	_devicesMenu->popup(button->mapToGlobal(QPoint())

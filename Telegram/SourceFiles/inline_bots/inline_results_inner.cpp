@@ -27,16 +27,15 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "mainwindow.h"
 #include "menu/menu_send.h" // SendMenu::FillSendMenu
 #include "ui/effects/path_shift_gradient.h"
-#include "ui/text/text_utilities.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/labels.h"
 #include "ui/widgets/popup_menu.h"
-#include "ui/painter.h"
 #include "ui/ui_utility.h"
 #include "window/window_session_controller.h"
 
 #include "styles/style_chat_helpers.h"
 
+#include <QtGui/QPainter>
 #include <QtWidgets/QApplication>
 
 namespace InlineBots {
@@ -212,7 +211,7 @@ void Inner::resizeEvent(QResizeEvent *e) {
 }
 
 void Inner::paintEvent(QPaintEvent *e) {
-	Painter p(this);
+	auto p = QPainter(this);
 	QRect r = e ? e->rect() : rect();
 	if (r != rect()) {
 		p.setClipRect(r);
@@ -222,7 +221,7 @@ void Inner::paintEvent(QPaintEvent *e) {
 	paintInlineItems(p, r);
 }
 
-void Inner::paintInlineItems(Painter &p, const QRect &r) {
+void Inner::paintInlineItems(QPainter &p, const QRect &r) {
 	if (_restrictedLabel) {
 		return;
 	}

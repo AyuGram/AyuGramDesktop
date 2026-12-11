@@ -15,6 +15,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/grouped_layout.h"
 #include "ui/round_rect.h"
 
+class QPainter;
+
 namespace style {
 struct ComposeControls;
 } // namespace style
@@ -38,6 +40,8 @@ public:
 		Fn<void()> editCallback,
 		Fn<void()> deleteCallback);
 
+	void setReorderOnly();
+	void setAlbumImage(QImage image);
 	void moveToLayout(const GroupMediaLayout &layout);
 	void animateLayoutToInitial();
 	void resetLayoutAnimation();
@@ -62,12 +66,12 @@ public:
 		float64 moveProgress,
 		bool showHighQualityBadge);
 	void paintPhoto(
-		Painter &p,
+		QPainter &p,
 		int left,
 		int top,
 		int outerWidth,
 		bool showHighQualityBadge);
-	void paintFile(Painter &p, int left, int top, int outerWidth);
+	void paintFile(QPainter &p, int left, int top, int outerWidth);
 
 	[[nodiscard]] QRect geometry() const;
 	[[nodiscard]] bool containsPoint(QPoint position) const;
@@ -91,6 +95,7 @@ public:
 	static constexpr auto kShrinkDuration = crl::time(150);
 
 private:
+	void prepareAlbumImage();
 	QRect countRealGeometry() const;
 	QRect countCurrentGeometry(float64 progress) const;
 	void prepareCache(QSize size, int shrink);
@@ -105,7 +110,8 @@ private:
 	const style::ComposeControls &_st;
 	GroupMediaLayout _layout;
 	std::optional<QRect> _animateFromGeometry;
-	const QImage _fullPreview;
+	QImage _fullPreview;
+	bool _reorderOnly = false;
 	const int _shrinkSize;
 	const bool _isPhoto;
 	const bool _isVideo;

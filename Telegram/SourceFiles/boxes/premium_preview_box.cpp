@@ -20,7 +20,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_streaming.h"
 #include "history/view/media/history_view_sticker.h"
 #include "history/view/history_view_element.h"
-#include "info/profile/info_profile_icon.h"
 #include "lang/lang_keys.h"
 #include "lottie/lottie_single_player.h"
 #include "main/main_domain.h" // kMaxAccounts
@@ -31,14 +30,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "settings/sections/settings_premium.h"
 #include "ui/boxes/confirm_box.h"
 #include "ui/chat/chat_style.h"
-#include "ui/chat/chat_theme.h"
 #include "ui/controls/feature_list.h"
 #include "ui/effects/gradient.h"
 #include "ui/effects/path_shift_gradient.h"
 #include "ui/effects/premium_graphics.h"
 #include "ui/effects/premium_promo_particles.h"
 #include "ui/layers/generic_box.h"
-#include "ui/text/text.h"
 #include "ui/text/text_utilities.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/gradient_round_button.h"
@@ -48,7 +45,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/vertical_list.h"
 #include "window/window_session_controller.h"
 
-#include "styles/style_calls.h"
 #include "styles/style_credits.h" // upgradeGiftSubtext
 #include "styles/style_info.h" // infoStarsUnderstood
 #include "styles/style_layers.h"
@@ -1751,7 +1747,7 @@ void UpgradedStoriesPreviewBox(
 		.icon = &st::settingsStoriesIconViews,
 	});
 	entries.push_back({
-		.title = tr::lng_premium_stories_subtitle_expiration(),
+		.title = tr::lng_premium_stories_subtitle_period(),
 		.about = tr::lng_premium_stories_about_expiration(WithEntities),
 		.icon = &st::settingsStoriesIconExpiration,
 	});
@@ -1761,12 +1757,12 @@ void UpgradedStoriesPreviewBox(
 		.icon = &st::settingsStoriesIconDownload,
 	});
 	entries.push_back({
-		.title = tr::lng_premium_stories_subtitle_caption(),
+		.title = tr::lng_premium_stories_subtitle_longer_captions(),
 		.about = tr::lng_premium_stories_about_caption(WithEntities),
 		.icon = &st::settingsStoriesIconCaption,
 	});
 	entries.push_back({
-		.title = tr::lng_premium_stories_subtitle_links(),
+		.title = tr::lng_premium_stories_subtitle_caption_formatting(),
 		.about = tr::lng_premium_stories_about_links(WithEntities),
 		.icon = &st::settingsStoriesIconLinks,
 	});
@@ -1775,12 +1771,6 @@ void UpgradedStoriesPreviewBox(
 		? st::storiesPremiumPreviewLimits
 		: st::defaultPremiumLimits;
 	Ui::Premium::ShowListBox(box, listStyle, std::move(entries));
-
-	Ui::AddDividerText(
-		box->verticalLayout(),
-		tr::lng_premium_stories_about_mobile(),
-		st::defaultBoxDividerLabelPadding,
-		dark ? st::groupCallDividerLabel : st::defaultDividerLabel);
 }
 
 void TelegramBusinessPreviewBox(

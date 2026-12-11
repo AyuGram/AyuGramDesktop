@@ -43,18 +43,15 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "info/info_memento.h"
 #include "info/info_wrap_widget.h"
 #include "inline_bots/bot_attach_web_view.h"
-#include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "settings/sections/settings_premium.h"
 #include "settings/settings_common.h"
 #include "settings/settings_credits_graphics.h"
-#include "storage/storage_shared_media.h"
 #include "ui/boxes/confirm_box.h"
 #include "ui/controls/swipe_handler.h"
-#include "ui/effects/loading_element.h"
 #include "ui/effects/ripple_animation.h"
+#include "ui/effects/skeleton_rows.h"
 #include "ui/effects/slide_animation.h"
-#include "ui/text/custom_emoji_helper.h"
 #include "ui/text/custom_emoji_text_badge.h"
 #include "ui/text/text_utilities.h"
 #include "ui/toast/toast.h"
@@ -167,7 +164,7 @@ public:
 	QSize rightActionSize() const override;
 	QMargins rightActionMargins() const override;
 	void rightActionPaint(
-		Painter &p,
+		QPainter &p,
 		int x,
 		int y,
 		int outerWidth,
@@ -409,7 +406,7 @@ QMargins RecentRow::rightActionMargins() const {
 }
 
 void RecentRow::rightActionPaint(
-		Painter &p,
+		QPainter &p,
 		int x,
 		int y,
 		int outerWidth,
@@ -2038,7 +2035,7 @@ void Suggestions::setupApps() {
 	const auto loadingRows = _appsContent->add(
 		object_ptr<Ui::SlideWrap<Ui::RpWidget>>(
 			_appsContent,
-			Ui::CreateLoadingPeerListItemWidget(
+			Ui::Skeleton::CreatePeerRows(
 				_appsContent,
 				st::recentPeersList.item,
 				2,

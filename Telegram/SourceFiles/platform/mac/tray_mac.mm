@@ -139,8 +139,8 @@ void PlaceCounter(
 	img.setDevicePixelRatio(1.);
 
 	{
-		Painter p(&img);
-		PainterHighQualityEnabler hq(p);
+		auto p = QPainter(&img);
+		auto hq = PainterHighQualityEnabler(p);
 
 		const auto cnt = (count < 100)
 			? QString("%1").arg(count)

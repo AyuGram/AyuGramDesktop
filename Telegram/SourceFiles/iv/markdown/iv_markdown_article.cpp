@@ -30,6 +30,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_iv.h"
 #include "styles/style_widgets.h"
 
+#include <QtGui/QPainter>
 #include <algorithm>
 #include <limits>
 #include <map>
@@ -252,7 +253,7 @@ void HarvestCachedTextLeafs(
 				ListMarkerText(prepared),
 				st.body,
 				PlainTextMinResizeWidth(st.body),
-				false),
+				rtl),
 			&block->marker);
 	}
 
@@ -3779,7 +3780,7 @@ public:
 
 	void setVisibleTopBottom(int visibleTop, int visibleBottom);
 
-	void paint(Painter &p, const MarkdownArticlePaintContext &context);
+	void paint(QPainter &p, const MarkdownArticlePaintContext &context);
 
 	[[nodiscard]] MarkdownArticleHitTestResult hitTest(
 		QPoint point,
@@ -4597,7 +4598,7 @@ void MarkdownArticle::Impl::setVisibleTopBottom(int visibleTop, int visibleBotto
 }
 
 void MarkdownArticle::Impl::paint(
-		Painter &p,
+		QPainter &p,
 		const MarkdownArticlePaintContext &context) {
 	const auto &st = layoutStyle();
 	auto local = context;
@@ -4638,8 +4639,7 @@ void MarkdownArticle::Impl::paint(
 	} else if (!_revealLineCounts.counts.empty()) {
 		_revealLineCounts = {};
 	}
-	const auto &previousTextPalette = p.textPalette();
-	p.setTextPalette(textPalette);
+	local.textPalette = &textPalette;
 	PaintBlocks(
 		p,
 		_blocks,
@@ -4650,7 +4650,6 @@ void MarkdownArticle::Impl::paint(
 		std::max(_width, 1),
 		st,
 		local);
-	p.setTextPalette(previousTextPalette);
 	_retainedBlocks.clear();
 	_blocksPainted = true;
 }
@@ -7072,7 +7071,7 @@ void MarkdownArticle::setVisibleTopBottom(int visibleTop, int visibleBottom) {
 }
 
 void MarkdownArticle::paint(
-		Painter &p,
+		QPainter &p,
 		const MarkdownArticlePaintContext &context) const {
 	_impl->paint(p, context);
 }

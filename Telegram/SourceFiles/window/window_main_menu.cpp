@@ -21,7 +21,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/click_handler_types.h"
 #include "core/update_channel.h"
 #include "data/data_changes.h"
-#include "data/data_document_media.h"
 #include "data/data_folder.h"
 #include "data/data_group_call.h"
 #include "data/data_session.h"
@@ -29,7 +28,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_user.h"
 #include "info/profile/info_profile_badge.h"
 #include "info/profile/info_profile_emoji_status_panel.h"
-#include "info/profile/info_profile_icon.h"
 #include "info/stories/info_stories_widget.h"
 #include "info/info_memento.h"
 #include "lang/lang_keys.h"
@@ -38,7 +36,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_domain.h"
 #include "main/main_session.h"
 #include "main/main_session_settings.h"
-#include "mtproto/mtproto_config.h"
 #include "settings/sections/settings_advanced.h"
 #include "settings/sections/settings_calls.h"
 #include "settings/sections/settings_information.h"
@@ -46,21 +43,19 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "storage/localstorage.h"
 #include "storage/storage_account.h"
 #include "support/support_templates.h"
-#include "tde2e/tde2e_api.h"
-#include "tde2e/tde2e_integration.h"
 #include "ui/boxes/confirm_box.h"
-#include "ui/chat/chat_theme.h"
+#include "ui/controls/button_context_menu.h"
 #include "ui/controls/swipe_handler.h"
 #include "ui/controls/userpic_button.h"
 #include "ui/effects/snowflakes.h"
 #include "ui/effects/toggle_arrow.h"
 #include "ui/text/text_options.h"
-#include "ui/text/text_utilities.h"
 #include "ui/widgets/menu/menu_add_action_callback_factory.h"
 #include "ui/widgets/popup_menu.h"
 #include "ui/widgets/scroll_area.h"
 #include "ui/widgets/shadow.h"
 #include "ui/wrap/slide_wrap.h"
+#include "ui/delayed_activation.h"
 #include "ui/new_badges.h"
 #include "ui/painter.h"
 #include "ui/ui_utility.h"
@@ -80,11 +75,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_window.h"
 #include "styles/style_window_main_menu.h"
 
-#include <QtGui/QWindow>
-#include <QtGui/QScreen>
-
-#include <QtGui/QGuiApplication>
 #include <QtGui/QClipboard>
+#include <QtGui/QGuiApplication>
+#include <QtGui/QScreen>
+#include <QtGui/QWindow>
 
 // AyuGram includes
 #include "ayu/ayu_settings.h"
@@ -137,7 +131,7 @@ public:
 
 private:
 	void paintEvent(QPaintEvent *e) override;
-	void paintUnreadBadge(Painter &p);
+	void paintUnreadBadge(QPainter &p);
 
 	void validateUnreadBadge();
 	[[nodiscard]] QString computeUnreadBadge() const;
@@ -199,7 +193,7 @@ MainMenu::ToggleAccountsButton::ToggleAccountsButton(
 }
 
 void MainMenu::ToggleAccountsButton::paintEvent(QPaintEvent *e) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 
 	const auto path = Ui::ToggleUpDownArrowPath(
 		0. + width() - st::mainMenuTogglePosition.x(),
@@ -214,7 +208,7 @@ void MainMenu::ToggleAccountsButton::paintEvent(QPaintEvent *e) {
 	paintUnreadBadge(p);
 }
 
-void MainMenu::ToggleAccountsButton::paintUnreadBadge(Painter &p) {
+void MainMenu::ToggleAccountsButton::paintUnreadBadge(QPainter &p) {
 	const auto progress = 1. - _toggledAnimation.value(_toggled ? 1. : 0.);
 	if (!progress) {
 		return;
@@ -277,7 +271,7 @@ MainMenu::ResetScaleButton::ResetScaleButton(QWidget *parent)
 }
 
 void MainMenu::ResetScaleButton::paintEvent(QPaintEvent *e) {
-	Painter p(this);
+	auto p = QPainter(this);
 
 	const auto innerHeight = st::mainMenuCloudSize;
 	const auto radius = innerHeight / 2;
@@ -464,7 +458,7 @@ MainMenu::MainMenu(
 			}, snowRaw->lifetime());
 			snowRaw->paintRequest(
 			) | rpl::on_next([=](const QRect &r) {
-				auto p = Painter(snowRaw);
+				auto p = QPainter(snowRaw);
 				p.fillRect(r, st::mainMenuBg);
 				drawName(p);
 				snow->paint(p, snowRaw->rect());
@@ -715,7 +709,9 @@ void MainMenu::setupMenu() {
 	const auto addBadgedAction = [&](
 			rpl::producer<QString> text,
 			IconDescriptor &&descriptor,
-			rpl::producer<bool> shown) {
+			rpl::producer<bool> shown,
+			QDate firstPublicReleaseDateWithBadge,
+			int badgeExtraDays = 0) {
 		const auto result = _menu->add(
 			object_ptr<Ui::SlideWrap<Ui::SettingsButton>>(
 				_menu,
@@ -727,7 +723,9 @@ void MainMenu::setupMenu() {
 		Ui::NewBadge::AddAfterButtonText(
 			result->entity(),
 			std::move(text),
-			st::mainMenuButton);
+			st::mainMenuButton,
+			firstPublicReleaseDateWithBadge,
+			badgeExtraDays);
 		result->toggleOn(std::move(shown));
 		result->finishAnimating();
 		return result->entity();
@@ -801,19 +799,41 @@ void MainMenu::setupMenu() {
 			session->appConfig().value(
 			) | rpl::map([=] {
 				return session->appConfig().walletAvailable();
-			}) | rpl::distinct_until_changed()
+			}) | rpl::distinct_until_changed(),
+			QDate(2026, 10, 9),
+			14
 		)->setClickedCallback([=] {
 			controller->window().hideSettingsAndLayer();
 			Wallet::ShowWallet(session);
 		});
-		addBadgedAction(
+		const auto showNews = [=](Qt::KeyboardModifiers modifiers) {
+			controller->window().hideSettingsAndLayer();
+			if (!(modifiers & Qt::ControlModifier)) {
+				controller->openNews();
+			} else if (Api::NewsAvailable(session)) {
+				controller->showInNewWindow(Window::SeparateId(
+					Window::SeparateType::News,
+					session));
+			}
+			controller->removeLayerBlackout();
+		};
+		const auto news = addBadgedAction(
 			tr::lng_menu_news(),
 			{ &st::menuIconNews },
-			Api::NewsAvailableValue(session)
-		)->setClickedCallback([=] {
-			controller->window().hideSettingsAndLayer();
-			controller->openNews();
-			controller->removeLayerBlackout();
+			Api::NewsAvailableValue(session),
+			QDate(2026, 12, 3));
+		news->setClickedCallback([=] {
+			showNews(news->clickModifiers());
+		});
+		Ui::SetupButtonContextMenu(news, &st::popupMenuWithIcons, [=](
+				not_null<Ui::PopupMenu*> menu) {
+			menu->addAction(
+				tr::lng_context_new_window(tr::now),
+				[=] {
+					Ui::PreventDelayedActivation();
+					showNews(Qt::ControlModifier);
+				},
+				&st::menuIconNewWindow);
 		});
 
 		if (settings.showLReadToggleInDrawer()) {
@@ -1059,7 +1079,7 @@ void MainMenu::hideEvent(QHideEvent *e) {
 }
 
 void MainMenu::paintEvent(QPaintEvent *e) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 	const auto clip = e->rect();
 	const auto cover = QRect(0, 0, width(), st::mainMenuCoverHeight);
 
@@ -1069,7 +1089,7 @@ void MainMenu::paintEvent(QPaintEvent *e) {
 	}
 }
 
-void MainMenu::drawName(Painter &p) {
+void MainMenu::drawName(QPainter &p) {
 	const auto widthText = width()
 		- st::mainMenuCoverNameLeft
 		- _toggleAccounts->rightSkip();

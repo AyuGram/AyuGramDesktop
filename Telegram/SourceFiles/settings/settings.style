@@ -41,6 +41,10 @@ settingsButtonNoIconLocked: SettingsButton(settingsButtonNoIcon) {
 }
 settingsButtonActive: SettingsButton(infoMainButton, settingsButton) {
 }
+settingsStickerPackCreate: SettingsButton(settingsButtonActive) {
+	padding: margins(66px, 10px, 22px, 10px);
+	iconLeft: 22px;
+}
 settingsAttentionButton: SettingsButton(settingsButtonNoIcon) {
 	textFg: attentionButtonFg;
 	textFgOver: attentionButtonFgOver;
@@ -113,6 +117,8 @@ settingsUpdateState: FlatLabel(defaultFlatLabel) {
 settingsUpdate: SettingsButton(infoMainButton, settingsButtonNoIcon) {
 }
 settingsUpdateStatePosition: point(22px, 29px);
+
+settingsAccountNotificationsMuted: icon {{ "settings/account_notifications_muted-9x9", dialogsUnreadBgMuted }};
 
 settingsIconInterfaceScale: icon {{ "settings/interface_scale", settingsIconFg }};
 
@@ -561,6 +567,7 @@ settingsNotificationType: SettingsButton(settingsButton) {
 	height: 40px;
 	padding: margins(60px, 4px, 22px, 4px);
 }
+settingsNotificationToggleTextSkip: 6px;
 settingsNotificationTypeDetails: FlatLabel(defaultFlatLabel) {
 	textFg: windowSubTextFg;
 }
@@ -738,6 +745,19 @@ settingsGiftIconEmoji: IconEmoji {
 settingsCreditsButton: SettingsButton(settingsButton) {
 	padding: margins(62px, 8px, 22px, 8px);
 }
+settingsStickerTabsTopSkip: 4px;
+settingsStickersTrending: icon {{ "settings/stickers_trending-24x24", menuIconColor }};
+settingsEmojiCreated: icon {{ "settings/emoji_created-24x24", menuIconColor }};
+settingsEmojiArchived: icon {{ "settings/emoji_archived-24x24", menuIconColor }};
+settingsStickersArchived: icon {{ "settings/stickers_archived", menuIconColor }};
+settingsStickersEmoji: icon {{ "settings/stickers_emoji-24x24", menuIconColor }};
+settingsStickerSuggestionsMenuShift: 3px;
+settingsStickerPackSearchMargins: margins(14px, 8px, 14px, 8px);
+settingsTrendingStickerPackPadding: 14px;
+settingsTrendingEmojiPackMaxCell: 40px;
+settingsTrendingStickerPackMaxCell: 74px;
+settingsTrendingStickerPackCellPadding: 5px;
+
 settingsButtonIconGift: icon {{ "settings/gift", menuIconColor }};
 settingsButtonIconEarn: icon {{ "settings/earn", menuIconColor }};
 

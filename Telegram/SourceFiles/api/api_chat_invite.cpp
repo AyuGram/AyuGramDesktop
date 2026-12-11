@@ -31,10 +31,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/effects/premium_graphics.h"
 #include "ui/effects/premium_stars_colored.h"
 #include "ui/layers/generic_box.h"
-#include "ui/text/text_utilities.h"
-#include "ui/toast/toast.h"
 #include "ui/empty_userpic.h"
-#include "ui/painter.h"
 #include "ui/rect.h"
 #include "ui/vertical_list.h"
 #include "window/window_session_controller.h"
@@ -45,6 +42,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_credits.h"
 #include "styles/style_info.h"
 #include "styles/style_layers.h"
+
+#include <QtGui/QPainter>
 
 namespace Api {
 
@@ -606,7 +605,7 @@ void ConfirmInviteBox(
 
 		rawStrip->paintRequest(
 		) | rpl::on_next([=] {
-			auto p = Painter(rawStrip);
+			auto p = QPainter(rawStrip);
 			const auto total = int(state->participants.size());
 			const auto totalWidth = total * userWidth;
 			auto left = (rawStrip->width() - totalWidth) / 2;

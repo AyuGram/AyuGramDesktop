@@ -36,6 +36,22 @@ def run(payload):
 
 
 class EditHook(unittest.TestCase):
+    def test_qtimer_requires_base_timer(self):
+        for source in ("QTimer timer;", "QTimer::singleShot(0, callback);",
+                "#include <QtCore/QTimer>", '#include "QtCore/QTimer"'):
+            with self.subTest(source=source):
+                code, why = edit(source)
+                self.assertEqual(code, 2, why)
+                self.assertIn("use base::Timer from base/timer.h", why)
+
+    def test_qtimer_mentions_and_other_types_pass(self):
+        source = ('auto name = R"(QTimer)";\n'
+            'auto message = "QTimer";\n'
+            '// #include "QTimer"\n'
+            'QTimerEvent *event;\n'
+            'base::Timer timer;\n')
+        self.assertEqual(edit(source)[0], 0)
+
     def test_one_line_comment_passes(self):
         self.assertEqual(edit("// the server rejects more\n++count;\n")[0], 0)
 
@@ -146,6 +162,7 @@ class CallLayoutFix(unittest.TestCase):
     def test_fix_orders_whole_include_groups_and_preserves_crlf(self):
         original = (
             b'#include "panel.h"\r\n\r\n'
+            b'#include <QtGui/QScreen>\r\n'
             b'#include "data/data_user.h"\r\n'
             b'#include "styles/style_panel.h"\r\n'
             b'#include "data/stickers/z.h"\r\n'
@@ -164,8 +181,9 @@ class CallLayoutFix(unittest.TestCase):
             b'#include "data/stickers/a.h" // needed by the panel\r\n'
             b'#include "data/stickers/z.h"\r\n'
             b'#include "data/data_user.h"\r\n\r\n'
-            b'#include "styles/style_panel.h"\r\n'
+            b'#include "styles/style_panel.h"\r\n\r\n'
             b'#include <QtCore/QtMath>\r\n'
+            b'#include <QtGui/QScreen>\r\n'
             b'// Keep this group separate.\r\n'
             b'#include "a.h"\r\n'
             b'#if FEATURE\r\n'
@@ -355,8 +373,62 @@ class StagedHook(unittest.TestCase):
         self.repo.folder.cleanup()
 
     def stage(self, files):
-        self.repo.put(files)
+        headers = {name[:-4] + ".h": "" for name in files
+            if name.endswith(".cpp")
+            and not Path(self.repo.path, name[:-4] + ".h").exists()}
+        self.repo.put({**headers, **files})
         return self.repo.staged()
+
+    def test_new_cpp_requires_header_in_index(self):
+        name = "new file.cpp"
+        Path(self.repo.path, "new file.h").touch()
+        self.repo.put({name: ""})
+        code, why = self.repo.staged()
+        self.assertEqual(code, 1)
+        self.assertIn("new file.cpp: Stage the matching header new file.h.", why)
+        self.repo.git("add", "new file.h")
+        self.assertEqual(self.repo.staged(), (0, ""))
+
+    def test_existing_header_can_pair_with_new_cpp(self):
+        self.repo.commit({"paired.h": ""})
+        self.repo.put({"paired.cpp": ""})
+        self.assertEqual(self.repo.staged(), (0, ""))
+
+    def test_deleting_header_cannot_leave_cpp_behind(self):
+        self.repo.commit({"paired.cpp": "", "paired.h": ""})
+        self.repo.git("rm", "paired.h")
+        code, why = self.repo.staged()
+        self.assertEqual(code, 1)
+        self.assertIn("paired.cpp: Stage the matching header paired.h.", why)
+        self.repo.git("rm", "paired.cpp")
+        self.assertEqual(self.repo.staged(), (0, ""))
+
+    def test_renaming_cpp_requires_header_at_new_path(self):
+        self.repo.commit({"paired.cpp": "", "paired.h": ""})
+        self.repo.git("mv", "paired.cpp", "moved.cpp")
+        code, why = self.repo.staged()
+        self.assertEqual(code, 1)
+        self.assertIn("moved.cpp: Stage the matching header moved.h.", why)
+        self.repo.git("mv", "paired.h", "moved.h")
+        self.assertEqual(self.repo.staged(), (0, ""))
+
+    def test_platform_cpp_may_be_unpaired(self):
+        self.repo.put({
+            "integration_win.cpp": "",
+            "platform/linux/integration.cpp": "",
+        })
+        self.assertEqual(self.repo.staged(), (0, ""))
+
+    def test_qt_include_inserted_between_project_headers(self):
+        first = '#include "ui/widgets/popup_menu.h"\n'
+        second = '#include "ui/delayed_activation.h"\n'
+        qt = '#include <QtGui/QScreen>\n'
+        self.repo.commit({"a.cpp": first + second})
+        code, why = self.stage({"a.cpp": first + "\n" + qt + second})
+        self.assertEqual(code, 1, why)
+        self.assertIn("Sort the include block", why)
+        code, why = self.stage({"a.cpp": first + second + "\n" + qt})
+        self.assertEqual(code, 0, why)
 
     def test_declaration_before_function_definition(self):
         source = ("namespace {\nconstexpr auto kDelay = 450;\n\n"
@@ -444,6 +516,21 @@ class StagedHook(unittest.TestCase):
             self.assertIn(f"{path}:{line}: ConvertScale()", why)
         self.assertIn(".style", why)
         self.assertIn("st::sharePreviewInset", why)
+
+    def test_widget_paint_handler(self):
+        path = "Telegram/SourceFiles/ui/widget.cpp"
+        for capture in ("[=]", "[&]()", "[this]() mutable"):
+            source = ("void subscribe() {\n"
+                "\tw->paintRequest(\n"
+                f"\t) | rpl::on_next({capture} {{\n"
+                "\t\tpaint();\n\t}, w->lifetime());\n}\n")
+            code, why = self.stage({path: source})
+            self.assertEqual(code, 1, why)
+            self.assertIn("Use paintOn", why)
+        code, why = self.stage({path: source.replace(capture, "[=](QRect rect)")})
+        self.assertNotIn("Use paintOn", why)
+        code, why = self.stage({path: source.replace("w->lifetime()", "other->lifetime()")})
+        self.assertNotIn("Use paintOn", why)
 
     def test_drop_shadow_effect(self):
         path = "Telegram/SourceFiles/platform/linux/panel.cpp"
@@ -718,6 +805,37 @@ class StagedHook(unittest.TestCase):
             "}\n"})
         self.assertEqual(code, 1)
         self.assertIn("a.cpp:2: qMax is banned -- write std::max", why)
+
+    def test_middle_dot_checks_added_lines_in_the_index(self):
+        original = 'auto old = u"\u00B7";\n'
+        literal = 'auto added = u"\u00B7";\n'
+        escaped = 'auto added = u"\\u00B7";\n'
+        self.repo.commit({"a.cpp": original})
+        self.repo.put({"a.cpp": original + literal})
+        (Path(self.repo.path) / "a.cpp").write_text(original + escaped)
+        code, why = self.repo.staged()
+        self.assertEqual(code, 1, why)
+        self.assertIn(r"a.cpp:2: Replace literal U+00B7 with \u00B7", why)
+        self.repo.git("add", "a.cpp")
+        code, why = self.repo.staged()
+        self.assertEqual(code, 0, why)
+
+    def test_qtimer_checks_only_added_lines_in_the_index(self):
+        name = "a.cpp"
+        original = "QTimer legacy;\n"
+        self.repo.commit({name: original})
+        self.repo.put({name: original + "QTimer added;\n"})
+        path = Path(self.repo.path) / name
+        path.write_text(original + "base::Timer added;\n")
+        code, why = self.repo.staged()
+        self.assertEqual(code, 1, why)
+        self.assertIn("a.cpp:2: QTimer is banned -- use base::Timer", why)
+        self.assertNotIn("a.cpp:1:", why)
+
+        self.repo.put({name: original + "base::Timer added;\n"})
+        path.write_text(original + "QTimer added;\n")
+        code, why = self.repo.staged()
+        self.assertEqual(code, 0, why)
 
     def test_harness_is_exempt_from_comment_rules(self):
         code, why = self.stage({"Telegram/SourceFiles/test/t.cpp":
@@ -1504,11 +1622,11 @@ class CommitMsgHook(unittest.TestCase):
         (root / name).write_text("after\n")
         repo.put({"ordinary.txt": "after\n"})
         repo.git("commit", "-qm", "Improved ordinary file.")
-        repo.put({"a.cpp": "x" * 79 + "\n"})
+        repo.put({"a.cpp": "x" * 79 + "\n", "a.h": ""})
         with self.assertRaises(subprocess.CalledProcessError) as failure:
             repo.git("commit", "-qm", "Added line to source.")
         self.assertIn("79 columns", failure.exception.stderr)
-        repo.git("rm", "--cached", "--force", "a.cpp")
+        repo.git("rm", "--cached", "--force", "a.cpp", "a.h")
 
         repo.git("add", name)
         with self.assertRaises(subprocess.CalledProcessError) as failure:

@@ -9,8 +9,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "base/timer.h"
 #include "ui/chat/attach/attach_send_files_way.h"
+#include "ui/effects/animations.h"
 #include "ui/text/text.h"
 #include "ui/rp_widget.h"
+
+class QPainter;
 
 namespace style {
 struct ComposeControls;
@@ -32,6 +35,8 @@ public:
 		SendFilesWay way);
 	~AlbumPreview();
 
+	void setReorderOnly();
+	void setThumbnail(int index, QImage image);
 	void setSendWay(SendFilesWay way);
 	void setCaption(int index, const TextWithTags &caption);
 	[[nodiscard]] int indexFromPoint(QPoint position) const;
@@ -89,9 +94,9 @@ private:
 		QMouseEvent *e,
 		not_null<AlbumThumbnail*> thumb) const;
 
-	void paintAlbum(Painter &p) const;
-	void paintPhotos(Painter &p, QRect clip) const;
-	void paintFiles(Painter &p, QRect clip) const;
+	void paintAlbum(QPainter &p) const;
+	void paintPhotos(QPainter &p, QRect clip) const;
+	void paintFiles(QPainter &p, QRect clip) const;
 
 	void applyCursor(style::cursor cursor);
 	int contentLeft() const;
@@ -108,7 +113,7 @@ private:
 	SendFilesWay _sendWay;
 	style::cursor _cursor = style::cur_default;
 	std::vector<int> _order;
-	std::vector<QSize> _itemsShownDimensions;
+	std::vector<QSize> _itemDimensions;
 	std::vector<std::unique_ptr<AlbumThumbnail>> _thumbs;
 	int _thumbsHeight = 0;
 	int _photosHeight = 0;

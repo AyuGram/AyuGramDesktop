@@ -239,37 +239,33 @@ AnimatedLabel::AnimatedLabel(
 
 	paintRequest(
 	) | rpl::on_next([=] {
-		Painter p(this);
+		auto p = QPainter(this);
 		const auto progress = _animation.value(1.);
 
 		p.setFont(_st.style.font);
 		p.setPen(_st.textFg);
-		p.setTextPalette(_st.palette);
 
 		const auto textHeight = contentHeight();
 		const auto diffHeight = height() - textHeight;
 		const auto center = diffHeight / 2;
 
+		auto context = Text::PaintContext{
+			.availableWidth = width(),
+			.align = style::al_center,
+			.palette = &_st.palette,
+			.elisionLines = 1,
+		};
 		p.setOpacity(1. - progress);
 		if (p.opacity()) {
-			_previousText.drawElided(
-				p,
-				0,
-				anim::interpolate(center, diffHeight, progress),
-				width(),
-				1,
-				style::al_center);
+			const auto top = anim::interpolate(center, diffHeight, progress);
+			context.position.setY(top);
+			_previousText.draw(p, context);
 		}
 
 		p.setOpacity(progress);
 		if (p.opacity()) {
-			_text.drawElided(
-				p,
-				0,
-				anim::interpolate(0, center, progress),
-				width(),
-				1,
-				style::al_center);
+			context.position.setY(anim::interpolate(0, center, progress));
+			_text.draw(p, context);
 		}
 	}, lifetime());
 }
@@ -412,7 +408,7 @@ void BlobsWidget::computeCircleRect() {
 void BlobsWidget::init(int diameter) {
 	setAttribute(Qt::WA_TransparentForMouseEvents);
 
-	const auto cutRect = [](Painter &p, const QRectF &r) {
+	const auto cutRect = [](QPainter &p, const QRectF &r) {
 		p.save();
 		p.setOpacity(1.);
 		p.setBrush(st::groupCallBg);
@@ -431,8 +427,8 @@ void BlobsWidget::init(int diameter) {
 
 	paintRequest(
 	) | rpl::on_next([=] {
-		Painter p(this);
-		PainterHighQualityEnabler hq(p);
+		auto p = QPainter(this);
+		auto hq = PainterHighQualityEnabler(p);
 
 		p.setPen(Qt::NoPen);
 
@@ -897,7 +893,7 @@ void CallMuteButton::init() {
 	// Paint.
 	_content->paintRequest(
 	) | rpl::on_next([=](QRect clip) {
-		Painter p(_content);
+		auto p = QPainter(_content);
 
 		const auto expand = _state.current().expandType;
 		if (expand == CallMuteButtonExpandType::Expanded) {

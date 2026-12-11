@@ -232,9 +232,7 @@ void Controller::showAccount(
 			setupIntro(
 				accountBeforeIntro.get(),
 				std::move(oldContentCache));
-#ifdef Q_OS_MACOS
 			_widget.updateTitle();
-#endif // Q_OS_MACOS
 			_widget.updateGlobalMenu();
 		}
 

@@ -11,7 +11,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "chat_helpers/compose/compose_show.h"
 #include "core/file_utilities.h"
 #include "data/data_document.h"
-#include "data/data_file_origin.h"
 #include "data/data_peer.h"
 #include "data/data_photo.h"
 #include "data/data_session.h"
@@ -383,7 +382,7 @@ bool VideoCoverUploader::uploading() const {
 	return _uploading;
 }
 
-void VideoCoverUploader::paintUploading(Painter &p, QRect to) {
+void VideoCoverUploader::paintUploading(QPainter &p, QRect to) {
 	if (!_uploading && !_radial.animating()) {
 		return;
 	}

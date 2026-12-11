@@ -14,7 +14,7 @@ class Image;
 struct HistoryMessageVia;
 struct HistoryMessageReply;
 struct HistoryMessageForwarded;
-class Painter;
+class QPainter;
 class PhotoData;
 class VoiceSeekClickHandler;
 
@@ -35,6 +35,7 @@ class PlaybackProgress;
 
 namespace Media {
 namespace Streaming {
+class Document;
 class Instance;
 struct Update;
 struct Information;
@@ -65,7 +66,7 @@ public:
 
 	bool hideMessageText() const override;
 
-	void draw(Painter &p, const PaintContext &context) const override;
+	void draw(QPainter &p, const PaintContext &context) const override;
 	TextState textState(QPoint point, StateRequest request) const override;
 
 	void clickHandlerPressedChanged(
@@ -83,7 +84,7 @@ public:
 	QSize sizeForGroupingOptimal(int maxWidth, bool last) const override;
 	QSize sizeForGrouping(int width) const override;
 	void drawGrouped(
-		Painter &p,
+		QPainter &p,
 		const PaintContext &context,
 		const QRect &geometry,
 		RectParts sides,
@@ -101,7 +102,7 @@ public:
 	void checkAnimation() override;
 
 	void drawSpoilerTag(
-		Painter &p,
+		QPainter &p,
 		QRect rthumb,
 		const PaintContext &context,
 		Fn<QImage()> generateBackground) const override;
@@ -196,17 +197,17 @@ private:
 	void ensureTranscribeButton() const;
 
 	void paintTranscribe(
-		Painter &p,
+		QPainter &p,
 		int x,
 		int y,
 		bool right,
 		const PaintContext &context) const;
 	void paintTimestampMark(
-		Painter &p,
+		QPainter &p,
 		QRect rthumb,
 		std::optional<Ui::BubbleRounding> rounding) const;
 	void paintRoundPlaybackProgress(
-		Painter &p,
+		QPainter &p,
 		const PaintContext &context,
 		QRect rthumb,
 		bool inTTLViewer) const;
@@ -247,7 +248,7 @@ private:
 
 	[[nodiscard]] bool downloadInCorner() const;
 	void drawCornerStatus(
-		Painter &p,
+		QPainter &p,
 		const PaintContext &context,
 		QPoint position) const;
 	[[nodiscard]] TextState cornerStatusTextState(
@@ -256,6 +257,7 @@ private:
 		QPoint position) const;
 	[[nodiscard]] Action currentAction(bool fullFeatured) const;
 	[[nodiscard]] ClickHandlerPtr currentVideoLink(bool fullFeatured) const;
+	[[nodiscard]] bool ttlRoundDownload() const;
 
 	void togglePollingStory(bool enabled) const;
 
@@ -265,6 +267,7 @@ private:
 	PhotoData *_videoCover = nullptr;
 	const FullStoryId _storyId;
 	std::unique_ptr<Streamed> _streamed;
+	std::shared_ptr<::Media::Streaming::Document> _failedStream;
 	const std::unique_ptr<MediaSpoiler> _spoiler;
 	mutable std::unique_ptr<MediaSpoilerTag> _spoilerTag;
 	mutable std::unique_ptr<TranscribeButton> _transcribe;

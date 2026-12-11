@@ -25,7 +25,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_account.h" // Account::sessionValue.
 #include "main/main_domain.h"
 #include "main/main_session.h"
-#include "main/main_session_settings.h"
 #include "mainwidget.h" // session->content()->windowShown().
 #include "platform/platform_specific.h"
 #include "platform/platform_window_title.h"
@@ -54,7 +53,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #ifdef Q_OS_MACOS
 #include "platform/mac/global_menu_mac.h"
-#include "platform/mac/main_window_mac.h"
 #endif // Q_OS_MACOS
 
 #include <QtCore/QMimeData>
@@ -565,6 +563,9 @@ void MainWindow::updateIsActive() {
 	const auto isActive = computeIsActive();
 	if (_isActive != isActive) {
 		_isActive = isActive;
+		if (const auto controller = sessionController()) {
+			controller->notifyGifPauseLevelChanged();
+		}
 	}
 }
 
@@ -980,15 +981,6 @@ void MainWindow::updateTitle() {
 		return;
 	}
 
-	const auto applyTitle = [&](
-			const QString &text,
-			[[maybe_unused]] PeerData *peer = nullptr) {
-#ifdef Q_OS_MACOS
-		static_cast<Platform::MainWindow*>(this)->setDialogTitle(text, peer);
-#else // Q_OS_MACOS
-		setTitle(text);
-#endif // Q_OS_MACOS
-	};
 	const auto suffix = nativeTitleSuffix();
 	const auto settings = Core::App().settings().windowTitleContent();
 	const auto locked = Core::App().passcodeLocked();
@@ -1006,17 +998,14 @@ void MainWindow::updateTitle() {
 		? TitleFromSeparateSharedMedia(settings, session->windowId())
 		: QString();
 	if (!separateSharedMediaTitle.isEmpty()) {
-		applyTitle(separateSharedMediaTitle + suffix);
+		setDialogTitle(separateSharedMediaTitle + suffix, nullptr);
 		return;
 	}
 	const auto key = session ? session->activeChatCurrent() : Dialogs::Key();
 	const auto thread = key ? key.thread() : nullptr;
 	if (!thread || settings.hideChatName) {
-		const auto peer = thread
-			? thread->owningHistory()->peer.get()
-			: nullptr;
 		const auto title = user.isEmpty() ? u"AyuGram"_q : user;
-		applyTitle(title + added + suffix, peer);
+		setDialogTitle(title + added + suffix, thread);
 		return;
 	}
 	const auto history = thread->owningHistory();
@@ -1036,7 +1025,11 @@ void MainWindow::updateTitle() {
 		: !added.isEmpty()
 		? u" \u2013"_q
 		: QString();
-	applyTitle(primary + middle + added + suffix, history->peer);
+	setDialogTitle(primary + middle + added + suffix, thread);
+}
+
+void MainWindow::setDialogTitle(const QString &text, Data::Thread *) {
+	setTitle(text);
 }
 
 QRect MainWindow::computeDesktopRect() const {

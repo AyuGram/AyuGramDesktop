@@ -231,10 +231,22 @@ void AlbumThumbnail::animateLayoutToInitial() {
 }
 
 void AlbumThumbnail::moveToLayout(const GroupMediaLayout &layout) {
-	using namespace Images;
-
 	animateLayoutToInitial();
 	_layout = layout;
+	prepareAlbumImage();
+}
+
+void AlbumThumbnail::setReorderOnly() {
+	_reorderOnly = true;
+}
+
+void AlbumThumbnail::setAlbumImage(QImage image) {
+	_fullPreview = std::move(image);
+	prepareAlbumImage();
+}
+
+void AlbumThumbnail::prepareAlbumImage() {
+	using namespace Images;
 
 	const auto width = _layout.geometry.width();
 	const auto height = _layout.geometry.height();
@@ -348,6 +360,9 @@ void AlbumThumbnail::paintInAlbum(
 		p.setOpacity(1.);
 	}
 
+	if (_reorderOnly) {
+		return;
+	}
 	_lastRectOfButtons = paintButtons(
 		p,
 		geometry,
@@ -375,7 +390,7 @@ void AlbumThumbnail::paintPlayVideo(QPainter &p, QRect geometry) {
 		innerSize,
 		innerSize);
 	{
-		PainterHighQualityEnabler hq(p);
+		auto hq = PainterHighQualityEnabler(p);
 		p.setPen(Qt::NoPen);
 		p.setBrush(st::msgDateImgBg);
 		p.drawEllipse(inner);
@@ -399,7 +414,7 @@ void AlbumThumbnail::prepareCache(QSize size, int shrink) {
 	}
 	_albumCache.fill(Qt::transparent);
 	{
-		Painter p(&_albumCache);
+		auto p = QPainter(&_albumCache);
 		const auto to = QRect(QPoint(), size).marginsRemoved(
 			{ shrink, shrink, shrink, shrink }
 		);
@@ -528,7 +543,7 @@ void AlbumThumbnail::drawSimpleFrame(QPainter &p, QRect to, QSize size) const {
 }
 
 void AlbumThumbnail::paintPhoto(
-		Painter &p,
+		QPainter &p,
 		int left,
 		int top,
 		int outerWidth,
@@ -545,7 +560,8 @@ void AlbumThumbnail::paintPhoto(
 		top,
 		pixmap.width() / pixmap.devicePixelRatio(),
 		pixmap.height() / pixmap.devicePixelRatio());
-	p.drawPixmapLeft(
+	Ui::DrawPixmapLeft(
+		p,
 		left + (st::sendMediaPreviewSize - size.width()) / 2,
 		top,
 		outerWidth,
@@ -583,7 +599,7 @@ void AlbumThumbnail::paintPhoto(
 }
 
 void AlbumThumbnail::paintFile(
-		Painter &p,
+		QPainter &p,
 		int left,
 		int top,
 		int outerWidth) {
@@ -606,7 +622,8 @@ void AlbumThumbnail::paintFile(
 		outerWidth);
 	p.setFont(st::semiboldFont);
 	p.setPen(_st.files.nameFg);
-	p.drawTextLeft(
+	Ui::DrawTextLeft(
+		p,
 		textLeft,
 		top + st.nameTop,
 		outerWidth,
@@ -614,7 +631,8 @@ void AlbumThumbnail::paintFile(
 		_nameWidth);
 	p.setFont(st::normalFont);
 	p.setPen(_st.files.statusFg);
-	p.drawTextLeft(
+	Ui::DrawTextLeft(
+		p,
 		textLeft,
 		top + st.statusTop,
 		outerWidth,

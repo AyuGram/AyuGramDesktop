@@ -179,9 +179,9 @@ private:
 			&& _filter.isEmpty();
 	}
 	[[nodiscard]] QRect storyRepostRect() const;
-	void paintStoryRepost(Painter &p);
+	void paintStoryRepost(QPainter &p);
 
-	void paintChat(Painter &p, not_null<Chat*> chat, int index);
+	void paintChat(QPainter &p, not_null<Chat*> chat, int index);
 	void updateChat(not_null<PeerData*> peer);
 	void updateChatName(not_null<Chat*> chat);
 	void initChatRestriction(not_null<Chat*> chat);
@@ -1383,7 +1383,7 @@ void ShareBox::Inner::setActive(int active) {
 }
 
 void ShareBox::Inner::paintChat(
-		Painter &p,
+		QPainter &p,
 		not_null<Chat*> chat,
 		int index) {
 	auto x = _rowsLeft
@@ -1488,7 +1488,7 @@ QRect ShareBox::Inner::cellRect(int index) const {
 }
 
 void ShareBox::Inner::paintEvent(QPaintEvent *e) {
-	Painter p(this);
+	auto p = QPainter(this);
 
 	auto r = e->rect();
 	p.setClipRect(r);
@@ -1663,7 +1663,7 @@ QRect ShareBox::Inner::storyRepostRect() const {
 		size);
 }
 
-void ShareBox::Inner::paintStoryRepost(Painter &p) {
+void ShareBox::Inner::paintStoryRepost(QPainter &p) {
 	const auto outerWidth = width();
 	const auto circleRect = storyRepostRect();
 	const auto x = _rowsLeft;

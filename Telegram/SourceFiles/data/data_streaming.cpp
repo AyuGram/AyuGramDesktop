@@ -12,7 +12,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_photo.h"
 #include "data/data_session.h"
 #include "media/streaming/media_streaming_document.h"
-#include "media/streaming/media_streaming_loader.h"
 #include "media/streaming/media_streaming_reader.h"
 
 namespace Data {
@@ -78,6 +77,14 @@ bool PruneDestroyedAndSet(
 	return {};
 }
 
+[[nodiscard]] bool KeepsOnDisk(not_null<DocumentData*> document) {
+	return !document->forbidsFileSave();
+}
+
+[[nodiscard]] bool KeepsOnDisk(not_null<PhotoData*> photo) {
+	return true;
+}
+
 } // namespace
 
 Streaming::Streaming(not_null<Session*> owner)
@@ -107,7 +114,7 @@ std::shared_ptr<Streaming::Reader> Streaming::sharedReader(
 	}
 	auto result = std::make_shared<Reader>(
 		std::move(loader),
-		&_owner->cacheBigFile());
+		KeepsOnDisk(data) ? &_owner->cacheBigFile() : nullptr);
 	if (!PruneDestroyedAndSet(readers, data, result)) {
 		readers.emplace_or_assign(data, result);
 	}
@@ -234,15 +241,32 @@ void Streaming::keepAlive(not_null<PhotoData*> photo) {
 void Streaming::forgetFailed(
 		not_null<DocumentData*> document,
 		not_null<const Document*> shared,
-		not_null<const Reader*> reader) {
+		not_null<const Reader*> reader,
+		bool keepForSave) {
 	const auto i = _fileDocuments.find(document);
 	if (i != end(_fileDocuments) && i->second.lock().get() == shared) {
+		if (keepForSave) {
+			keepAlive(document);
+		}
 		_fileDocuments.erase(i);
 	}
 	const auto j = _fileReaders.find(document);
-	if (j != end(_fileReaders) && j->second.lock().get() == reader) {
-		_fileReaders.erase(j);
+	if (j != end(_fileReaders)) {
+		const auto strong = j->second.lock();
+		if (strong.get() == reader) {
+			if (keepForSave
+				&& !PruneDestroyedAndSet(_failedReaders, document, strong)) {
+				_failedReaders.emplace_or_assign(document, strong);
+			}
+			_fileReaders.erase(j);
+		}
 	}
+}
+
+std::shared_ptr<Streaming::Reader> Streaming::takeFailedReader(
+		not_null<DocumentData*> document) {
+	const auto weak = _failedReaders.take(document);
+	return weak ? weak->lock() : nullptr;
 }
 
 void Streaming::clearKeptAlive() {

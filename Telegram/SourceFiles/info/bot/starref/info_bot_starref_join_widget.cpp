@@ -8,8 +8,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "info/bot/starref/info_bot_starref_join_widget.h"
 
 #include "apiwrap.h"
-#include "base/timer_rpl.h"
-#include "base/unixtime.h"
 #include "base/weak_ptr.h"
 #include "boxes/peer_list_box.h"
 #include "data/data_channel.h"
@@ -27,12 +25,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/boxes/confirm_box.h"
 #include "ui/effects/premium_top_bar.h"
 #include "ui/layers/generic_box.h"
-#include "ui/text/text_utilities.h"
 #include "ui/toast/toast.h"
 #include "ui/widgets/menu/menu_add_action_callback.h"
 #include "ui/widgets/menu/menu_add_action_callback_factory.h"
 #include "ui/widgets/buttons.h"
-#include "ui/widgets/continuous_sliders.h"
 #include "ui/widgets/labels.h"
 #include "ui/widgets/popup_menu.h"
 #include "ui/wrap/fade_wrap.h"
@@ -140,7 +136,7 @@ public:
 		QImage *link = nullptr);
 
 	void paintStatusText(
-		Painter &p,
+		QPainter &p,
 		const style::PeerListItem &st,
 		int x,
 		int y,
@@ -170,7 +166,7 @@ Row::Row(
 }
 
 void Row::paintStatusText(
-		Painter &p,
+		QPainter &p,
 		const style::PeerListItem &st,
 		int x,
 		int y,
@@ -204,7 +200,7 @@ PaintRoundImageCallback Row::generatePaintUserpicCallback(
 		return PeerListRow::generatePaintUserpicCallback(forceRound);
 	}
 	return [=](
-			Painter &p,
+			QPainter &p,
 			int x,
 			int y,
 			int outerWidth,
@@ -219,7 +215,7 @@ PaintRoundImageCallback Row::generatePaintUserpicCallback(
 		}
 		_userpic.fill(Qt::transparent);
 
-		auto q = Painter(&_userpic);
+		auto q = QPainter(&_userpic);
 		auto hq = PainterHighQualityEnabler(q);
 		auto paint = PeerListRow::generatePaintUserpicCallback(forceRound);
 		paint(q, 0, 0, size, size);

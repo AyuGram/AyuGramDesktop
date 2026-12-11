@@ -69,8 +69,8 @@ void ComposeAiButton::setPremiumStar(
 }
 
 void ComposeAiButton::paintEvent(QPaintEvent *e) {
-	Painter p(this);
-	PainterHighQualityEnabler hq(p);
+	auto p = QPainter(this);
+	auto hq = PainterHighQualityEnabler(p);
 
 	const auto over = isDown() || isOver() || forceRippled();
 	paintRipple(p, _st.rippleAreaPosition);

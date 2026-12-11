@@ -7,7 +7,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "boxes/peers/edit_peer_usernames_list.h"
 
-#include "api/api_filter_updates.h"
 #include "api/api_user_names.h"
 #include "apiwrap.h"
 #include "base/event_filter.h"
@@ -19,7 +18,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_session.h"
 #include "ui/boxes/confirm_box.h"
 #include "ui/layers/show.h"
-#include "ui/text/text_utilities.h" // tr::rich.
 #include "ui/toast/toast.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/popup_menu.h"
@@ -56,7 +54,7 @@ RightAction::RightAction(not_null<Ui::RpWidget*> parent)
 }
 
 void RightAction::paintEvent(QPaintEvent *e) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 	st::usernamesReorderIcon.paintInCenter(p, rect());
 }
 
@@ -158,7 +156,7 @@ int UsernamesList::Row::resizeGetHeight(int newWidth) {
 }
 
 void UsernamesList::Row::paintEvent(QPaintEvent *e) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 
 	const auto paintOver = (isOver() || isDown()) && !isDisabled();
 	Ui::SettingsButton::paintBg(p, e->rect(), paintOver);
@@ -191,7 +189,8 @@ void UsernamesList::Row::paintEvent(QPaintEvent *e) {
 		? _st.statusFgOver
 		: _st.statusFg);
 	p.setFont(st::contactsStatusFont);
-	p.drawTextLeft(
+	Ui::DrawTextLeft(
+		p,
 		_st.statusPosition.x(),
 		_st.statusPosition.y(),
 		width() - _st.statusPosition.x(),

@@ -42,6 +42,7 @@ set(style_files
     boxes/peer_list_section_index.style
     boxes/peers/edit_peer_members.style
     boxes/share_box.style
+    boxes/sticker_pack_creator_box.style
     boxes/stickers_box.style
     boxes/url_auth_box_content.style
     boxes/keys_legend.style
@@ -65,6 +66,7 @@ set(style_files
     dialogs/ui/dialogs_layout.style
     chat_helpers/chat_helpers.style
     chat_helpers/emoji_picker_overlay.style
+    history/view/history_view_settings_preview.style
     history/view/controls/history_view_voice_record_bar.style
     ui/controls/location_picker.style
     calls/calls.style
@@ -130,6 +132,8 @@ PRIVATE
     boxes/peers/translate_bot_info_box.cpp
     boxes/peers/translate_bot_info_box.h
 
+    boxes/stacked_box_actions.cpp
+    boxes/stacked_box_actions.h
     boxes/url_auth_box_content.cpp
     boxes/url_auth_box_content.h
     boxes/translate_box_content.cpp
@@ -276,6 +280,9 @@ PRIVATE
     history/history_view_top_toast.h
     history/view/controls/history_view_characters_limit.cpp
     history/view/controls/history_view_characters_limit.h
+    history/view/controls/voice_record/bubble.h
+    history/view/controls/voice_record/bubble_raster.cpp
+    history/view/controls/voice_record/bubble_rhi.cpp
     history/view/controls/history_view_voice_record_button.cpp
     history/view/controls/history_view_voice_record_button.h
 
@@ -517,6 +524,8 @@ PRIVATE
     ui/chat/attach/attach_single_file_preview.h
     ui/chat/attach/attach_single_media_preview.cpp
     ui/chat/attach/attach_single_media_preview.h
+    ui/chat/chat_reaction_background.cpp
+    ui/chat/chat_reaction_background.h
     ui/chat/chat_style.cpp
     ui/chat/chat_style.h
     ui/chat/chat_style_radius.cpp
@@ -547,6 +556,8 @@ PRIVATE
     ui/chat/torn_edge.h
     ui/chat/unsupported_notice.cpp
     ui/chat/unsupported_notice.h
+    ui/controls/menu_volume_item.cpp
+    ui/controls/menu_volume_item.h
     ui/controls/button_busy.cpp
     ui/controls/button_busy.h
     ui/controls/button_context_menu.cpp
@@ -583,8 +594,6 @@ PRIVATE
     ui/controls/labeled_emoji_tabs.h
     ui/controls/notify_toggle_button.cpp
     ui/controls/notify_toggle_button.h
-    ui/controls/peer_list_dummy.cpp
-    ui/controls/peer_list_dummy.h
     ui/controls/popup_selector.cpp
     ui/controls/popup_selector.h
     ui/controls/round_video_recorder_data.h
@@ -634,8 +643,8 @@ PRIVATE
     ui/effects/glare.h
     ui/effects/layer_backdrop.cpp
     ui/effects/layer_backdrop.h
-    ui/effects/loading_element.cpp
-    ui/effects/loading_element.h
+    ui/effects/skeleton_rows.cpp
+    ui/effects/skeleton_rows.h
     ui/effects/ministar_particles.cpp
     ui/effects/ministar_particles.h
     ui/effects/outline_segments.cpp
@@ -678,8 +687,12 @@ PRIVATE
     ui/effects/round_checkbox.h
     ui/effects/scroll_content_shadow.cpp
     ui/effects/scroll_content_shadow.h
-    ui/effects/skeleton_animation.cpp
-    ui/effects/skeleton_animation.h
+    ui/effects/send_ai_style_effect.cpp
+    ui/effects/send_ai_style_effect.h
+    ui/effects/skeleton_label.cpp
+    ui/effects/skeleton_label.h
+    ui/effects/skeleton_glare.cpp
+    ui/effects/skeleton_glare.h
     ui/effects/shake_animation.cpp
     ui/effects/shake_animation.h
     ui/effects/snowflakes.cpp
@@ -704,9 +717,6 @@ PRIVATE
     ui/text/text_lottie_custom_emoji.h
     ui/text/text_options.cpp
     ui/text/text_options.h
-
-    ui/image/svg_preview.cpp
-    ui/image/svg_preview.h
 
     ui/widgets/fields/special_fields.cpp
     ui/widgets/fields/special_fields.h

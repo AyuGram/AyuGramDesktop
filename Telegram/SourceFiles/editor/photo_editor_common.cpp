@@ -28,12 +28,12 @@ constexpr auto kAnimatedMinDuration = crl::time(1000);
 	auto result = QImage(crop.size(), QImage::Format_ARGB32_Premultiplied);
 	result.fill(Qt::transparent);
 
-	auto p = Painter(&result);
+	auto p = QPainter(&result);
 	p.setCompositionMode(QPainter::CompositionMode_Source);
 	p.drawImage(-crop.topLeft(), image);
 	if (scene) {
 		p.setCompositionMode(QPainter::CompositionMode_SourceOver);
-		PainterHighQualityEnabler hq(p);
+		auto hq = PainterHighQualityEnabler(p);
 		scene->renderBaked(&p, QRectF(result.rect()), QRectF(crop));
 	}
 	return result;
@@ -119,8 +119,8 @@ QImage ImageModified(QImage image, const PhotoModifications &mods) {
 				QImage::Format_ARGB32_Premultiplied);
 		}
 
-		Painter p(&image);
-		PainterHighQualityEnabler hq(p);
+		auto p = QPainter(&image);
+		auto hq = PainterHighQualityEnabler(p);
 
 		mods.paint->renderBaked(&p, image.rect());
 	}
@@ -232,8 +232,8 @@ Media::Encode::Job ComposeAnimatedJob(
 			QImage::Format_ARGB32_Premultiplied);
 		layer.fill(Qt::transparent);
 		{
-			auto p = Painter(&layer);
-			PainterHighQualityEnabler hq(p);
+			auto p = QPainter(&layer);
+			auto hq = PainterHighQualityEnabler(p);
 			scene->renderBaked(&p, QRectF(layer.rect()), QRectF(crop));
 		}
 		for (const auto item : normal) {

@@ -23,6 +23,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "boxes/about_sponsored_box.h"
 #include "boxes/delete_messages_box.h"
 #include "boxes/moderate_messages_box.h"
+#include "boxes/pin_messages_box.h"
 #include "boxes/report_messages_box.h"
 #include "boxes/send_gif_with_caption_box.h"
 #include "boxes/sticker_set_box.h"
@@ -65,7 +66,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/view/media/history_view_web_page.h"
 #include "history/view/reactions/history_view_reactions.h"
 #include "history/view/reactions/history_view_reactions_button.h"
-#include "history/view/reactions/history_view_reactions_selector.h"
+#include "history/view/reactions/history_view_reactions_selector_keyboard.h"
 #include "history/view/history_view_about_view.h"
 #include "history/view/history_view_add_poll_option.h"
 #include "history/view/history_view_context_menu.h"
@@ -94,7 +95,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "iv/editor/iv_editor_session.h"
 #include "iv/iv_rich_message_html_export.h"
 #include "lang/lang_keys.h"
-#include "main/main_app_config.h"
 #include "main/main_session.h"
 #include "main/main_session_settings.h"
 #include "mainwidget.h"
@@ -111,7 +111,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "tgw/tgw_touch.h"
 #include "ui/accessible/ui_accessible_item.h"
 #include "ui/boxes/edit_factcheck_box.h"
-#include "ui/boxes/report_box_graphics.h"
 #include "ui/controls/delete_message_context_action.h"
 #include "ui/controls/swipe_handler.h"
 #include "ui/controls/who_reacted_context_action.h"
@@ -126,7 +125,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/widgets/popup_menu.h"
 #include "ui/delayed_activation.h"
 #include "ui/inactive_press.h"
-#include "ui/painter.h"
 #include "ui/power_saving.h"
 #include "ui/rect.h"
 #include "ui/screen_reader_mode.h"
@@ -139,10 +137,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_chat.h"
 #include "styles/style_menu_icons.h"
 
-#include <QtGui/QClipboard>
-#include <QtWidgets/QApplication>
 #include <QtCore/QCoreApplication>
 #include <QtCore/QMimeData>
+#include <QtGui/QClipboard>
+#include <QtGui/QPainter>
+#include <QtWidgets/QApplication>
 
 // AyuGram includes
 #include "ayu/ayu_settings.h"
@@ -1470,7 +1469,7 @@ auto HistoryInner::selectedItemsForExport() const
 }
 
 void HistoryInner::paintEmpty(
-		Painter &p,
+		QPainter &p,
 		not_null<const Ui::ChatStyle*> st,
 		int width,
 		int height) {
@@ -1514,7 +1513,7 @@ void HistoryInner::paintEvent(QPaintEvent *e) {
 		mouseActionUpdate();
 	}
 
-	Painter p(this);
+	auto p = QPainter(this);
 	auto clip = e->rect();
 
 	auto context = preparePaintContext(clip);
@@ -2383,7 +2382,7 @@ void HistoryInner::mouseActionStart(
 		const auto validStartPoint = ((screenPos - _trippleClickPoint)
 			.manhattanLength() < QApplication::startDragDistance());
 		StateRequest request;
-		request.flags = Ui::Text::StateRequest::Flag::LookupSymbol;
+		request.flags |= Ui::Text::StateRequest::Flag::LookupSymbol;
 		dragState = mouseActionView->textState(_dragStartPosition, request);
 		if (_trippleClickTimer.isActive()
 			&& validStartPoint
@@ -2415,7 +2414,9 @@ void HistoryInner::mouseActionStart(
 							mouseActionView->selectionFromStates(
 								_mouseTextAnchor,
 								dragState,
-								HistoryView::MouseTextSelectType(_mouseSelectType)));
+								HistoryView::MouseTextSelectType(
+									_mouseSelectType,
+									_mouseTextAnchor)));
 						_mouseAction = MouseAction::Selecting;
 					} else if (!hasSelectRestriction()) {
 						_mouseAction = MouseAction::PrepareSelect;
@@ -2495,8 +2496,9 @@ std::unique_ptr<QMimeData> HistoryInner::prepareDrag() {
 		if (uponSelected && !_controller->adaptive().isOneColumn()) {
 			auto selectedState = getSelectionState();
 			if (selectedState.count > 0 && selectedState.count == selectedState.canForwardCount) {
-				session().data().setMimeForwardIds(getSelectedForwardItems());
-				mimeData->setData(u"application/x-td-forward"_q, "1");
+				session().data().setMimeForwardIds(
+					mimeData.get(),
+					getSelectedForwardItems());
 			}
 		}
 		return mimeData;
@@ -2552,16 +2554,23 @@ std::unique_ptr<QMimeData> HistoryInner::prepareDrag() {
 			}
 		}
 
-		if (forwardIds.empty()
+		auto result = std::make_unique<QMimeData>();
+		const auto hasText = !uponSelected
+			&& (_mouseCursorState == CursorState::Date)
+			&& HistoryView::FillDragMimeWithMessageText(
+				result.get(),
+				pressedItem);
+		if (!hasText
+			&& forwardIds.empty()
 			&& urls.isEmpty()
 			&& photoData.image.isNull()) {
 			return nullptr;
 		}
 
-		auto result = std::make_unique<QMimeData>();
 		if (!forwardIds.empty()) {
-			session().data().setMimeForwardIds(std::move(forwardIds));
-			result->setData(u"application/x-td-forward"_q, "1");
+			session().data().setMimeForwardIds(
+				result.get(),
+				std::move(forwardIds));
 		}
 		if (!urls.isEmpty()) {
 			result->setUrls(urls);
@@ -2714,12 +2723,18 @@ void HistoryInner::mouseActionFinish(
 			: _mouseActionItem
 			? _mouseActionItem->fullId()
 			: FullMsgId();
-		const auto weak = base::make_weak(_controller);
+		auto context = prepareClickHandlerContext(pressedItemId);
+		context.preview = _linkPreview.handlers(
+			this,
+			_scroll,
+			_controller,
+			{ _history->peer->amMonoforumAdmin() ? nullptr : _history.get() },
+			screenPos);
 		mouseActionCancel();
 		ActivateClickHandler(
 			window(),
 			activated,
-			prepareClickContext(button, pressedItemId));
+			{ button, QVariant::fromValue(std::move(context)) });
 		return;
 	}
 	if (needItemSelectionToggle) {
@@ -3501,8 +3516,14 @@ void HistoryInner::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 		}
 	};
 
-	const auto addUnpinSelectedAction = [&] {
-		auto ids = Window::MessagesToUnpin(session, getSelectedItems());
+	const auto addPinSelectedActions = [&] {
+		const auto selected = getSelectedItems();
+		AddPinSelectedMessagesAction(
+			_menu.get(),
+			controller,
+			selected,
+			crl::guard(this, [=] { _widget->clearSelected(); }));
+		auto ids = Window::MessagesToUnpin(session, selected);
 		if (ids.empty()) {
 			return;
 		}
@@ -3599,7 +3620,7 @@ void HistoryInner::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 					_widget->confirmDeleteSelected();
 				}, &st::menuIconDelete);
 			}
-			addUnpinSelectedAction();
+			addPinSelectedActions();
 			if (selectedState.count > 0 && !hasCopyRestrictionForSelected()) {
 				Menu::AddDownloadFilesAction(
 					_menu,
@@ -3913,7 +3934,7 @@ void HistoryInner::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 					_widget->confirmDeleteSelected();
 				}, &st::menuIconDelete);
 			}
-			addUnpinSelectedAction();
+			addPinSelectedActions();
 			if (selectedState.count > 0 && !hasCopyRestrictionForSelected()) {
 				Menu::AddDownloadFilesAction(
 					_menu,
@@ -5873,7 +5894,9 @@ void HistoryInner::mouseActionUpdate() {
 					view->selectionFromStates(
 						_mouseTextAnchor,
 						dragState,
-						HistoryView::MouseTextSelectType(_mouseSelectType)));
+						HistoryView::MouseTextSelectType(
+							_mouseSelectType,
+							_mouseTextAnchor)));
 				updateDragSelection(nullptr, nullptr, false);
 			} else {
 				auto selectingDown = (itemTop(_mouseActionItem) < itemTop(item)) || (_mouseActionItem == item && _dragStartPosition.y() < m.y());

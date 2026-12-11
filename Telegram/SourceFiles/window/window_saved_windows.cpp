@@ -42,6 +42,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/ui_utility.h"
 #include "window/window_columns.h"
 #include "window/window_controller.h"
+#include "window/window_lock_widgets.h"
 #include "window/window_restore_shell.h"
 #include "window/window_session_controller.h"
 
@@ -81,6 +82,7 @@ constexpr auto kAskedKey = std::string_view("windows_state.asked");
 	case SeparateType::Community:
 	case SeparateType::SavedSublist:
 	case SeparateType::SharedMedia:
+	case SeparateType::News:
 		return true;
 	}
 	return false;
@@ -93,6 +95,7 @@ constexpr auto kAskedKey = std::string_view("windows_state.asked");
 	case SeparateType::Chat:
 	case SeparateType::Forum:
 	case SeparateType::SavedSublist:
+	case SeparateType::News:
 		return true;
 	case SeparateType::Community:
 	case SeparateType::SharedMedia:
@@ -103,7 +106,16 @@ constexpr auto kAskedKey = std::string_view("windows_state.asked");
 
 [[nodiscard]] bool NeedsThread(SeparateType type) {
 	return (type != SeparateType::Primary)
-		&& (type != SeparateType::Archive);
+		&& (type != SeparateType::Archive)
+		&& (type != SeparateType::News);
+}
+
+[[nodiscard]] bool LockedNews(
+		SeparateType type,
+		not_null<Main::Session*> session) {
+	return (type == SeparateType::News)
+		&& (Core::App().passcodeLocked()
+			|| session->termsLocked().has_value());
 }
 
 [[nodiscard]] SeparateId StepSeparateId(
@@ -114,7 +126,8 @@ constexpr auto kAskedKey = std::string_view("windows_state.asked");
 	case SeparateType::Primary:
 		return SeparateId(not_null(&session->account()));
 	case SeparateType::Archive:
-		return SeparateId(SeparateType::Archive, session);
+	case SeparateType::News:
+		return SeparateId(data.type, session);
 	case SeparateType::Chat:
 		return windowThread
 			? SeparateId(SeparateType::Chat, windowThread)
@@ -478,7 +491,7 @@ uint64 SavedAccessHash(not_null<PeerData*> peer) {
 struct SavedWindows::Step {
 	SavedWindow data;
 	Main::Session *session = nullptr;
-	std::vector<Data::Thread*> slots;
+	std::vector<base::weak_ptr<Data::Thread>> slots;
 	std::unique_ptr<RestoreShell> shell;
 	SeparateId createdId = SeparateId(nullptr);
 	int id = 0;
@@ -1022,7 +1035,7 @@ void SavedWindows::startStep(SavedWindow &&data) {
 	step->id = ++_stepIdCounter;
 	step->data = std::move(data);
 	step->session = session;
-	step->slots.resize(1 + step->data.chats.size(), nullptr);
+	step->slots.resize(1 + step->data.chats.size());
 	const auto stepId = step->id;
 	session->account().sessionChanges(
 	) | rpl::on_next([=](Main::Session *) {
@@ -1032,10 +1045,9 @@ void SavedWindows::startStep(SavedWindow &&data) {
 		}
 	}, step->lifetime);
 
-	if (!NeedsThread(step->data.type)) {
-		const auto id = (step->data.type == SeparateType::Primary)
-			? SeparateId(not_null(&session->account()))
-			: SeparateId(SeparateType::Archive, session);
+	if (!NeedsThread(step->data.type)
+		&& !LockedNews(step->data.type, session)) {
+		const auto id = StepSeparateId(step->data, session, nullptr);
 		ensureStepWindow(step, id, step->data.position);
 	}
 
@@ -1142,10 +1154,12 @@ void SavedWindows::finishStep(not_null<Step*> step) {
 		&& !step->shellClosed
 		&& !Core::Quitting();
 	const auto id = finishing
-		? StepSeparateId(step->data, step->session, step->slots[0])
+		? StepSeparateId(step->data, step->session, step->slots[0].get())
 		: SeparateId(nullptr);
 	const auto showable = id && SeparateWindowThreadAvailable(id);
-	if (showable && SeparateWindowLocked(id)) {
+	if (showable
+		&& (SeparateWindowLocked(id)
+			|| LockedNews(id.type, step->session))) {
 		finishStepWhenUnlocked(step);
 		return;
 	}
@@ -1550,7 +1564,7 @@ void SavedWindows::sendNextBatchRequest(not_null<Main::Session*> session) {
 void SavedWindows::createWindow(const Step &step) {
 	const auto &data = step.data;
 	const auto session = step.session;
-	const auto windowThread = step.slots[0];
+	const auto windowThread = step.slots[0].get();
 	const auto id = StepSeparateId(data, session, windowThread);
 	if (!id) {
 		return;
@@ -1684,7 +1698,7 @@ void SavedWindows::replayChats(
 	auto entries = std::vector<Entry>();
 	const auto count = int(step.data.chats.size());
 	for (auto i = 0; i != count; ++i) {
-		const auto thread = step.slots[1 + i];
+		const auto thread = step.slots[1 + i].get();
 		if (!thread || !SeparateWindowThreadAvailable(SeparateId(thread))) {
 			continue;
 		}

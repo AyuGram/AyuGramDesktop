@@ -3620,9 +3620,16 @@ LaidOutBlock LayoutGroupedMediaBlock(
 		? block->placeholderLeaf
 		: block->leaf;
 	const auto lines = displayLeaf.countLinesGeometry(block->textWidth);
-	auto height = ResolveEditableHeight(
-		LeafHeight(displayLeaf, textStyle, block->textWidth),
-		context);
+	auto naturalHeight = LeafHeight(displayLeaf, textStyle, block->textWidth);
+	if (context.editMode) {
+		const auto &text = prepared.text.text;
+		for (auto i = text.size(); i && text[i - 1].isSpace(); --i) {
+			if (text[i - 1] == QChar::LineFeed) {
+				naturalHeight += TextLineHeight(textStyle);
+			}
+		}
+	}
+	auto height = ResolveEditableHeight(naturalHeight, context);
 	const auto clipped = prepared.quoteAuthor
 		? 0
 		: ConsumeQuoteFoldLines(context.quoteFold, lines);
@@ -4033,8 +4040,7 @@ LaidOutBlock LayoutGroupedMediaBlock(
 				cell.cachedPreferredWidth = cellData.preferredWidth;
 				cell.cachedPreferredHeight = std::max(
 					displayLeaf.countHeight(
-						std::max(cellData.preferredWidth, 1),
-						true),
+						std::max(cellData.preferredWidth, 1)),
 					TextLineHeight(textStyle));
 			}
 			cellData.preferredHeight = cell.cachedPreferredHeight;
@@ -4085,9 +4091,7 @@ LaidOutBlock LayoutGroupedMediaBlock(
 				>= cellData.preferredWidth)
 				? cellData.preferredHeight
 				: std::max(
-					displayLeaf.countHeight(
-						cellData.cell->textWidth,
-						true),
+					displayLeaf.countHeight(cellData.cell->textWidth),
 					TextLineHeight(textStyle));
 			cellData.textHeight = ResolveEditableHeight(
 				naturalTextHeight,

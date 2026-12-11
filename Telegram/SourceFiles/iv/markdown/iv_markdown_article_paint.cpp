@@ -17,6 +17,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/widgets/checkbox.h"
 #include "ui/dynamic_image.h"
 #include "ui/integration.h"
+#include "ui/painter.h"
 #include "ui/round_rect.h"
 
 #include "styles/style_chat.h"
@@ -61,7 +62,7 @@ constexpr auto kThinkingGradientFullDuration = kThinkingGradientSlideDuration
 		height);
 }
 
-void PaintImageCenterCrop(Painter &p, QRect rect, const QImage &image) {
+void PaintImageCenterCrop(QPainter &p, QRect rect, const QImage &image) {
 	p.drawImage(
 		QRectF(rect),
 		image,
@@ -93,7 +94,7 @@ void PaintImageCenterCrop(Painter &p, QRect rect, const QImage &image) {
 }
 
 [[nodiscard]] bool PaintDynamicImage(
-		Painter &p,
+		QPainter &p,
 		const std::shared_ptr<Ui::DynamicImage> &image,
 		QRect rect,
 		double pixelScale,
@@ -114,7 +115,7 @@ void PaintImageCenterCrop(Painter &p, QRect rect, const QImage &image) {
 }
 
 bool PaintThumbnailImage(
-		Painter &p,
+		QPainter &p,
 		QRect rect,
 		const std::shared_ptr<Ui::DynamicImage> &thumbnail,
 		const std::shared_ptr<Ui::DynamicImage> &previousThumbnail,
@@ -179,7 +180,7 @@ void RefreshResolvedBlockImage(
 }
 
 bool PaintRelatedArticleImage(
-		Painter &p,
+		QPainter &p,
 		QRect rect,
 		const std::shared_ptr<Ui::DynamicImage> &thumbnail,
 		const std::shared_ptr<Ui::DynamicImage> &full,
@@ -249,7 +250,7 @@ bool PaintRelatedArticleImage(
 }
 
 void PaintSelectableTextLeaf(
-	Painter &p,
+	QPainter &p,
 	const Ui::Text::String &leaf,
 	const MarkdownArticlePaintContext &context,
 	QRect rect,
@@ -397,7 +398,7 @@ void AdvanceRevealLinesForBlock(
 
 template <typename Callback>
 void PaintRevealBand(
-		Painter &p,
+		QPainter &p,
 		const MarkdownArticlePaintContext &context,
 		QRect band,
 		Callback paint) {
@@ -457,13 +458,11 @@ void PaintRevealBand(
 	cache.fill(Qt::transparent);
 
 	{
-		auto cachePainter = Painter(&cache);
+		auto cachePainter = QPainter(&cache);
 		cachePainter.setFont(p.font());
 		cachePainter.setPen(p.pen());
 		cachePainter.setBrush(p.brush());
 		cachePainter.setRenderHints(p.renderHints());
-		cachePainter.setInactive(p.inactive());
-		cachePainter.setTextPalette(p.textPalette());
 		cachePainter.translate(-band.x(), -band.y());
 		cachePainter.setClipRect(band);
 		const auto local = ClippedContext(
@@ -529,7 +528,7 @@ void FillThinkingGradientImage(
 	if (logicalRect.isEmpty()) {
 		return;
 	}
-	auto imagePainter = Painter(image);
+	auto imagePainter = QPainter(image);
 	const auto localRect = QRect(QPoint(), logicalRect.size());
 	const auto period = crl::now() % kThinkingGradientFullDuration;
 	if (period >= kThinkingGradientSlideDuration) {
@@ -569,7 +568,7 @@ void FillThinkingGradientImage(
 }
 
 [[nodiscard]] bool PaintEditPlaceholderLeaf(
-		Painter &p,
+		QPainter &p,
 		const Ui::Text::String &placeholderLeaf,
 		bool empty,
 		const MarkdownArticlePaintContext &context,
@@ -660,7 +659,7 @@ void FillThinkingGradientImage(
 }
 
 void PaintDetailsIcon(
-		Painter &p,
+		QPainter &p,
 		QRect rect,
 		QColor color,
 		bool collapsed) {
@@ -747,7 +746,7 @@ void RefreshRelatedArticleImages(
 }
 
 void PaintTextLeaf(
-		Painter &p,
+		QPainter &p,
 		const Ui::Text::String &leaf,
 		const MarkdownArticlePaintContext &context,
 		QRect rect,
@@ -798,7 +797,7 @@ void PaintTextLeaf(
 				: TextGeometry(availableWidth)),
 			.align = align,
 			.clip = context.clip,
-			.palette = &p.textPalette(),
+			.palette = context.textPalette,
 			.pre = context.caches.pre,
 			.blockquote = context.caches.blockquote,
 			.colors = context.caches.colors,
@@ -822,7 +821,7 @@ void PaintTextLeaf(
 		const auto makePalette = [&](
 				const style::color &bg,
 				const style::color &fg) {
-			auto result = p.textPalette();
+			auto result = *context.textPalette;
 			result.selectBg = bg;
 			result.selectFg = fg;
 			result.selectLinkFg = fg;
@@ -873,7 +872,7 @@ void PaintTextLeaf(
 }
 
 void PaintSelectableTextLeaf(
-		Painter &p,
+		QPainter &p,
 		const Ui::Text::String &leaf,
 		const MarkdownArticlePaintContext &context,
 		QRect rect,
@@ -912,7 +911,7 @@ void PaintSelectableTextLeaf(
 }
 
 void SetTextLeafPen(
-		Painter &p,
+		QPainter &p,
 		const LaidOutBlock &block,
 		const style::Markdown &st,
 		const MarkdownArticlePaintContext &context) {
@@ -924,7 +923,7 @@ void SetTextLeafPen(
 }
 
 void PaintThinkingTextLeafDirect(
-		Painter &p,
+		QPainter &p,
 		const LaidOutBlock &block,
 		const style::Markdown &st,
 		const MarkdownArticlePaintContext &context) {
@@ -944,7 +943,7 @@ void PaintThinkingTextLeafDirect(
 }
 
 void PaintRelatedArticleTextLeaf(
-		Painter &p,
+		QPainter &p,
 		const Ui::Text::String &leaf,
 		const MarkdownArticlePaintContext &context,
 		QRect rect,
@@ -970,7 +969,7 @@ void PaintRelatedArticleTextLeaf(
 }
 
 void PaintTaskMarker(
-		Painter &p,
+		QPainter &p,
 		const LaidOutBlock &block,
 		const style::Markdown &st,
 		const MarkdownArticlePaintContext &context,
@@ -997,7 +996,7 @@ void PaintTaskMarker(
 }
 
 void PaintBulletMarker(
-		Painter &p,
+		QPainter &p,
 		const LaidOutBlock &block,
 		const style::Markdown &st,
 		const MarkdownArticlePaintContext &context) {
@@ -1324,7 +1323,7 @@ void AddTableVerticalBorderSegments(
 }
 
 void PaintStructuralTableOverlays(
-		Painter &p,
+		QPainter &p,
 		const LaidOutBlock &block,
 		const QPainterPath &shapePath,
 		QRect clip,
@@ -1342,7 +1341,7 @@ void PaintStructuralTableOverlays(
 				row)) {
 			continue;
 		}
-		p.fillRect(row.outer, p.textPalette().selectOverlay);
+		p.fillRect(row.outer, context.textPalette->selectOverlay);
 	}
 	for (const auto &row : block.tableRows) {
 		if (!row.outer.intersects(clip)
@@ -1362,14 +1361,14 @@ void PaintStructuralTableOverlays(
 					*cell.editCell)) {
 				continue;
 			}
-			p.fillRect(cell.outer, p.textPalette().selectOverlay);
+			p.fillRect(cell.outer, context.textPalette->selectOverlay);
 		}
 	}
 	p.restore();
 }
 
 void PaintStructuralTableRowBandOverlays(
-		Painter &p,
+		QPainter &p,
 		const LaidOutBlock &block,
 		const std::vector<const LaidOutTableCell*> &cells,
 		int rowIndex,
@@ -1387,7 +1386,7 @@ void PaintStructuralTableRowBandOverlays(
 	p.setClipRect(clip, Qt::IntersectClip);
 	p.setClipPath(shapePath, Qt::IntersectClip);
 	if (StructuralTableRowOverlaySelected(context.selectionState, row)) {
-		p.fillRect(row.outer, p.textPalette().selectOverlay);
+		p.fillRect(row.outer, context.textPalette->selectOverlay);
 	}
 	for (const auto cell : cells) {
 		if (!cell
@@ -1401,13 +1400,13 @@ void PaintStructuralTableRowBandOverlays(
 				*cell->editCell)) {
 			continue;
 		}
-		p.fillRect(cell->outer, p.textPalette().selectOverlay);
+		p.fillRect(cell->outer, context.textPalette->selectOverlay);
 	}
 	p.restore();
 }
 
 void PaintTableCaption(
-		Painter &p,
+		QPainter &p,
 		const LaidOutBlock &block,
 		const style::Markdown &st,
 		const MarkdownArticlePaintContext &context) {
@@ -1502,7 +1501,7 @@ void PaintTableCaption(
 }
 
 void PaintHorizontalOverflowIndicators(
-		Painter &p,
+		QPainter &p,
 		const LaidOutBlock &block,
 		const style::Markdown &st,
 		const MarkdownArticlePaintContext &context,
@@ -1552,7 +1551,7 @@ void PaintHorizontalOverflowIndicators(
 }
 
 void PaintHorizontalScrollbar(
-		Painter &p,
+		QPainter &p,
 		const LaidOutBlock &block,
 		const style::Markdown &st,
 		const MarkdownArticlePaintContext &context) {
@@ -1605,7 +1604,7 @@ void PaintHorizontalScrollbar(
 }
 
 void PaintWholeTable(
-		Painter &p,
+		QPainter &p,
 		const LaidOutBlock &block,
 		const style::Markdown &st,
 		const MarkdownArticlePaintContext &context) {
@@ -1693,7 +1692,9 @@ void PaintWholeTable(
 			block.segmentIndex)) {
 		p.save();
 		p.setClipPath(shapePath, Qt::IntersectClip);
-		p.fillRect(block.visibleTableRect, p.textPalette().selectOverlay);
+		p.fillRect(
+			block.visibleTableRect,
+			context.textPalette->selectOverlay);
 		p.restore();
 	}
 	PaintStructuralTableOverlays(
@@ -1715,7 +1716,7 @@ void PaintWholeTable(
 }
 
 void PaintTableRowBand(
-		Painter &p,
+		QPainter &p,
 		const LaidOutBlock &block,
 		const TableOwnershipGrid &ownership,
 		int rowIndex,
@@ -1804,7 +1805,9 @@ void PaintTableRowBand(
 			block.segmentIndex)) {
 		p.save();
 		p.setClipPath(shapePath, Qt::IntersectClip);
-		p.fillRect(block.visibleTableRect, p.textPalette().selectOverlay);
+		p.fillRect(
+			block.visibleTableRect,
+			context.textPalette->selectOverlay);
 		p.restore();
 	}
 	PaintStructuralTableRowBandOverlays(
@@ -1828,7 +1831,7 @@ void PaintTableRowBand(
 }
 
 void PaintTableBlock(
-		Painter &p,
+		QPainter &p,
 		const LaidOutBlock &block,
 		const style::Markdown &st,
 		const MarkdownArticlePaintContext &context) {
@@ -1845,7 +1848,9 @@ void PaintTableBlock(
 				p,
 				context,
 				rowBand,
-				[&](Painter &p, const MarkdownArticlePaintContext &rowContext) {
+				[&](
+					QPainter &p,
+					const MarkdownArticlePaintContext &rowContext) {
 					PaintTableRowBand(
 						p,
 						block,
@@ -1861,7 +1866,7 @@ void PaintTableBlock(
 }
 
 void PaintDisplayMathBlock(
-		Painter &p,
+		QPainter &p,
 		const LaidOutBlock &block,
 		std::vector<PreparedFormulaSlot> *formulas,
 		std::vector<RenderedFormula> *renderedFormulas,
@@ -1873,7 +1878,7 @@ void PaintDisplayMathBlock(
 		p,
 		context,
 		block.visibleFormulaRect,
-		[&](Painter &p, const MarkdownArticlePaintContext &formulaContext) {
+		[&](QPainter &p, const MarkdownArticlePaintContext &formulaContext) {
 			if (block.segmentIndex >= 0
 				&& (formulaContext.hiddenSegmentIndex == block.segmentIndex)) {
 				return;
@@ -1928,7 +1933,7 @@ void PaintDisplayMathBlock(
 					block.segmentIndex)) {
 				p.fillRect(
 					block.visibleFormulaRect,
-					p.textPalette().selectOverlay);
+					formulaContext.textPalette->selectOverlay);
 			}
 
 		});
@@ -1944,7 +1949,7 @@ void PaintDisplayMathBlock(
 }
 
 void PaintQuoteBlock(
-		Painter &p,
+		QPainter &p,
 		const LaidOutBlock &block,
 		std::vector<PreparedFormulaSlot> *formulas,
 		std::vector<RenderedFormula> *renderedFormulas,
@@ -2049,7 +2054,7 @@ void PaintQuoteBlock(
 }
 
 void PaintCodeBlock(
-		Painter &p,
+		QPainter &p,
 		const LaidOutBlock &block,
 		const style::Markdown &st,
 		const MarkdownArticlePaintContext &context) {
@@ -2087,7 +2092,7 @@ void PaintCodeBlock(
 			p.save();
 			p.setClipRect(clip);
 			p.setFont(font);
-			p.setPen(p.textPalette().monoFg->c);
+			p.setPen(context.textPalette->monoFg->c);
 			p.drawText(
 				position + QPoint(0, font->ascent),
 				font->elided(headerText, availableWidth));
@@ -2112,7 +2117,7 @@ void PaintCodeBlock(
 			st,
 			style::al_left,
 			selection)) {
-		p.setPen(p.textPalette().monoFg->c);
+		p.setPen(context.textPalette->monoFg->c);
 		PaintSelectableTextLeaf(
 			p,
 			block.leaf,
@@ -2136,7 +2141,7 @@ void PaintCodeBlock(
 }
 
 bool PaintUnsupportedNoticeBlock(
-		Painter &p,
+		QPainter &p,
 		const LaidOutBlock &block,
 		const MarkdownArticlePaintContext &context) {
 	if (block.activation.kind != MediaActivationKind::UnsupportedBlock) {
@@ -2155,7 +2160,7 @@ bool PaintUnsupportedNoticeBlock(
 }
 
 void PaintPlaceholderBlock(
-		Painter &p,
+		QPainter &p,
 		const LaidOutBlock &block,
 		int outerWidth,
 		const style::Markdown &st,
@@ -2168,7 +2173,7 @@ void PaintPlaceholderBlock(
 		p,
 		context,
 		block.visibleMediaRect,
-		[&](Painter &p, const MarkdownArticlePaintContext &visibleContext) {
+		[&](QPainter &p, const MarkdownArticlePaintContext &visibleContext) {
 			auto hq = PainterHighQualityEnabler(p);
 			if (block.activation.kind == MediaActivationKind::Embed
 				&& block.placeholderRuntime) {
@@ -2256,7 +2261,9 @@ void PaintPlaceholderBlock(
 				&& WholeSegmentSelected(
 					visibleContext.selectionState,
 					block.segmentIndex)) {
-				p.fillRect(block.visibleMediaRect, p.textPalette().selectOverlay);
+				p.fillRect(
+					block.visibleMediaRect,
+					visibleContext.textPalette->selectOverlay);
 			}
 		});
 	if (!block.textRect.isEmpty()) {
@@ -2311,7 +2318,7 @@ void PaintPlaceholderBlock(
 }
 
 void PaintEmbedPostBlock(
-		Painter &p,
+		QPainter &p,
 		const LaidOutBlock &block,
 		std::vector<PreparedFormulaSlot> *formulas,
 		std::vector<RenderedFormula> *renderedFormulas,
@@ -2323,7 +2330,7 @@ void PaintEmbedPostBlock(
 	const auto &style = st.embedPost;
 	const auto &paintSt = PaintStyle(context, st);
 	const auto paintHeader = [&](
-			Painter &p,
+			QPainter &p,
 			const MarkdownArticlePaintContext &headerContext) {
 		RefreshBlockThumbnail(block, headerContext);
 		if (style.accentWidth > 0) {
@@ -2464,7 +2471,7 @@ void PaintEmbedPostBlock(
 }
 
 void PaintMediaCaption(
-		Painter &p,
+		QPainter &p,
 		const LaidOutBlock &block,
 		const style::Markdown &st,
 		const MarkdownArticlePaintContext &context) {
@@ -2499,14 +2506,14 @@ void PaintMediaCaption(
 }
 
 void PaintPersistentMediaBlock(
-		Painter &p,
+		QPainter &p,
 		const LaidOutBlock &block,
 		const MarkdownArticlePaintContext &context) {
 	PaintRevealBand(
 		p,
 		context,
 		block.visibleMediaRect,
-		[&](Painter &p, const MarkdownArticlePaintContext &mediaContext) {
+		[&](QPainter &p, const MarkdownArticlePaintContext &mediaContext) {
 			if (block.mediaBlock) {
 				block.mediaBlock->paint(p, mediaContext);
 			}
@@ -2520,19 +2527,19 @@ void PaintPersistentMediaBlock(
 				if (rounding == Ui::BubbleRounding()) {
 					p.fillRect(
 						block.mediaRect,
-						p.textPalette().selectOverlay);
+						mediaContext.textPalette->selectOverlay);
 				} else {
 					auto hq = PainterHighQualityEnabler(p);
 					p.fillPath(
 						MediaRoundedRectPath(block.mediaRect, rounding, 0),
-						p.textPalette().selectOverlay);
+						mediaContext.textPalette->selectOverlay);
 				}
 			}
 		});
 }
 
 void PaintCardSurface(
-		Painter &p,
+		QPainter &p,
 		QRect rect,
 		int border,
 		const style::color &borderFg,
@@ -2573,7 +2580,7 @@ void PaintCardSurface(
 }
 
 void PaintDocumentBlock(
-		Painter &p,
+		QPainter &p,
 		const LaidOutBlock &block,
 		const style::Markdown &st,
 		const MarkdownArticlePaintContext &context) {
@@ -2582,7 +2589,7 @@ void PaintDocumentBlock(
 }
 
 void PaintChannelBlock(
-		Painter &p,
+		QPainter &p,
 		const LaidOutBlock &block,
 		const style::Markdown &st,
 		const MarkdownArticlePaintContext &context) {
@@ -2591,7 +2598,7 @@ void PaintChannelBlock(
 }
 
 void PaintRelatedArticleBlock(
-		Painter &p,
+		QPainter &p,
 		const LaidOutBlock &block,
 		const style::Markdown &st,
 		const MarkdownArticlePaintContext &context) {
@@ -2600,7 +2607,7 @@ void PaintRelatedArticleBlock(
 		p,
 		context,
 		block.visibleMediaRect,
-		[&](Painter &p, const MarkdownArticlePaintContext &visibleContext) {
+		[&](QPainter &p, const MarkdownArticlePaintContext &visibleContext) {
 			const auto &style = st.relatedArticle;
 			RefreshRelatedArticleImages(block, visibleContext);
 			PaintCardSurface(
@@ -2675,7 +2682,7 @@ void PaintRelatedArticleBlock(
 					block.segmentIndex)) {
 				p.fillRect(
 					block.visibleMediaRect,
-					p.textPalette().selectOverlay);
+					visibleContext.textPalette->selectOverlay);
 			}
 			if (style.separator > 0) {
 				p.fillRect(
@@ -2692,7 +2699,7 @@ void PaintRelatedArticleBlock(
 }
 
 void PaintPhotoBlock(
-		Painter &p,
+		QPainter &p,
 		const LaidOutBlock &block,
 		const style::Markdown &st,
 		const MarkdownArticlePaintContext &context) {
@@ -2701,7 +2708,7 @@ void PaintPhotoBlock(
 }
 
 void PaintVideoBlock(
-		Painter &p,
+		QPainter &p,
 		const LaidOutBlock &block,
 		const style::Markdown &st,
 		const MarkdownArticlePaintContext &context) {
@@ -2710,7 +2717,7 @@ void PaintVideoBlock(
 }
 
 void PaintMapBlock(
-		Painter &p,
+		QPainter &p,
 		const LaidOutBlock &block,
 		const style::Markdown &st,
 		const MarkdownArticlePaintContext &context) {
@@ -2719,7 +2726,7 @@ void PaintMapBlock(
 }
 
 void PaintGroupedMediaBlock(
-		Painter &p,
+		QPainter &p,
 		const LaidOutBlock &block,
 		const style::Markdown &st,
 		const MarkdownArticlePaintContext &context) {
@@ -2727,7 +2734,7 @@ void PaintGroupedMediaBlock(
 		p,
 		context,
 		block.visibleMediaRect,
-		[&](Painter &p, const MarkdownArticlePaintContext &mediaContext) {
+		[&](QPainter &p, const MarkdownArticlePaintContext &mediaContext) {
 			if (block.mediaBlock) {
 				block.mediaBlock->paint(p, mediaContext);
 				if ((block.segmentIndex >= 0)
@@ -2737,7 +2744,7 @@ void PaintGroupedMediaBlock(
 					const auto &style = PaintStyle(
 						mediaContext,
 						st).groupedMedia;
-					auto overlay = p.textPalette().selectOverlay->c;
+					auto overlay = mediaContext.textPalette->selectOverlay->c;
 					overlay.setAlphaF(std::clamp(
 						style.overlayOpacity,
 						0.,
@@ -2763,7 +2770,7 @@ void PaintGroupedMediaBlock(
 }
 
 void PaintDetailsBlock(
-		Painter &p,
+		QPainter &p,
 		const LaidOutBlock &block,
 		std::vector<PreparedFormulaSlot> *formulas,
 		std::vector<RenderedFormula> *renderedFormulas,
@@ -2862,7 +2869,7 @@ void PaintDetailsBlock(
 }
 
 void PaintThinkingBlock(
-		Painter &p,
+		QPainter &p,
 		const LaidOutBlock &block,
 		int devicePixelRatio,
 		const style::Markdown &st,
@@ -2927,14 +2934,16 @@ void PaintThinkingBlock(
 	thinking->mask.fill(Qt::transparent);
 
 	{
-		auto maskPainter = Painter(&thinking->mask);
+		auto maskPainter = QPainter(&thinking->mask);
 		maskPainter.translate(-logicalRect.topLeft());
 		maskPainter.setClipRect(logicalRect);
 		maskPainter.setPen(QColor(255, 255, 255));
+		auto maskContext = ClippedContext(context, contentClip);
+		maskContext.textPalette = &st::defaultTextPalette;
 		PaintSelectableTextLeaf(
 			maskPainter,
 			block.leaf,
-			ClippedContext(context, contentClip),
+			maskContext,
 			block.textRect,
 			block.textWidth,
 			block.segmentIndex,
@@ -2957,7 +2966,7 @@ void PaintThinkingBlock(
 				textWidth,
 				baseColor->c,
 				highlightColor);
-			auto gradientPainter = Painter(&thinking->gradient);
+			auto gradientPainter = QPainter(&thinking->gradient);
 			gradientPainter.setCompositionMode(
 				QPainter::CompositionMode_DestinationIn);
 			gradientPainter.drawImage(
@@ -2996,7 +3005,7 @@ void PaintThinkingBlock(
 }
 
 void PaintStructuralBlockOverlay(
-		Painter &p,
+		QPainter &p,
 		const LaidOutBlock &block,
 		const MarkdownArticlePaintContext &context) {
 	if (!context.selectionState.hasStructuralSelection()
@@ -3020,12 +3029,12 @@ void PaintStructuralBlockOverlay(
 	}
 	p.save();
 	p.setClipRect(visible, Qt::IntersectClip);
-	p.fillRect(block.outer, p.textPalette().selectOverlay);
+	p.fillRect(block.outer, context.textPalette->selectOverlay);
 	p.restore();
 }
 
 void PaintBlock(
-		Painter &p,
+		QPainter &p,
 		const LaidOutBlock &block,
 		std::vector<PreparedFormulaSlot> *formulas,
 		std::vector<RenderedFormula> *renderedFormulas,
@@ -3111,7 +3120,7 @@ void PaintBlock(
 			p,
 			context,
 			block.outer,
-			[&](Painter &p, const MarkdownArticlePaintContext &context) {
+			[&](QPainter &p, const MarkdownArticlePaintContext &context) {
 				p.fillRect(block.outer, EffectiveDividerFg(paintSt, context));
 			});
 		break;
@@ -3120,7 +3129,7 @@ void PaintBlock(
 			p,
 			context,
 			block.outer,
-			[&](Painter &p, const MarkdownArticlePaintContext &context) {
+			[&](QPainter &p, const MarkdownArticlePaintContext &context) {
 				PaintButtonRow(p, block, st, context, outerWidth);
 			});
 		break;
@@ -3160,7 +3169,7 @@ void PaintBlock(
 					block.marker,
 					markerContext,
 					block.markerRect,
-					block.markerWidth);
+					block.marker.maxWidth());
 			} else if (block.listKind == ListKind::Bullet) {
 				PaintBulletMarker(p, block, st, markerContext);
 			}
@@ -3334,7 +3343,7 @@ QColor NonPullquoteQuoteCaptionColor(
 }
 
 void PaintBlocks(
-		Painter &p,
+		QPainter &p,
 		const std::vector<LaidOutBlock> &blocks,
 		std::vector<PreparedFormulaSlot> *formulas,
 		std::vector<RenderedFormula> *renderedFormulas,

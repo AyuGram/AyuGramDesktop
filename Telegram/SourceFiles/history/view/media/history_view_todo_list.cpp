@@ -9,7 +9,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "api/api_todo_lists.h"
 #include "apiwrap.h"
-#include "base/timer.h"
 #include "base/unixtime.h"
 #include "base/unixtime.h"
 #include "calls/calls_instance.h"
@@ -32,12 +31,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/chat/message_bubble.h"
 #include "ui/effects/animations.h"
 #include "ui/effects/fireworks_animation.h"
-#include "ui/effects/radial_animation.h"
 #include "ui/effects/ripple_animation.h"
-#include "ui/text/format_values.h"
 #include "ui/text/text_options.h"
-#include "ui/text/text_utilities.h"
-#include "ui/toast/toast.h"
 #include "ui/painter.h"
 #include "ui/power_saving.h"
 #include "window/window_peer_menu.h"
@@ -440,7 +435,7 @@ void TodoList::updateCompletionStatus() {
 	_completionStatusLabel.setText(st::msgDateTextStyle, string);
 }
 
-void TodoList::draw(Painter &p, const PaintContext &context) const {
+void TodoList::draw(QPainter &p, const PaintContext &context) const {
 	if (width() < st::msgPadding.left() + st::msgPadding.right() + 1) return;
 	auto paintw = width();
 
@@ -466,7 +461,18 @@ void TodoList::draw(Painter &p, const PaintContext &context) const {
 	tshift += _title.countHeight(paintw) + st::historyPollSubtitleSkip;
 
 	p.setPen(stm->msgDateFg);
-	_subtitle.drawLeftElided(p, padding.left(), tshift, paintw, width());
+	_subtitle.draw(
+		p,
+		{
+			.position = style::rtlpoint(
+				padding.left(),
+				tshift,
+				width() - paintw),
+			.availableWidth = paintw,
+			.palette = context.textPalette,
+			.paused = context.paused,
+			.elisionLines = 1,
+		});
 	tshift += st::msgDateFont->height + st::historyPollAnswersSkip;
 
 	auto heavy = false;
@@ -499,7 +505,7 @@ void TodoList::draw(Painter &p, const PaintContext &context) const {
 }
 
 void TodoList::paintBottom(
-		Painter &p,
+		QPainter &p,
 		int left,
 		int top,
 		int paintw,
@@ -510,7 +516,15 @@ void TodoList::paintBottom(
 	const auto stm = context.messageStyle();
 
 	p.setPen(stm->msgDateFg);
-	_completionStatusLabel.draw(p, left, stringtop, paintw, style::al_top);
+	_completionStatusLabel.draw(
+		p,
+		{
+			.position = { left, stringtop },
+			.availableWidth = paintw,
+			.align = style::al_top,
+			.palette = context.textPalette,
+			.paused = context.paused,
+		});
 }
 
 void TodoList::radialAnimationCallback() const {
@@ -520,7 +534,7 @@ void TodoList::radialAnimationCallback() const {
 }
 
 int TodoList::paintTask(
-		Painter &p,
+		QPainter &p,
 		const Task &task,
 		int left,
 		int top,
@@ -574,7 +588,17 @@ int TodoList::paintTask(
 			+ st::historyChecklistCheckedTop
 			- st::normalFont->height;
 		p.setPen(stm->msgDateFg);
-		task.name.drawLeft(p, aleft, nameTop, awidth, outerWidth);
+		task.name.draw(
+			p,
+			{
+				.position = style::rtlpoint(
+					aleft,
+					nameTop,
+					outerWidth - awidth),
+				.availableWidth = awidth,
+				.palette = context.textPalette,
+				.paused = context.paused,
+			});
 	}
 	return height;
 }
@@ -607,7 +631,7 @@ void TodoList::appendTaskHighlight(
 }
 
 void TodoList::paintRadio(
-		Painter &p,
+		QPainter &p,
 		const Task &task,
 		int left,
 		int top,
@@ -616,7 +640,7 @@ void TodoList::paintRadio(
 
 	const auto stm = context.messageStyle();
 
-	PainterHighQualityEnabler hq(p);
+	auto hq = PainterHighQualityEnabler(p);
 	const auto &radio = st::historyPollRadio;
 	const auto over = ClickHandler::showAsActive(task.handler);
 	const auto &regular = stm->msgDateFg;
@@ -682,7 +706,7 @@ void TodoList::paintRadio(
 		const auto paintContent = [&](QPainter &p) {
 			p.setPen(bgpen);
 			p.setBrush(Qt::NoBrush);
-			PainterHighQualityEnabler hq(p);
+			auto hq = PainterHighQualityEnabler(p);
 			p.drawEllipse(outline);
 		};
 		if (usesBubblePattern(context)) {
@@ -705,7 +729,7 @@ void TodoList::paintRadio(
 }
 
 void TodoList::paintStatus(
-		Painter &p,
+		QPainter &p,
 		const Task &task,
 		int left,
 		int top,
@@ -730,7 +754,7 @@ void TodoList::paintStatus(
 		p.setPen(Qt::NoPen);
 		p.setBrush(stm->msgFileBg);
 
-		PainterHighQualityEnabler hq(p);
+		auto hq = PainterHighQualityEnabler(p);
 		p.drawEllipse(style::centerrect(
 			rect,
 			QRect(0, 0, st::mediaUnreadSize, st::mediaUnreadSize)));
@@ -809,7 +833,7 @@ TextState TodoList::textState(QPoint point, StateRequest request) const {
 }
 
 void TodoList::paintBubbleFireworks(
-		Painter &p,
+		QPainter &p,
 		const QRect &bubble,
 		crl::time ms) const {
 	if (!_fireworksAnimation || _fireworksAnimation->paint(p, bubble)) {

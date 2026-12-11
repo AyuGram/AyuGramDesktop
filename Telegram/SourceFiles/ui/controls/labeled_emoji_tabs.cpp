@@ -146,8 +146,8 @@ const QString &LabeledEmojiTabs::Button::id() const {
 }
 
 void LabeledEmojiTabs::Button::paintEvent(QPaintEvent *e) {
-	Painter p(this);
-	PainterHighQualityEnabler hq(p);
+	auto p = QPainter(this);
+	auto hq = PainterHighQualityEnabler(p);
 
 	const auto radius = TabsRadius();
 	if (_selected) {
@@ -458,8 +458,8 @@ rpl::producer<ScrollToRequest> LabeledEmojiTabs::requestShown() const {
 }
 
 void LabeledEmojiTabs::paintEvent(QPaintEvent *e) {
-	Painter p(this);
-	PainterHighQualityEnabler hq(p);
+	auto p = QPainter(this);
+	auto hq = PainterHighQualityEnabler(p);
 	p.setPen(Qt::NoPen);
 	p.setBrush(st::aiComposeStyleTabsBg);
 	const auto radius = TabsRadius();
@@ -527,7 +527,7 @@ LabeledEmojiScrollTabs::LabeledEmojiScrollTabs(
 		corner->setAttribute(Qt::WA_TransparentForMouseEvents);
 		corner->paintRequest() | rpl::on_next([=] {
 			auto p = QPainter(corner);
-			PainterHighQualityEnabler hq(p);
+			auto hq = PainterHighQualityEnabler(p);
 			const auto width = corner->width();
 			const auto height = corner->height()
 				+ (_paintBottomOuterCorners ? 0 : width);

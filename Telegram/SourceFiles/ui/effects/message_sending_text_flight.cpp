@@ -19,7 +19,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/image/image_opaque_bounds.h"
 #include "ui/text/text_isolated_emoji.h"
 #include "ui/widgets/fields/input_field.h"
-#include "ui/painter.h"
 #include "ui/power_saving.h"
 #include "ui/rect.h"
 #include "ui/ui_utility.h"
@@ -27,6 +26,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_chat.h"
 #include "styles/style_chat_helpers.h"
 
+#include <QtGui/QPainter>
 #include <QtGui/QTextBlock>
 #include <QtGui/QTextDocument>
 #include <QtGui/QTextLayout>
@@ -126,15 +126,6 @@ struct ResizeSpan {
 		: style::RightToLeft();
 }
 
-[[nodiscard]] QImage GrabWithoutCaret(not_null<QTextEdit*> edit) {
-	const auto cursorWidth = edit->cursorWidth();
-	const auto restore = gsl::finally([&] {
-		edit->setCursorWidth(cursorWidth);
-	});
-	edit->setCursorWidth(0);
-	return GrabWidgetToImage(edit);
-}
-
 void ApplyTopFade(QImage &image, not_null<InputField*> field) {
 	const auto height = st::historyComposeFieldFadeHeight;
 	auto gradient = QLinearGradient(0, 1, 0, height);
@@ -195,7 +186,7 @@ void ApplyTopFade(QImage &image, not_null<InputField*> field) {
 		SkipDrawingParts skip,
 		QRect rect) {
 	auto result = TransparentImage(rect.size());
-	auto p = Painter(&result);
+	auto p = QPainter(&result);
 	p.translate(-rect.topLeft());
 	if (skip == SkipDrawingParts::Bubble) {
 		p.setClipRect(QRect(0, 0, 0, 0));
@@ -496,7 +487,8 @@ void PaintResized(
 		|| field->empty()
 		|| !edit->isVisible()
 		|| edit->textCursor().hasSelection()
-		|| (field->getTextWithAppliedMarkdown() != sending)) {
+		|| ((field->getTextWithTags() != sending)
+			&& (field->getTextWithAppliedMarkdown() != sending))) {
 		return std::nullopt;
 	}
 	const auto &font = field->st().style.font;
@@ -508,7 +500,7 @@ void PaintResized(
 		|| edit->horizontalScrollBar()->value() != 0) {
 		return std::nullopt;
 	}
-	auto image = GrabWithoutCaret(edit);
+	auto image = GrabFieldWithoutCaret(edit);
 	if (top > 0) {
 		ApplyTopFade(image, field);
 	}
@@ -532,6 +524,15 @@ void PaintResized(
 }
 
 } // namespace
+
+QImage GrabFieldWithoutCaret(not_null<QTextEdit*> edit) {
+	const auto cursorWidth = edit->cursorWidth();
+	const auto restore = gsl::finally([&] {
+		edit->setCursorWidth(cursorWidth);
+	});
+	edit->setCursorWidth(0);
+	return GrabWidgetToImage(edit);
+}
 
 std::optional<MessageSendingAnimationFrom> PrepareTextSending(
 		not_null<InputField*> field,
@@ -797,7 +798,7 @@ ChatPaintContext MessageSendingTextFlight::prepareContext(
 }
 
 void MessageSendingTextFlight::paintEvent(QPaintEvent *e) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 	p.translate(-_bounds.topLeft());
 
 	const auto elapsed = _progress * kDuration;

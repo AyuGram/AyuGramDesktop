@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "dialogs/ui/dialogs_news_row.h"
 
+#include "api/api_news_settings.h"
 #include "base/unixtime.h"
 #include "core/ui_integration.h"
 #include "data/stickers/data_custom_emoji.h"
@@ -18,6 +19,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_photo.h"
 #include "data/data_photo_media.h"
 #include "data/data_session.h"
+#include "dialogs/dialogs_news_interests.h"
+#include "dialogs/dialogs_news_translate.h"
 #include "history/view/history_view_item_preview.h"
 #include "history/history.h"
 #include "history/history_item.h"
@@ -46,6 +49,7 @@ namespace {
 
 constexpr auto kMaxLines = 3;
 constexpr auto kMaxLinesWithPreview = 2;
+constexpr auto kExpandedMaxLines = 10;
 constexpr auto kMaxMediaRatio = 20; // the service's limit for a photo
 constexpr auto kMinute = TimeId(60);
 constexpr auto kHour = 60 * kMinute;
@@ -298,33 +302,77 @@ NewsPreviewMedia BlocksPreview(
 		tr::marked);
 }
 
-[[nodiscard]] TextWithEntities ComputeRowText(
+[[nodiscard]] NewsTranslation ComputeRowText(
 		const HistoryItemsList &items,
 		const QString &unavailable,
 		bool preview,
-		bool expanded) {
+		bool expanded,
+		NewsTranslator *translator) {
+	const auto process = [&](
+			not_null<HistoryItem*> item,
+			TextWithEntities text) {
+		return expanded
+			? NewsExpandedText(&item->history()->owner(), std::move(text))
+			: NewsPreviewText(std::move(text));
+	};
+	const auto translate = translator && translator->enabled();
+	auto result = NewsTranslation();
+	auto joined = tr::marked();
 	for (const auto &item : items) {
-		auto text = expanded
-			? NewsExpandedText(
-				&item->history()->owner(),
-				item->originalText())
-			: NewsPreviewText(item->originalText());
-		if (!text.empty()) {
-			return WithForwardedFrom(items, std::move(text));
+		auto text = process(item, item->originalText());
+		if (text.empty()) {
+			continue;
+		} else if (!translate) {
+			return { .text = WithForwardedFrom(items, std::move(text)) };
 		}
+		auto translation = translator->lookup(item);
+		auto translated = process(item, std::move(translation.text));
+		if (!joined.empty()) {
+			joined.append(QChar('\n'));
+		}
+		if (translated.empty()) {
+			joined.append(std::move(text));
+		} else {
+			joined.append(std::move(translated));
+			if (!result.from) {
+				result.from = translation.from;
+			}
+		}
+		result.pending = result.pending || translation.pending;
 	}
-	if (!unavailable.isEmpty()) {
-		return NewsPreviewText(tr::marked(unavailable));
+	if (!joined.empty()) {
+		result.text = WithForwardedFrom(items, std::move(joined));
+		return result;
+	} else if (!unavailable.isEmpty()) {
+		return { .text = NewsPreviewText(tr::marked(unavailable)) };
 	} else if (preview || items.empty()) {
-		return ForwardedFrom(items);
+		return { .text = ForwardedFrom(items) };
 	} else if (items.size() > 1) {
-		return WithForwardedFrom(items, AlbumDescription(items));
+		return { .text = WithForwardedFrom(items, AlbumDescription(items)) };
 	}
-	return WithForwardedFrom(items, NewsPreviewText(items.front()->toPreview({
+	auto text = NewsPreviewText(items.front()->toPreview({
 		.hideSender = true,
 		.generateImages = false,
 		.ignoreGroup = true,
-	}).text));
+	}).text);
+	return { .text = WithForwardedFrom(items, std::move(text)) };
+}
+
+[[nodiscard]] QString TranslationLabel(
+		const NewsTranslation &translation,
+		bool expanded) {
+	if (translation.pending) {
+		return tr::lng_news_translating(tr::now);
+	} else if (!translation.from) {
+		return QString();
+	}
+	const auto name = Dialogs::NewsLanguageName(
+		Api::NewsLanguageCode(*translation.from));
+	return name.isEmpty()
+		? tr::lng_news_translated(tr::now)
+		: expanded
+		? tr::lng_news_translated_from(tr::now, lt_language, name)
+		: name;
 }
 
 [[nodiscard]] std::optional<Data::PhotoSize> PhotoRequestSize(
@@ -433,24 +481,66 @@ NewsPreviewMedia BlocksPreview(
 	return fallback ? fallback : column;
 }
 
+[[nodiscard]] NewsExpandedBody CountExpandedBody(
+		const Text::String &text,
+		int column,
+		bool limit) {
+	const auto natural = (column >= text.maxWidth());
+	const auto budget = kExpandedMaxLines * text.lineHeight();
+	if (!limit || (natural && text.minHeight() <= budget)) {
+		return { .height = text.countHeight(column) };
+	}
+	const auto lines = text.countLinesGeometry(column);
+	if (int(lines.size()) > kExpandedMaxLines) {
+		return {
+			.height = lines[kExpandedMaxLines - 1].bottom,
+			.cut = true,
+		};
+	}
+	return {
+		.height = natural
+			? text.minHeight()
+			: lines.empty()
+			? 0
+			: lines.back().bottom,
+	};
+}
+
 [[nodiscard]] NewsExpandedLayout ComputeExpandedLayout(
 		const NewsRowMetrics &metrics,
 		int column,
 		int textHeight,
 		int mediaHeight,
-		bool duration) {
+		bool duration,
+		bool label,
+		bool more) {
 	const auto &padding = st::newsRowPadding;
 	const auto left = st::defaultDialogRow.nameLeft;
 	const auto userpic = st::defaultDialogRow.photoSize;
-	const auto header = padding.top() + metrics.header;
+	const auto labelTop = padding.top() + metrics.textTop;
+	const auto header = padding.top()
+		+ metrics.header
+		+ (label ? metrics.textTop : 0);
 	const auto textTop = header + st::newsRowTextSkip;
 	auto result = NewsExpandedLayout{
 		.userpic = QRect(padding.left(), padding.top(), userpic, userpic),
+		.label = label
+			? QRect(left, labelTop, column, metrics.header)
+			: QRect(),
 		.text = QRect(left, textTop, column, textHeight),
 	};
 	auto bottom = textHeight ? (textTop + textHeight) : header;
+	if (more) {
+		const auto top = bottom + st::newsRowTextSkip;
+		const auto height = st::normalFont->height;
+		result.more = QRect(left, top, column, height);
+		bottom = top + height;
+	}
+	const auto shrink = more ? (st::newsRowTextSkip + st::lineWidth) : 0;
 	if (mediaHeight) {
-		const auto top = textHeight ? (bottom + padding.top()) : textTop;
+		const auto top = textHeight
+			? (bottom + padding.top() - shrink)
+			: textTop;
 		const auto badge = st::normalFont->height
 			+ 2 * st::msgDateImgPadding.y()
 			+ 2 * st::msgDateImgDelta;
@@ -462,7 +552,8 @@ NewsPreviewMedia BlocksPreview(
 		bottom = top + slot;
 	}
 	result.height = std::max(padding.top() + userpic, bottom)
-		+ padding.bottom();
+		+ padding.bottom()
+		- (mediaHeight ? 0 : shrink);
 	return result;
 }
 
@@ -797,6 +888,10 @@ NewsPreviewMedia FindNewsPreviewMedia(const HistoryItemsList &items) {
 	return {};
 }
 
+bool NewsItemAvailable(not_null<HistoryItem*> item) {
+	return ItemUnavailableReason(item).isEmpty();
+}
+
 QString FormatNewsTime(TimeId date, TimeId now, TimeId *changes) {
 	const auto passed = std::max(now - date, TimeId(0));
 	const auto period = (passed < kHour)
@@ -945,17 +1040,27 @@ NewsExpandedLayout CountNewsExpandedLayout(
 		const Text::String &text,
 		const NewsRowMetrics &metrics,
 		int width,
-		const NewsPreviewMedia &preview) {
+		const NewsPreviewMedia &preview,
+		bool label,
+		bool limit,
+		std::optional<NewsExpandedBody> natural) {
 	const auto column = width
 		- st::defaultDialogRow.nameLeft
 		- st::newsRowPadding.right();
 	const auto shown = (column > 0);
+	const auto body = (!shown || text.isEmpty())
+		? NewsExpandedBody()
+		: (natural && column >= text.maxWidth())
+		? *natural
+		: CountExpandedBody(text, column, limit);
 	return ComputeExpandedLayout(
 		metrics,
 		std::max(column, 0),
-		(shown && !text.isEmpty()) ? text.countHeight(column) : 0,
+		body.height,
 		(shown && preview) ? ExpandedMediaHeight(preview, column) : 0,
-		preview.duration);
+		preview.duration,
+		label,
+		body.cut);
 }
 
 void PaintNewsShortText(
@@ -1172,6 +1277,10 @@ bool NewsRow::empty() const {
 	return _items.empty();
 }
 
+LanguageId NewsRow::translatedFrom() const {
+	return _prepared ? _translatedFrom : LanguageId();
+}
+
 void NewsRow::addItem(not_null<HistoryItem*> item) {
 	if (ranges::contains(_items, item)) {
 		return;
@@ -1227,13 +1336,18 @@ void NewsRow::revokeRestricted(not_null<const HistoryItem*> refreshed) {
 	_preview = NewsPreviewMedia();
 	unloadHeavyPart();
 	_text.clear();
+	_translationText = QString();
+	_translationWidth = 0;
 	_lines = 0;
 	_overflow = 0;
 	_textHeight = 0;
 	_mediaHeight = 0;
 }
 
-int NewsRow::resizeGetHeight(int width, bool expanded) {
+int NewsRow::resizeGetHeight(
+		int width,
+		bool expanded,
+		NewsTranslator *translator) {
 	if (_covered) {
 		return _height;
 	}
@@ -1248,8 +1362,11 @@ int NewsRow::resizeGetHeight(int width, bool expanded) {
 		_metrics = metrics;
 		_prepared = 0;
 	}
+	const auto natural = _prepared
+		&& (_layoutWidth > 0)
+		&& (_column >= _text.maxWidth());
 	if (!_prepared) {
-		prepare();
+		prepare(translator);
 	} else if (width > 0 && _layoutWidth == width) {
 		return _height;
 	}
@@ -1258,11 +1375,19 @@ int NewsRow::resizeGetHeight(int width, bool expanded) {
 			_text,
 			_metrics,
 			width,
-			_preview);
+			_preview,
+			!_translationText.isEmpty(),
+			!_revealed,
+			(natural
+				? std::make_optional(NewsExpandedBody{
+					.height = _textHeight,
+					.cut = (_overflow != 0),
+				})
+				: std::nullopt));
 		_column = layout.text.width();
 		_layoutWidth = (_column > 0) ? width : 0;
 		_lines = 0;
-		_overflow = 0;
+		_overflow = layout.more.isEmpty() ? 0 : 1;
 		_textHeight = layout.text.height();
 		_mediaHeight = layout.media.height();
 		_height = layout.height;
@@ -1303,6 +1428,7 @@ void NewsRow::setCoverHeight(int height) {
 void NewsRow::uncover() {
 	if (_covered) {
 		_covered = 0;
+		_prepared = 0;
 		_layoutWidth = 0;
 	}
 }
@@ -1338,14 +1464,16 @@ void NewsRow::paint(QPainter &p, const NewsRowPaintContext &context) {
 	paintHeader(p, context);
 	auto loading = false;
 	if (expanded) {
-		const auto layout = ComputeExpandedLayout(
-			_metrics,
-			_column,
-			_textHeight,
-			_mediaHeight,
-			_preview.duration);
+		const auto layout = expandedLayout();
 		paintUserpic(p, layout.userpic, context.width);
-		paintExpandedText(p, context, layout.text);
+		if (!_translationText.isEmpty()) {
+			paintTranslation(
+				p,
+				layout.label,
+				context.selected ? st::dialogsDateFgOver : st::dialogsDateFg,
+				context.width);
+		}
+		paintExpandedText(p, context, layout);
 		loading = paintPreview(
 			p,
 			context,
@@ -1363,6 +1491,19 @@ void NewsRow::paint(QPainter &p, const NewsRowPaintContext &context) {
 			ImageRoundRadius::Small);
 	}
 	validateLoading(loading || PeerUserpicLoading(_userpic));
+}
+
+bool NewsRow::revealsAt(QPoint point, int outerWidth) const {
+	if (!_expanded || !_overflow) {
+		return false;
+	}
+	const auto media = expandedLayout().media;
+	return !style::rtlrect(media, outerWidth).contains(point);
+}
+
+void NewsRow::reveal() {
+	_revealed = 1;
+	_layoutWidth = 0;
 }
 
 void NewsRow::addRipple(
@@ -1396,7 +1537,7 @@ void NewsRow::unloadHeavyPart() {
 	_loading.destroy();
 }
 
-void NewsRow::prepare() {
+void NewsRow::prepare(NewsTranslator *translator) {
 	_prepared = 1;
 	_restricted.clear();
 	auto available = HistoryItemsList();
@@ -1425,16 +1566,26 @@ void NewsRow::prepare() {
 		_preview = preview;
 		unloadHeavyPart();
 	}
-	const auto text = ComputeRowText(
+	const auto computed = ComputeRowText(
 		available,
 		unavailable,
 		bool(_preview),
-		expanded);
+		expanded,
+		translator);
+	const auto &text = computed.text;
+	_translatedFrom = computed.from.value_or(LanguageId());
 	const auto views = expanded ? openItem()->viewsCount() : -1;
 	_viewsText = (views < 0)
 		? QString()
 		: Lang::FormatCountToShort(std::max(views, 1)).string;
 	_viewsWidth = st::dialogsDateFont->width(_viewsText);
+	_translationText = TranslationLabel(computed, expanded);
+	_translationWidth = _translationText.isEmpty()
+		? 0
+		: (st::newsRowTranslateIcon.width()
+			+ st::newsRowTranslateIconSkip
+			+ st::dialogsDateFont->width(_translationText));
+	_translating = computed.pending ? 1 : 0;
 	if (expanded) {
 		SetNewsExpandedText(_text, text, &_history->session(), _repaint);
 		return;
@@ -1477,18 +1628,33 @@ NewsRow::Header NewsRow::countHeader(TimeId now) const {
 			.right = right,
 		};
 	}
+	const auto label = _translationText.isEmpty()
+		? 0
+		: (_translationWidth + st::newsRowHeaderSkip);
 	const auto header = CountNewsLabelHeader(
 		_metrics,
 		_column,
 		_history->chatListNameText().maxWidth(),
-		_timeWidth,
+		label + _timeWidth,
 		false);
 	return {
 		.nameLeft = header.nameLeft,
 		.nameWidth = header.nameWidth,
-		.timeLeft = header.labelLeft,
+		.labelLeft = header.labelLeft,
+		.timeLeft = header.labelLeft + label,
 		.right = header.right,
 	};
+}
+
+NewsExpandedLayout NewsRow::expandedLayout() const {
+	return ComputeExpandedLayout(
+		_metrics,
+		_column,
+		_textHeight,
+		_mediaHeight,
+		_preview.duration,
+		!_translationText.isEmpty(),
+		(_overflow != 0));
 }
 
 void NewsRow::paintUserpic(QPainter &p, QRect rect, int outerWidth) {
@@ -1569,6 +1735,58 @@ void NewsRow::paintHeader(QPainter &p, const NewsRowPaintContext &context) {
 		p.drawText(views.x(), baseline, _viewsText);
 	}
 	p.drawText(time.x(), baseline, _timeText);
+	if (!expanded && !_translationText.isEmpty()) {
+		paintTranslation(
+			p,
+			QRect(
+				header.labelLeft,
+				padding.top(),
+				_translationWidth,
+				_metrics.header),
+			_translating ? dateFg : st::windowActiveTextFg,
+			width);
+	}
+	if (clip) {
+		p.restore();
+	}
+}
+
+void NewsRow::paintTranslation(
+		QPainter &p,
+		QRect band,
+		const style::color &fg,
+		int outerWidth) const {
+	const auto &icon = st::newsRowTranslateIcon;
+	const auto height = st::semiboldFont->height;
+	const auto top = band.y() + (band.height() - height) / 2;
+	const auto skip = icon.width() + st::newsRowTranslateIconSkip;
+	const auto available = std::max(band.width() - skip, 0);
+	const auto full = _translationWidth - skip;
+	const auto fits = (full <= available);
+	const auto text = fits
+		? _translationText
+		: st::dialogsDateFont->elided(_translationText, available);
+	const auto textWidth = fits ? full : st::dialogsDateFont->width(text);
+	const auto clip = (icon.width() > band.width());
+	if (clip) {
+		p.save();
+		p.setClipRect(style::rtlrect(band, outerWidth), Qt::IntersectClip);
+	}
+	icon.paint(
+		p,
+		band.x(),
+		top + (height - icon.height()) / 2,
+		outerWidth,
+		fg->c);
+	const auto rect = style::rtlrect(
+		band.x() + skip,
+		top,
+		textWidth,
+		height,
+		outerWidth);
+	p.setFont(st::dialogsDateFont);
+	p.setPen(fg);
+	p.drawText(rect.x(), top + height - st::normalFont->descent, text);
 	if (clip) {
 		p.restore();
 	}
@@ -1596,7 +1814,15 @@ void NewsRow::paintText(QPainter &p, const NewsRowPaintContext &context) {
 void NewsRow::paintExpandedText(
 		QPainter &p,
 		const NewsRowPaintContext &context,
-		QRect text) {
+		const NewsExpandedLayout &layout) {
+	const auto &text = layout.text;
+	const auto &more = layout.more;
+	if (!more.isEmpty()) {
+		p.save();
+		p.setClipRect(
+			QRect(0, 0, context.width, text.y() + text.height()),
+			Qt::IntersectClip);
+	}
 	PaintNewsExpandedText(p, _text, text, {
 		.chatStyle = context.chatStyle,
 		.now = context.now,
@@ -1605,6 +1831,21 @@ void NewsRow::paintExpandedText(
 		.colorIndex = _history->peer->colorIndex(),
 		.paused = context.paused,
 	});
+	if (more.isEmpty()) {
+		return;
+	}
+	p.restore();
+	const auto &font = st::normalFont;
+	const auto label = tr::lng_stories_show_more(tr::now);
+	const auto rect = style::rtlrect(
+		more.x(),
+		more.y(),
+		font->width(label),
+		more.height(),
+		context.width);
+	p.setFont(font);
+	p.setPen(st::windowActiveTextFg);
+	p.drawText(rect.x(), rect.y() + font->ascent, label);
 }
 
 bool NewsRow::paintPreview(

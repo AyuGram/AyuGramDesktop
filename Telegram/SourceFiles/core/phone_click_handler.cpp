@@ -17,7 +17,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "mainwidget.h"
 #include "mtproto/sender.h"
 #include "ui/effects/ripple_animation.h"
-#include "ui/painter.h"
 #include "ui/rect.h"
 #include "ui/widgets/menu/menu_item_base.h"
 #include "ui/widgets/popup_menu.h"
@@ -27,9 +26,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_chat.h" // popupMenuExpandedSeparator.
 #include "styles/style_menu_icons.h"
 
+#include <QtGui/QPainter>
+
 // AyuGram includes
 #include "ayu/utils/telegram_helpers.h"
-
 
 namespace {
 
@@ -61,7 +61,7 @@ protected:
 
 private:
 	void prepare();
-	void paint(Painter &p);
+	void paint(QPainter &p);
 
 	const style::Menu &_st;
 	rpl::variable<PeerData*> _peer;
@@ -155,7 +155,7 @@ ResolvePhoneAction::ResolvePhoneAction(
 
 	paintRequest(
 	) | rpl::on_next([=] {
-		Painter p(this);
+		auto p = QPainter(this);
 		paint(p);
 	}, lifetime());
 
@@ -175,7 +175,7 @@ QString ResolvePhoneAction::lastName() const {
 	return user ? user->lastName : QString();
 }
 
-void ResolvePhoneAction::paint(Painter &p) {
+void ResolvePhoneAction::paint(QPainter &p) {
 	const auto selected = isSelected() && _peer.current();
 	const auto height = contentHeight();
 	if (selected && _st.itemBgOver->c.alpha() < 255) {

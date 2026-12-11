@@ -100,12 +100,14 @@ class Communities;
 class UnreadThings;
 class Ringtones;
 class ComposeWithAi;
+class AiComposeStyles;
 class Transcribes;
 class Premium;
 class ReadMetrics;
 class FeedEvents;
 class NewsReadMark;
 class NewsInterests;
+class NewsSettings;
 class NewsVisit;
 class Usernames;
 class Websites;
@@ -202,6 +204,16 @@ public:
 		std::optional<TimeId> videoTimestamp = {});
 	QString exportDirectStoryLink(not_null<Data::Story*> item);
 
+	enum class InitialDialogs {
+		Waiting,
+		Pinned,
+		FirstPage,
+	};
+	[[nodiscard]] auto initialDialogs() const
+	-> const rpl::variable<InitialDialogs> & {
+		return _initialDialogs;
+	}
+
 	void requestContacts();
 	void requestDialogs(Data::Folder *folder = nullptr);
 	void requestPinnedDialogs(Data::Folder *folder = nullptr);
@@ -284,6 +296,7 @@ public:
 
 	void scheduleStickerSetRequest(uint64 setId, uint64 access);
 	void requestStickerSets();
+	void clearRecentStickers(bool attached, Fn<void()> failed = nullptr);
 	void saveStickerSets(
 		const Data::StickersSetsOrder &localOrder,
 		const Data::StickersSetsOrder &localRemoved,
@@ -292,6 +305,7 @@ public:
 	void updateSavedGifs();
 	void updateMasks();
 	void updateCustomEmoji();
+	[[nodiscard]] rpl::producer<bool> featuredEmojiLoadingValue() const;
 	void requestSpecialStickersForce(
 		bool faved,
 		bool recent,
@@ -311,9 +325,15 @@ public:
 	};
 	void joinChannel(
 		not_null<ChannelData*> channel,
-		JoinChannelMode mode = JoinChannelMode::Chats);
-	void leaveChannel(not_null<ChannelData*> channel);
-	void moveChannelToNews(not_null<ChannelData*> channel);
+		JoinChannelMode mode = JoinChannelMode::Chats,
+		Fn<void()> done = nullptr);
+	void leaveChannel(
+		not_null<ChannelData*> channel,
+		Fn<void()> done = nullptr,
+		Fn<void(const MTP::Error &)> fail = nullptr);
+	void moveChannelToNews(
+		not_null<ChannelData*> channel,
+		Fn<void()> done = nullptr);
 
 	void requestNotifySettings(const MTPInputNotifyPeer &peer);
 	void updateNotifySettingsDelayed(not_null<const Data::Thread*> thread);
@@ -496,6 +516,7 @@ public:
 	[[nodiscard]] Api::FeedEvents &feedEvents();
 	[[nodiscard]] Api::NewsReadMark &newsReadMark();
 	[[nodiscard]] Api::NewsInterests &newsInterests();
+	[[nodiscard]] Api::NewsSettings &newsSettings();
 	[[nodiscard]] Api::NewsVisit &newsVisit();
 	[[nodiscard]] Api::ConfirmPhone &confirmPhone();
 	[[nodiscard]] Api::PeerPhoto &peerPhoto();
@@ -508,6 +529,7 @@ public:
 	[[nodiscard]] Api::UnreadThings &unreadThings();
 	[[nodiscard]] Api::Ringtones &ringtones();
 	[[nodiscard]] Api::ComposeWithAi &composeWithAi();
+	[[nodiscard]] Api::AiComposeStyles &aiComposeStyles();
 	[[nodiscard]] Api::Transcribes &transcribes();
 	[[nodiscard]] Api::Premium &premium();
 	[[nodiscard]] Api::Usernames &usernames();
@@ -775,7 +797,7 @@ private:
 	mtpRequestId _recentAttachedStickersUpdateRequest = 0;
 	mtpRequestId _favedStickersUpdateRequest = 0;
 	mtpRequestId _featuredStickersUpdateRequest = 0;
-	mtpRequestId _featuredEmojiUpdateRequest = 0;
+	rpl::variable<bool> _featuredEmojiLoading = false;
 	mtpRequestId _savedGifsUpdateRequest = 0;
 
 	base::Timer _featuredSetsReadTimer;
@@ -824,6 +846,7 @@ private:
 	};
 	base::flat_set<GlobalMediaRequest> _globalMediaRequests;
 
+	rpl::variable<InitialDialogs> _initialDialogs = InitialDialogs::Waiting;
 	std::unique_ptr<DialogsLoadState> _dialogsLoadState;
 	TimeId _dialogsLoadTill = 0;
 	rpl::variable<bool> _dialogsLoadMayBlockByDate = false;
@@ -889,6 +912,7 @@ private:
 	const std::unique_ptr<Api::FeedEvents> _feedEvents;
 	const std::unique_ptr<Api::NewsReadMark> _newsReadMark;
 	const std::unique_ptr<Api::NewsInterests> _newsInterests;
+	const std::unique_ptr<Api::NewsSettings> _newsSettings;
 	const std::unique_ptr<Api::NewsVisit> _newsVisit;
 	const std::unique_ptr<Api::ConfirmPhone> _confirmPhone;
 	const std::unique_ptr<Api::PeerPhoto> _peerPhoto;
@@ -901,6 +925,7 @@ private:
 	const std::unique_ptr<Api::UnreadThings> _unreadThings;
 	const std::unique_ptr<Api::Ringtones> _ringtones;
 	const std::unique_ptr<Api::ComposeWithAi> _composeWithAi;
+	const std::unique_ptr<Api::AiComposeStyles> _aiComposeStyles;
 	const std::unique_ptr<Api::Transcribes> _transcribes;
 	const std::unique_ptr<Api::Premium> _premium;
 	const std::unique_ptr<Api::Usernames> _usernames;

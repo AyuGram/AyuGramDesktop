@@ -46,7 +46,7 @@ PaintRoundImageCallback PerDialogFiltersListRow::generatePaintUserpicCallback(bo
 		return PeerListRow::generatePaintUserpicCallback(forceRound);
 	}
 
-	return [=](Painter &p, int x, int y, int outerWidth, int size) mutable
+	return [=](QPainter &p, int x, int y, int outerWidth, int size) mutable
 	{
 		using namespace Ui;
 		const auto realId = peerId.value & PeerId::kChatTypeMask;

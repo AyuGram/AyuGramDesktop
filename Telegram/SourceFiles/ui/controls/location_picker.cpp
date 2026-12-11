@@ -13,7 +13,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/file_utilities.h"
 #include "data/data_location.h"
 #include "lang/lang_instance.h"
-#include "lang/lang_keys.h"
 #include "lottie/lottie_icon.h"
 #include "main/main_app_config.h"
 #include "main/main_session.h"
@@ -474,12 +473,12 @@ void LocationPicker::setupWebview() {
 			}
 		}
 	}, window->lifetime());
-	raw->widget()->show();
 
 	_container->sizeValue(
 	) | rpl::on_next([=](QSize size) {
 		raw->widget()->setGeometry(QRect(QPoint(), size));
 	}, _container->lifetime());
+	raw->widget()->show();
 
 	raw->setNavigationPolicyHandler([=](const QString &uri, bool newWindow) {
 		return true;

@@ -34,7 +34,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/effects/premium_top_bar.h"
 #include "ui/layers/generic_box.h"
 #include "ui/text/format_values.h"
-#include "ui/text/text_utilities.h"
 #include "ui/toast/toast.h"
 #include "ui/widgets/fields/input_field.h"
 #include "ui/widgets/checkbox.h"
@@ -142,7 +141,7 @@ void AddPremiumTopBarWithDefaultTitleBar(
 	closeTopBar->resize(box->width(), st::boxTitleHeight);
 	closeTopBar->paintRequest(
 	) | rpl::on_next([=] {
-		auto p = Painter(closeTopBar);
+		auto p = QPainter(closeTopBar);
 		const auto r = closeTopBar->rect();
 		const auto radius = st::boxRadius;
 		const auto progress = state->animation.value(isCloseBarShown()

@@ -19,7 +19,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_document_media.h"
 #include "data/data_file_origin.h"
 #include "data/data_session.h"
-#include "lang/lang_keys.h"
 #include "lottie/lottie_single_player.h"
 #include "main/main_app_config.h"
 #include "main/main_session.h"
@@ -214,7 +213,8 @@ StickerIcon::StickerIcon(
 , set(set)
 , sticker(sticker)
 , pixw(std::max(pixw, 1))
-, pixh(std::max(pixh, 1)) {
+, pixh(std::max(pixh, 1))
+, thumbnailGeneration(set->thumbnailGeneration()) {
 }
 
 StickerIcon::StickerIcon(StickerIcon&&) = default;
@@ -342,7 +342,7 @@ void StickersListFooter::clearHeavyData() {
 }
 
 void StickersListFooter::paintExpanding(
-		Painter &p,
+		QPainter &p,
 		QRect clip,
 		float64 radius,
 		RectPart origin) {
@@ -623,14 +623,14 @@ void StickersListFooter::leaveToChildEvent(QEvent *e, QWidget *child) {
 }
 
 void StickersListFooter::paintEvent(QPaintEvent *e) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 
 	_repaintScheduled = false;
 	paint(p, {});
 }
 
 void StickersListFooter::paint(
-		Painter &p,
+		QPainter &p,
 		const ExpandingContext &context) const {
 	if (_icons.empty()) {
 		return;
@@ -708,7 +708,7 @@ void StickersListFooter::paintSelectionBg(
 	} else if (selw == _subiconsWidth) {
 		_subselectionBg.paint(p, rect);
 	} else {
-		PainterHighQualityEnabler hq(p);
+		auto hq = PainterHighQualityEnabler(p);
 		const auto progress = (selw - _singleWidth)
 			/ float64(_subiconsWidth - _singleWidth);
 		const auto radius = anim::interpolate(
@@ -1108,7 +1108,8 @@ void StickersListFooter::refreshIcons(
 	for (auto &now : icons) {
 		if (const auto i = indices.find(now.setId); i != end(indices)) {
 			auto &was = _icons[i->second];
-			if (now.sticker == was.sticker) {
+			if (now.sticker == was.sticker
+				&& now.thumbnailGeneration == was.thumbnailGeneration) {
 				now.webm = std::move(was.webm);
 				now.lottie = std::move(was.lottie);
 				now.custom = std::move(was.custom);
@@ -1284,7 +1285,7 @@ void StickersListFooter::updateSetIconAt(int left) {
 }
 
 void StickersListFooter::paintSetIcon(
-		Painter &p,
+		QPainter &p,
 		const ExpandingContext &context,
 		const IconInfo &info,
 		crl::time now,
@@ -1335,7 +1336,7 @@ void StickersListFooter::prepareSetIcon(
 		crl::time now,
 		bool paused) const {
 	_setIconCache.fill(Qt::transparent);
-	auto p = Painter(&_setIconCache);
+	auto p = QPainter(&_setIconCache);
 	paintSetIconToCache(p, context, info, now, paused);
 	const auto &icon = _icons[info.index];
 	auto hq = PainterHighQualityEnabler(p);
@@ -1371,7 +1372,7 @@ void StickersListFooter::prepareSetIcon(
 }
 
 void StickersListFooter::paintSetIconToCache(
-		Painter &p,
+		QPainter &p,
 		const ExpandingContext &context,
 		const IconInfo &info,
 		crl::time now,
@@ -1438,7 +1439,7 @@ void StickersListFooter::paintSetIconToCache(
 			} else if (icon.savedFrame.isNull()) {
 				icon.savedFrame = pixmap.toImage();
 			}
-			p.drawPixmapLeft(x, y, width(), pixmap);
+			Ui::DrawPixmapLeft(p, x, y, width(), pixmap);
 		}
 	} else if (icon.megagroup) {
 		const auto size = st::stickerGroupCategorySize;

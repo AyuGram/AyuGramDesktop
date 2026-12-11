@@ -34,7 +34,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/boxes/confirm_box.h"
 #include "ui/controls/userpic_button.h"
 #include "ui/text/format_values.h"
-#include "ui/text/text_utilities.h"
 #include "ui/toast/toast.h"
 #include "ui/widgets/fields/input_field.h"
 #include "ui/widgets/fields/special_fields.h"
@@ -1149,7 +1148,7 @@ void SetupChannelBox::keyPressEvent(QKeyEvent *e) {
 }
 
 void SetupChannelBox::paintEvent(QPaintEvent *e) {
-	Painter p(this);
+	auto p = QPainter(this);
 
 	p.fillRect(e->rect(), st::boxBg);
 	p.setPen(st::newGroupAboutFg);
@@ -1189,7 +1188,8 @@ void SetupChannelBox::paintEvent(QPaintEvent *e) {
 	if (!_channel->isMegagroup() || !_link->isHidden()) {
 		p.setPen(st::boxTextFg);
 		p.setFont(st::newGroupLinkFont);
-		p.drawTextLeft(
+		Ui::DrawTextLeft(
+			p,
 			st::boxPadding.left()
 				+ st::newGroupPadding.left()
 				+ st::defaultInputField.textMargins.left(),
@@ -1222,11 +1222,21 @@ void SetupChannelBox::paintEvent(QPaintEvent *e) {
 		if (!_errorText.isEmpty()) {
 			p.setPen(st::boxTextFgError);
 			p.setFont(st::boxTextFont);
-			p.drawTextRight(st::boxPadding.right(), top, width(), _errorText);
+			Ui::DrawTextRight(
+				p,
+				st::boxPadding.right(),
+				top,
+				width(),
+				_errorText);
 		} else if (!_goodText.isEmpty()) {
 			p.setPen(st::boxTextFgGood);
 			p.setFont(st::boxTextFont);
-			p.drawTextRight(st::boxPadding.right(), top, width(), _goodText);
+			Ui::DrawTextRight(
+				p,
+				st::boxPadding.right(),
+				top,
+				width(),
+				_goodText);
 		}
 	}
 }

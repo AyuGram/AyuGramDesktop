@@ -23,6 +23,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/platform/mac/base_utilities_mac.h"
 #include "base/platform/base_platform_info.h"
 #include "platform/mac/wallet_protection_mac.h"
+#include "ui/platform/ui_platform_utility.h"
 
 #include <QtCore/QDirIterator>
 #include <QtGui/QDesktopServices>
@@ -43,6 +44,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <IOKit/hidsystem/ev_keymap.h>
 #include <mach-o/dyld.h>
 #include <AVFoundation/AVFoundation.h>
+#include <QuartzCore/QuartzCore.h>
 
 namespace {
 
@@ -416,6 +418,7 @@ void RequestPermission(PermissionType type, Fn<void(PermissionStatus)> resultCal
 					resultCallback(granted ? PermissionStatus::Granted : PermissionStatus::Denied);
 				});
 			}];
+			return;
 		}
 		break;
 	}
@@ -528,10 +531,28 @@ void SetWindowScreenshotProtection(not_null<QWidget*> window, bool enabled) {
 	// Do not read sharingType back to check this: once it has been set to
 	// NSWindowSharingNone the getter keeps returning that on macOS 26 even
 	// after the window is capturable again. The assignment itself works in
-	// both directions and takes effect immediately.
+	// both directions.
 	nsWindow.sharingType = enabled
 		? NSWindowSharingNone
 		: NSWindowSharingReadOnly;*/
+}
+
+void FlushWindowScreenshotProtection() {
+	[CATransaction flush];
+}
+
+void AttachChildWindow(not_null<QWidget*> child, not_null<QWidget*> owner) {
+	const auto childView = reinterpret_cast<NSView*>(child->internalWinId());
+	const auto ownerView = reinterpret_cast<NSView*>(owner->internalWinId());
+	NSWindow *childWindow = [childView window];
+	NSWindow *ownerWindow = [ownerView window];
+	if (!childWindow || !ownerWindow) {
+		return;
+	}
+	Ui::Platform::KeepOnCurrentSpace(child);
+	if ([childWindow parentWindow] != ownerWindow) {
+		[ownerWindow addChildWindow:childWindow ordered:NSWindowAbove];
+	}
 }
 
 void LaunchMaps(const Data::LocationPoint &point, Fn<void()> fail) {

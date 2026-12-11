@@ -32,13 +32,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_session.h"
 #include "settings/settings_common.h"
 #include "ui/effects/cross_line.h"
-#include "ui/effects/ripple_animation.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/popup_menu.h"
 #include "ui/widgets/scroll_area.h"
 #include "ui/painter.h"
 #include "ui/power_saving.h"
-#include "webrtc/webrtc_video_track.h"
 #include "window/window_controller.h" // Controller::sessionController.
 #include "window/window_session_controller.h"
 
@@ -2130,7 +2128,7 @@ void Members::setupFakeRoundCorners() {
 		image->fill(st::groupCallBg->c);
 		{
 			QPainter p(image.get());
-			PainterHighQualityEnabler hq(p);
+			auto hq = PainterHighQualityEnabler(p);
 			p.setCompositionMode(QPainter::CompositionMode_Source);
 			p.setPen(Qt::NoPen);
 			p.setBrush(Qt::transparent);

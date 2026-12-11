@@ -11,7 +11,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history.h"
 #include "ui/text/text.h"
 
-class Painter;
+class QPainter;
 class HistoryItem;
 
 namespace Ui {
@@ -38,11 +38,12 @@ public:
 
 	void update(Data::Thread *to, Data::ResolvedForwardDraft draft);
 	void paint(
-		Painter &p,
+		QPainter &p,
 		int x,
 		int y,
 		int available,
-		int outerWidth) const;
+		int outerWidth,
+		bool paused) const;
 
 	[[nodiscard]] rpl::producer<> itemsUpdated() const;
 

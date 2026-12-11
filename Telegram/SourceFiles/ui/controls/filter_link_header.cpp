@@ -451,7 +451,7 @@ void Widget::paintEvent(QPaintEvent *e) {
 	const auto titlePathRect = _titlePath.boundingRect();
 
 	// Title.
-	PainterHighQualityEnabler hq(p);
+	auto hq = PainterHighQualityEnabler(p);
 	p.setOpacity(1.);
 	p.setFont(_titleFont);
 	p.setPen(st::boxTitleFg);
@@ -566,7 +566,7 @@ object_ptr<RoundButton> FilterLinkProcessButton(
 	}, label->lifetime());
 	label->paintRequest(
 	) | rpl::on_next([=] {
-		auto p = Painter(label);
+		auto p = QPainter(label);
 		const auto width = label->width();
 		const auto hasBadge = !label->badge.isEmpty();
 		const auto &badgePadding = st::filterInviteButtonBadgePadding;

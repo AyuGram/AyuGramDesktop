@@ -63,6 +63,7 @@ public:
 	}
 
 	[[nodiscard]] rpl::producer<> refreshed() const;
+	[[nodiscard]] rpl::producer<> received() const;
 	[[nodiscard]] rpl::producer<> value() const;
 
 	[[nodiscard]] bool newRequirePremiumFree() const;
@@ -112,6 +113,7 @@ public:
 	[[nodiscard]] GiftResaleFilterMode giftResaleTonFilter() const;
 	[[nodiscard]] GiftResaleFilterMode giftResaleStarsFilter() const;
 	[[nodiscard]] bool giftOnchainOffersEnabled() const;
+	[[nodiscard]] bool starsResaleTonTopupEnabled() const;
 
 	[[nodiscard]] int pollOptionsLimit() const;
 	[[nodiscard]] int pollAnswerDeletePeriod() const;
@@ -207,6 +209,7 @@ private:
 	bool _pendingRefresh = false;
 	base::flat_map<QString, MTPJSONValue> _data;
 	rpl::event_stream<> _refreshed;
+	rpl::event_stream<> _notModified;
 
 	std::vector<QString> _ignoreRestrictionReasons;
 	rpl::event_stream<std::vector<QString>> _ignoreRestrictionChanges;

@@ -7,25 +7,39 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/controls/history_view_compose_media_edit_manager.h"
 
+#include "api/api_album_order.h"
+#include "boxes/album_order_box.h"
+#include "chat_helpers/compose/compose_show.h"
+#include "chat_helpers/tabbed_panel.h"
 #include "data/data_document.h"
 #include "data/data_file_origin.h"
 #include "data/data_peer.h"
 #include "data/data_photo.h"
 #include "data/data_session.h"
+#include "history/view/history_view_message.h"
 #include "history/history.h"
 #include "history/history_item.h"
+#include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "menu/menu_send.h"
+#include "ui/layers/generic_box.h"
+#include "ui/widgets/dropdown_menu.h"
 #include "ui/widgets/popup_menu.h"
 #include "ui/painter.h"
 
 #include "styles/style_basic.h"
 #include "styles/style_chat_helpers.h"
+#include "styles/style_menu_icons.h"
 
 namespace HistoryView {
 
 MediaEditManager::MediaEditManager()
 : _coverUploader([=] { _updateRequests.fire({}); }) {
+}
+
+void MediaEditManager::setViewLookup(
+		Fn<Element*(const HistoryItem*)> lookup) {
+	_lookupView = std::move(lookup);
 }
 
 void MediaEditManager::start(
@@ -36,6 +50,10 @@ void MediaEditManager::start(
 	if (!media) {
 		cancel();
 		return;
+	}
+	if (_item != item) {
+		_hoverMenu = nullptr;
+		_albumOrder = nullptr;
 	}
 	resetCover();
 	_item = item;
@@ -80,6 +98,8 @@ void MediaEditManager::apply(
 void MediaEditManager::cancel() {
 	resetCover();
 	_menu = nullptr;
+	_hoverMenu = nullptr;
+	_albumOrder = nullptr;
 	_item = nullptr;
 	_spoilered = false;
 	_invertCaption = false;
@@ -88,33 +108,113 @@ void MediaEditManager::cancel() {
 
 void MediaEditManager::showMenu(
 		not_null<Ui::RpWidget*> parent,
-		Fn<void()> finished,
 		bool hasCaptionText,
 		std::shared_ptr<ChatHelpers::Show> show) {
-	if (!_item) {
-		return;
-	}
-	const auto media = _item->media();
-	if (!media || media->webpage()) {
-		return;
-	}
+	_hoverMenu = nullptr;
 	_menu = base::make_unique_q<Ui::PopupMenu>(
 		parent,
 		st::popupMenuWithIcons);
+	fillMenu(_menu->menu(), hasCaptionText, std::move(show));
+	if (!_menu->empty()) {
+		_menu->popup(QCursor::pos());
+	}
+}
+
+void MediaEditManager::setupReplaceHover(
+		not_null<Ui::RpWidget*> button,
+		not_null<QWidget*> panelsParent,
+		Fn<bool()> hasCaptionText,
+		std::shared_ptr<ChatHelpers::Show> show) {
+	_hoverLifetime.destroy();
+	button->events() | rpl::on_next([=](not_null<QEvent*> event) {
+		if (event->type() == QEvent::Enter) {
+			if (ChatHelpers::ShowPanelOnClick()) {
+				return;
+			}
+			if (_hoverMenu && _hoverMenu->isVisible()) {
+				_hoverMenu->otherEnter();
+				return;
+			}
+			_hoverMenu = base::make_unique_q<Ui::DropdownMenu>(
+				panelsParent,
+				st::dropdownMenuWithIcons);
+			fillMenu(_hoverMenu->menu(), hasCaptionText(), show);
+			if (!_hoverMenu->empty()) {
+				const auto anchor = panelsParent->mapFromGlobal(
+					button->mapToGlobal(QPoint()));
+				_hoverMenu->setOrigin(Ui::PanelAnimation::Origin::BottomLeft);
+				_hoverMenu->otherEnter();
+				const auto left = st::rtl()
+					? anchor.x() + button->width() - _hoverMenu->width()
+					: anchor.x();
+				const auto maxLeft = panelsParent->width()
+					- _hoverMenu->width();
+				_hoverMenu->move(
+					std::clamp(left, 0, std::max(0, maxLeft)),
+					std::max(0, anchor.y() - _hoverMenu->height()));
+				_hoverMenu->raise();
+			}
+		} else if (_hoverMenu) {
+			if (event->type() == QEvent::Leave) {
+				_hoverMenu->otherLeave();
+			} else if (event->type() == QEvent::Hide
+				|| event->type() == QEvent::MouseButtonPress) {
+				_hoverMenu->hideFast();
+			}
+		}
+	}, _hoverLifetime);
+}
+
+void MediaEditManager::fillMenu(
+		not_null<Ui::Menu::Menu*> menu,
+		bool hasCaptionText,
+		std::shared_ptr<ChatHelpers::Show> show) {
+	const auto media = _item ? _item->media() : nullptr;
+	if (!media || media->webpage()) {
+		return;
+	}
 	const auto callback = [=](SendMenu::Action action, const auto &) {
 		apply(action, show);
 	};
-	const auto position = QCursor::pos();
-	const auto result = SendMenu::FillSendMenu(
-		_menu.get(),
-		nullptr,
-		sendMenuDetails(hasCaptionText),
-		callback,
-		&st::defaultComposeIcons,
-		position);
-	if (result == SendMenu::FillMenuResult::Prepared) {
-		_menu->popupPrepared();
+	if (show && Api::CanReorderAlbum(_item)) {
+		const auto reorder = [=] {
+			if (!_item) {
+				return;
+			}
+			if (!_albumOrder || _albumOrder->stale) {
+				_albumOrder = Api::CaptureAlbumOrder(_item);
+			}
+			if (_albumOrder) {
+				const auto leader = _item->history()->owner().message(
+					_albumOrder->slots.front());
+				const auto source = (_lookupView && leader)
+					? dynamic_cast<Message*>(_lookupView(leader))
+					: nullptr;
+				const auto alignRight = source
+					? source->hasRightLayout()
+					: (_item->out() && !_item->isPost());
+				const auto rounding = source
+					? std::optional(source->countBubbleRounding())
+					: std::nullopt;
+				show->show(
+					Box(
+						AlbumOrderBox,
+						_albumOrder,
+						show,
+						alignRight,
+						rounding));
+			}
+		};
+		menu->addAction(
+			tr::lng_gift_collection_reorder(tr::now),
+			reorder,
+			&st::menuIconReorder);
 	}
+	SendMenu::FillMediaEditActions(
+		menu,
+		st::defaultComposeIcons,
+		sendMenuDetails(hasCaptionText),
+		callback);
 }
 
 Image *MediaEditManager::mediaPreview() {
@@ -153,7 +253,7 @@ Image *MediaEditManager::mediaPreview() {
 }
 
 void MediaEditManager::PaintPreviewHover(
-		Painter &p,
+		QPainter &p,
 		QRect rect,
 		float64 opacity) {
 	if (opacity <= 0.) {
@@ -169,8 +269,12 @@ void MediaEditManager::PaintPreviewHover(
 	p.setOpacity(1.);
 }
 
-void MediaEditManager::paintCoverUpload(Painter &p, QRect to) {
+void MediaEditManager::paintCoverUpload(QPainter &p, QRect to) {
 	_coverUploader.paintUploading(p, to);
+}
+
+std::shared_ptr<Api::AlbumOrder> MediaEditManager::albumOrder() const {
+	return _albumOrder;
 }
 
 bool MediaEditManager::spoilered() const {

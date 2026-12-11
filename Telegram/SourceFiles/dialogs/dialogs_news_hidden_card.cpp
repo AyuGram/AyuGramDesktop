@@ -125,7 +125,7 @@ void NewsHiddenCard::Option::refresh() {
 }
 
 void NewsHiddenCard::Option::paintEvent(QPaintEvent *e) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 	{
 		auto hq = PainterHighQualityEnabler(p);
 		const auto radius = st::newsHiddenCardOptionRadius;
@@ -159,7 +159,8 @@ void NewsHiddenCard::Option::paintEvent(QPaintEvent *e) {
 	const auto available = std::max(width() - left - padding.right(), 0);
 	p.setPen(st::windowFg);
 	p.setFont(font);
-	p.drawTextLeft(
+	Ui::DrawTextLeft(
+		p,
 		left,
 		(height() - font->height) / 2,
 		width(),
@@ -274,7 +275,7 @@ int NewsHiddenCard::resizeGetHeight(int newWidth) {
 }
 
 void NewsHiddenCard::paintEvent(QPaintEvent *e) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 	p.fillRect(e->rect(), st::dialogsBg);
 
 	const auto card = CardRect(width());
@@ -310,7 +311,7 @@ void NewsHiddenCard::refresh() {
 	update();
 }
 
-void NewsHiddenCard::paintHeader(Painter &p, QRect card) const {
+void NewsHiddenCard::paintHeader(QPainter &p, QRect card) const {
 	const auto inner = InnerRect(card);
 	const auto header = HeaderHeight();
 	const auto &icon = st::newsHiddenCardIcon;
@@ -328,7 +329,8 @@ void NewsHiddenCard::paintHeader(Painter &p, QRect card) const {
 		- st::newsRowHeaderSkip;
 	p.setPen(st::dialogsNameFg);
 	p.setFont(font);
-	p.drawTextLeft(
+	Ui::DrawTextLeft(
+		p,
 		left,
 		inner.y() + (header - font->height) / 2,
 		width(),
@@ -337,7 +339,7 @@ void NewsHiddenCard::paintHeader(Painter &p, QRect card) const {
 			std::max(right - left, 0)));
 }
 
-void NewsHiddenCard::paintConfirmation(Painter &p, QRect card) const {
+void NewsHiddenCard::paintConfirmation(QPainter &p, QRect card) const {
 	const auto inner = InnerRect(card);
 	const auto &icon = st::newsHiddenCardCheck;
 	const auto &font = st::normalFont;
@@ -360,7 +362,8 @@ void NewsHiddenCard::paintConfirmation(Painter &p, QRect card) const {
 	const auto textWidth = font->width(text);
 	p.setPen(st::windowSubTextFg);
 	p.setFont(font);
-	p.drawTextLeft(
+	Ui::DrawTextLeft(
+		p,
 		inner.x() + (inner.width() - textWidth) / 2,
 		top + icon.height() + skip,
 		width(),

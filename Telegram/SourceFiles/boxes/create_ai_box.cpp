@@ -8,8 +8,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "boxes/create_ai_box.h"
 
 #include "base/object_ptr.h"
-#include "base/weak_ptr.h"
 #include "boxes/create_ai_tone_box.h"
+#include "boxes/translate_box.h"
 #include "chat_helpers/compose/compose_show.h"
 #include "core/application.h"
 #include "core/core_settings.h"
@@ -52,20 +52,6 @@ namespace {
 
 constexpr auto kPromptRemainingThreshold = 100;
 
-[[nodiscard]] LanguageId DefaultAiTranslateTo(LanguageId offeredFrom) {
-	const auto current = LanguageId{
-		QLocale(Lang::LanguageIdOrDefault(Lang::Id())).language()
-	};
-	if (current && (current != offeredFrom)) {
-		return current;
-	}
-	const auto english = LanguageId{ QLocale::English };
-	if (english != offeredFrom) {
-		return english;
-	}
-	return LanguageId{ QLocale::Spanish };
-}
-
 [[nodiscard]] TextWithEntities SelectorTitle(LanguageId id) {
 	return tr::lng_ai_compose_in_language(
 		tr::now,
@@ -95,7 +81,7 @@ private:
 	void mouseReleaseEvent(QMouseEvent *e) override;
 	bool eventHook(QEvent *e) override;
 
-	void paintArticle(Painter &p, QRect clip);
+	void paintArticle(QPainter &p, QRect clip);
 	void requestArticleRepaint(QRect articleRect);
 	void detachArticleBindings();
 
@@ -270,7 +256,7 @@ bool ResponseIsland::eventHook(QEvent *e) {
 	return RpWidget::eventHook(e);
 }
 
-void ResponseIsland::paintArticle(Painter &p, QRect clip) {
+void ResponseIsland::paintArticle(QPainter &p, QRect clip) {
 	if (!_hasArticle) {
 		return;
 	}
@@ -324,7 +310,7 @@ int ResponseIsland::controlRowHeight() const {
 }
 
 void ResponseIsland::paintEvent(QPaintEvent *e) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 	{
 		auto hq = PainterHighQualityEnabler(p);
 		p.setPen(Qt::NoPen);
@@ -409,7 +395,7 @@ struct State {
 void CreateAiBox(not_null<Ui::GenericBox*> box, CreateAiBoxArgs &&args) {
 	const auto state = box->lifetime().make_state<State>(args.session);
 	state->applyToPage = std::move(args.applyToPage);
-	state->language = DefaultAiTranslateTo(LanguageId());
+	state->language = Ui::DefaultTranslateTo(LanguageId());
 
 	box->setWidth(st::boxWideWidth);
 	box->setTitle(tr::lng_ai_compose_create_title());

@@ -12,7 +12,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_views.h"
 #include "apiwrap.h"
 #include "base/options.h"
-#include "base/qthelp_regex.h"
 #include "boxes/peer_list_controllers.h"
 #include "calls/group/calls_group_call.h"
 #include "calls/calls_call.h"
@@ -38,7 +37,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_file_origin.h"
 #include "data/data_folder.h"
 #include "data/data_forum_topic.h"
-#include "data/data_game.h"
 #include "data/data_histories.h"
 #include "data/data_peer_values.h"
 #include "data/data_saved_sublist.h"
@@ -49,7 +47,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "export/view/export_view_panel_controller.h"
 #include "export/view/export_view_top_bar.h"
 #include "export/export_manager.h"
-#include "export/export_settings.h"
 #include "history/admin_log/history_admin_log_section.h"
 #include "history/view/media/history_view_media.h"
 #include "history/view/history_view_chat_section.h"
@@ -62,27 +59,19 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "info/profile/info_profile_bot_widget_page.h"
 #include "info/info_memento.h"
 #include "inline_bots/inline_bot_layout_item.h"
-#include "lang/lang_cloud_manager.h"
 #include "lang/lang_keys.h"
 #include "main/main_app_config.h"
 #include "main/main_domain.h"
 #include "main/main_session.h"
-#include "main/main_session_settings.h"
 #include "media/audio/media_audio.h"
-#include "media/player/media_player_dropdown.h"
 #include "media/player/media_player_instance.h"
 #include "media/player/media_player_panel.h"
 #include "media/player/media_player_widget.h"
-#include "mtproto/mtproto_dc_options.h"
 #include "settings/sections/settings_premium.h"
 #include "storage/storage_account.h"
-#include "storage/storage_user_photos.h"
 #include "ui/boxes/confirm_box.h"
 #include "ui/chat/chat_theme.h"
-#include "ui/text/text_utilities.h"
 #include "ui/toast/toast.h"
-#include "ui/widgets/buttons.h"
-#include "ui/widgets/dropdown_menu.h"
 #include "ui/widgets/shadow.h"
 #include "ui/focus_persister.h"
 #include "ui/resize_area.h"
@@ -131,6 +120,17 @@ void ClearBotStartToken(PeerData *peer) {
 		return (origin->id.peer != peerId);
 	}
 	return true;
+}
+
+[[nodiscard]] Window::SessionController *LocalDraftWindow(
+		not_null<Data::Thread*> thread) {
+	const auto session = &thread->session();
+	for (const auto &window : session->windows()) {
+		if (window->activeChatCurrent().thread() == thread) {
+			return window;
+		}
+	}
+	return session->tryResolveWindow();
 }
 
 base::options::toggle ForceComposeSearchOneColumn({
@@ -398,12 +398,21 @@ MainWidget::MainWidget(
 	session().changes().entryUpdates(
 		Data::EntryUpdate::Flag::LocalDraftSet
 	) | rpl::on_next([=](const Data::EntryUpdate &update) {
+		const auto thread = update.entry->asThread();
+		const auto sublist = thread->asSublist();
+		if (thread->asTopic() || (sublist && sublist->parentChat())) {
+			if (LocalDraftWindow(thread) != controller.get()) {
+				return;
+			}
+			session().local().unregisterDraftSource(
+				thread->owningHistory(),
+				Data::DraftKey::Local(
+					thread->topicRootId(),
+					thread->monoforumPeerId()));
+		}
 		auto params = Window::SectionShow();
 		params.reapplyLocalDraft = true;
-		controller->showThread(
-			update.entry->asThread(),
-			ShowAtUnreadMsgId,
-			params);
+		controller->showThread(thread, ShowAtUnreadMsgId, params);
 		controller->hideLayer();
 	}, lifetime());
 
@@ -480,6 +489,9 @@ MainWidget::MainWidget(
 }
 
 MainWidget::~MainWidget() {
+	// ~HistoryWidget may stop a voice, don't handle that in a dying window.
+	lifetime().destroy();
+	_player.destroy();
 	if (_controller->activeChatCurrent()) {
 		session().api().saveCurrentDraftToCloud();
 	}
@@ -725,7 +737,7 @@ bool MainWidget::filesOrForwardDrop(
 	}
 	if (data->hasFormat(u"application/x-td-forward"_q)) {
 		auto draft = Data::ForwardDraft{
-			.ids = session().data().takeMimeForwardIds(),
+			.ids = session().data().takeMimeForwardIds(data),
 		};
 		if (setForwardDraft(thread, std::move(draft))) {
 			return true;
@@ -772,9 +784,9 @@ void MainWidget::textDrop(
 		thread,
 		text,
 		[=](const QString &text) {
-			(_mainSection
+			return _mainSection
 				? _mainSection->insertTextAtCursor(text)
-				: _history->insertTextAtCursor(text));
+				: _history->insertTextAtCursor(text);
 		});
 }
 
@@ -874,9 +886,10 @@ void MainWidget::searchMessages(
 		return;
 	}
 	auto tags = Data::SearchTagsFromQuery(query);
-	const auto archiveWindow = (_controller->windowId().type
-		== Window::SeparateType::Archive);
+	const auto type = _controller->windowId().type;
+	const auto archiveWindow = (type == Window::SeparateType::Archive);
 	if (_dialogs
+		&& (type != Window::SeparateType::News)
 		&& (!archiveWindow || inChat.folder())
 		&& (!ForceComposeSearchOneColumn.value()
 			|| !isOneColumn()
@@ -1046,6 +1059,7 @@ void MainWidget::playerHeightUpdated() {
 	if (!_playerHeight && _player->isHidden()) {
 		const auto state = Media::Player::instance()->getState(Media::Player::instance()->getActiveType());
 		if (!state.id || Media::Player::IsStoppedOrStopping(state.state)) {
+			_player->lifetime().destroy();
 			_player.destroyDelayed();
 		}
 	}
@@ -1493,7 +1507,8 @@ void MainWidget::showHistory(
 		}
 		const auto unavailable = peer->computeUnavailableReason();
 		if (!unavailable.isEmpty()) {
-			if (!isPrimary()) {
+			if (!isPrimary()
+				&& (windowId().type != Window::SeparateType::News)) {
 				_controller->window().close();
 			} else if (params.activation != anim::activation::background) {
 				_controller->show(Ui::MakeInformBox(unavailable));
@@ -1597,6 +1612,7 @@ void MainWidget::showHistory(
 			params.highlight);
 		memento->setSilentMissingMessage(params.silentMissingMessage);
 		memento->setFromNews(params.fromNews);
+		memento->setVideoTimestamp(params.videoTimestamp);
 		using OriginMessage = SectionShow::OriginMessage;
 		if (const auto origin = std::get_if<OriginMessage>(&params.origin)) {
 			if (origin->id && origin->id.peer == peerId) {
@@ -1921,7 +1937,8 @@ void MainWidget::showFirstSection(
 }
 
 void MainWidget::closeFirstSection(anim::type animated) {
-	if (!_firstSection) {
+	if (!_firstSection
+		|| (windowId().type == Window::SeparateType::News)) {
 		return;
 	}
 	const auto shown = !_firstSection->isHidden();
@@ -3299,7 +3316,10 @@ bool MainWidget::eventFilter(QObject *o, QEvent *e) {
 			if (event->button() == Qt::BackButton) {
 				const auto fromFirstSection = _firstSection
 					&& (widget == _firstSection.data()
-						|| _firstSection->isAncestorOf(widget));
+						|| _firstSection->isAncestorOf(widget)
+						|| (!_firstSection->isHidden()
+							&& (windowId().type
+								== Window::SeparateType::News)));
 				if (!Core::App().hideMediaView()
 					&& !_controller->window().closeLayerByBackButton()) {
 					if (fromFirstSection) {

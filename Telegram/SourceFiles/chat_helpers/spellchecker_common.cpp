@@ -7,17 +7,13 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "chat_helpers/spellchecker_common.h"
 
-#ifndef TDESKTOP_DISABLE_SPELLCHECK
-
 #include "base/platform/base_platform_info.h"
 #include "base/weak_ptr.h"
-#include "base/zlib_help.h"
 #include "chat_helpers/spellchecker_locale_ids.h"
 #include "core/application.h"
 #include "core/core_settings.h"
 #include "core/version.h"
 #include "data/data_session.h"
-#include "lang/lang_instance.h"
 #include "lang/lang_keys.h"
 #include "main/main_account.h"
 #include "main/main_domain.h"
@@ -863,5 +859,3 @@ void Start(not_null<Main::Session*> session) {
 }
 
 } // namespace Spellchecker
-
-#endif // !TDESKTOP_DISABLE_SPELLCHECK

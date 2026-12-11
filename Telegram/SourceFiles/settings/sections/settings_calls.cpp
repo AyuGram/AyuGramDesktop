@@ -30,14 +30,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/checkbox.h"
 #include "ui/widgets/continuous_sliders.h"
-#include "ui/widgets/labels.h"
 #include "ui/widgets/level_meter.h"
 #include "ui/wrap/slide_wrap.h"
 #include "ui/wrap/vertical_layout.h"
 #include "ui/new_badges.h"
 #include "ui/vertical_list.h"
 #include "webrtc/webrtc_audio_input_tester.h"
-#include "webrtc/webrtc_create_adm.h"
 #include "webrtc/webrtc_environment.h"
 #include "webrtc/webrtc_video_track.h"
 #include "window/window_session_controller.h"
@@ -406,7 +404,8 @@ void BuildOtherSection(SectionBuilder &builder) {
 			Ui::NewBadge::AddAfterButtonText(
 				transcription,
 				tr::lng_settings_transcription(),
-				st::settingsButton);
+				st::settingsButton,
+				QDate(2026, 12, 3));
 		}
 	}
 
@@ -454,7 +453,7 @@ void BuildOtherSection(SectionBuilder &builder) {
 
 void BuildCallsSectionContent(
 		SectionBuilder &builder,
-		rpl::variable<bool> *testingMicrophone = nullptr) {
+		not_null<rpl::variable<bool>*> testingMicrophone) {
 	BuildOutputSection(builder);
 	BuildInputSection(builder, testingMicrophone);
 	BuildCallDevicesSection(builder);
@@ -760,14 +759,14 @@ void Calls::requestPermissionAndStartTestingMicrophone() {
 	}
 }
 
-const auto kMeta = BuildHelper({
-	.id = Calls::Id(),
-	.parentId = MainId(),
-	.title = &tr::lng_settings_section_devices,
-	.icon = &st::menuIconUnmute,
-}, [](SectionBuilder &builder) {
-	BuildCallsSectionContent(builder);
-});
+const auto kMeta = BuildHelper(
+	{
+		.id = Calls::Id(),
+		.parentId = MainId(),
+		.title = &tr::lng_settings_section_devices,
+		.icon = &st::menuIconUnmute,
+	},
+	BuildOtherSection);
 
 } // namespace
 

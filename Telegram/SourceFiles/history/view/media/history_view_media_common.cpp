@@ -40,8 +40,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/boxes/confirm_box.h"
 #include "ui/chat/chat_style.h"
 #include "ui/layers/generic_box.h"
-#include "ui/text/format_values.h"
-#include "ui/text/text_utilities.h"
 #include "ui/toast/toast.h"
 #include "ui/widgets/checkbox.h"
 #include "ui/wrap/slide_wrap.h"
@@ -120,7 +118,7 @@ void PaintInterpolatedIcon(
 		const style::icon &b,
 		float64 b_ratio,
 		QRect rect) {
-	PainterHighQualityEnabler hq(p);
+	auto hq = PainterHighQualityEnabler(p);
 	p.save();
 	p.translate(rect.center());
 	p.setOpacity(b_ratio);
@@ -150,7 +148,7 @@ std::unique_ptr<Ui::TtlCountdown> MakeTtlCountdown(
 }
 
 void PaintTtlLabel(
-		Painter &p,
+		QPainter &p,
 		QPoint position,
 		int outerWidth,
 		not_null<HistoryItem*> item,
@@ -182,7 +180,7 @@ void PaintTtlLabel(
 	Ui::FillRoundRect(p, around, sti->msgDateImgBg, sti->msgDateImgBgCorners);
 	p.setFont(st::normalFont);
 	p.setPen(context.st->msgDateImgFg());
-	p.drawTextLeft(left, top, outerWidth, text, width - 2 * padding.x());
+	Ui::DrawTextLeft(p, left, top, outerWidth, text, width - 2 * padding.x());
 }
 
 void PaintTtlSingleViewBadge(

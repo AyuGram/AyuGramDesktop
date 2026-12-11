@@ -82,7 +82,9 @@ bool CheckPhoneByPrefixesRules(const QString &phone, const QString &rules) {
 QByteArray ConcatenateDnsTxtFields(const std::vector<DnsEntry> &response) {
 	auto entries = QMultiMap<int, QString>();
 	for (const auto &entry : response) {
-		entries.insert(INT_MAX - entry.data.size(), entry.data);
+		entries.insert(
+			std::numeric_limits<int>::max() - entry.data.size(),
+			entry.data);
 	}
 	return QStringList(entries.values()).join(QString()).toLatin1();
 }
@@ -454,9 +456,29 @@ bool SpecialConfigRequest::decryptSimpleConfig(const QByteArray &bytes) {
 
 	auto aesEncryptedBytes = decryptedBytes.subspan(CTRState::KeySize);
 	auto aesivec = bytes::make_vector(decryptedBytes.subspan(CTRState::KeySize - CTRState::IvecSize, CTRState::IvecSize));
-	AES_KEY aeskey;
-	AES_set_decrypt_key(reinterpret_cast<const unsigned char*>(decryptedBytes.data()), CTRState::KeySize * CHAR_BIT, &aeskey);
-	AES_cbc_encrypt(reinterpret_cast<const unsigned char*>(aesEncryptedBytes.data()), reinterpret_cast<unsigned char*>(aesEncryptedBytes.data()), aesEncryptedBytes.size(), &aeskey, reinterpret_cast<unsigned char*>(aesivec.data()), AES_DECRYPT);
+	const auto context = EVP_CIPHER_CTX_new();
+	const auto guard = gsl::finally([&] { EVP_CIPHER_CTX_free(context); });
+	const auto aesData = reinterpret_cast<uchar*>(aesEncryptedBytes.data());
+	const auto aesSize = int(aesEncryptedBytes.size());
+	auto written = 0;
+	if (!context
+		|| (EVP_DecryptInit_ex(
+			context,
+			EVP_aes_256_cbc(),
+			nullptr,
+			reinterpret_cast<const uchar*>(decryptedBytes.data()),
+			reinterpret_cast<const uchar*>(aesivec.data())) != 1)
+		|| (EVP_CIPHER_CTX_set_padding(context, 0) != 1)
+		|| (EVP_DecryptUpdate(
+			context,
+			aesData,
+			&written,
+			aesData,
+			aesSize) != 1)
+		|| (written != aesSize)) {
+		LOG(("Config Error: Could not decrypt the data."));
+		return false;
+	}
 
 	constexpr auto kDigestSize = 16;
 	auto dataSize = aesEncryptedBytes.size() - kDigestSize;

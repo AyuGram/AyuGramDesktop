@@ -8,8 +8,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_stickers_creator.h"
 
 #include "apiwrap.h"
+#include "base/flat_set.h"
 #include "base/random.h"
-#include "base/unixtime.h"
 #include "chat_helpers/compose/compose_show.h"
 #include "data/stickers/data_stickers.h"
 #include "data/stickers/data_stickers_set.h"
@@ -28,7 +28,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "styles/style_boxes.h"
 #include "styles/style_menu_icons.h"
-#include "styles/style_widgets.h"
 
 namespace Api {
 namespace {
@@ -41,17 +40,6 @@ constexpr auto kStickerSide = 512;
 		: kStickerSide;
 }
 
-[[nodiscard]] MTPInputStickerSetItem InputItem(
-		const MTPInputDocument &document,
-		const QString &emoji) {
-	return MTP_inputStickerSetItem(
-		MTP_flags(0),
-		document,
-		MTP_string(emoji),
-		MTPMaskCoords(),
-		MTPstring());
-}
-
 [[nodiscard]] QSize DimensionsForType(
 		QSize dimensions,
 		Data::StickersType type) {
@@ -62,57 +50,22 @@ constexpr auto kStickerSide = 512;
 }
 
 [[nodiscard]] std::shared_ptr<FilePrepareResult> PrepareStickerFile(
-		MTP::DcId dcId,
-		DocumentId id,
 		const QByteArray &bytes,
-		QSize dimensions,
 		Data::StickersType type,
 		crl::time videoDuration) {
-	const auto size = DimensionsForType(dimensions, type);
 	const auto video = (videoDuration > 0);
 	const auto filename = (type == Data::StickersType::Emoji)
 		? (video ? u"emoji.webm"_q : u"emoji.webp"_q)
 		: (video ? u"sticker.webm"_q : u"sticker.webp"_q);
 	const auto mime = video ? u"video/webm"_q : u"image/webp"_q;
-	auto attributes = QVector<MTPDocumentAttribute>(
-		1,
-		MTP_documentAttributeFilename(MTP_string(filename)));
-	if (video) {
-		attributes.push_back(MTP_documentAttributeVideo(
-			MTP_flags(MTPDdocumentAttributeVideo::Flag::f_nosound),
-			MTP_double(videoDuration / 1000.),
-			MTP_int(size.width()),
-			MTP_int(size.height()),
-			MTPint(), // preload_prefix_size
-			MTPdouble(), // video_start_ts
-			MTPstring())); // video_codec
-	} else {
-		attributes.push_back(MTP_documentAttributeImageSize(
-			MTP_int(size.width()),
-			MTP_int(size.height())));
-	}
-
 	auto result = MakePreparedFile({
-		.id = id,
-		.type = SendMediaType::File,
+		.id = base::RandomValue<uint64>(),
+		.type = SendMediaType::SecondaryFile,
 	});
 	result->filename = filename;
 	result->filemime = mime;
-	result->content = bytes;
 	result->filesize = bytes.size();
 	result->setFileData(bytes);
-	result->document = MTP_document(
-		MTP_flags(0),
-		MTP_long(id),
-		MTP_long(0),
-		MTP_bytes(),
-		MTP_int(base::unixtime::now()),
-		MTP_string(mime),
-		MTP_long(bytes.size()),
-		MTP_vector<MTPPhotoSize>(),
-		MTPVector<MTPVideoSize>(),
-		MTP_int(dcId),
-		MTP_vector<MTPDocumentAttribute>(std::move(attributes)));
 	return result;
 }
 
@@ -235,6 +188,41 @@ void FillChooseOwnedSetMenu(
 
 } // namespace
 
+[[nodiscard]] MTPInputStickerSetItem MakeStickerSetItem(
+		const MTPInputDocument &document,
+		const QString &emoji) {
+	return MTP_inputStickerSetItem(
+		MTP_flags(0),
+		document,
+		MTP_string(emoji),
+		MTPMaskCoords(),
+		MTPstring());
+}
+
+bool RefreshStickerFileReferences(
+		const std::vector<not_null<DocumentData*>> &documents,
+		Fn<void()> done) {
+	auto origins = base::flat_set<Data::FileOrigin>();
+	for (const auto &document : documents) {
+		if (const auto origin = document->stickerSetOrigin()) {
+			origins.insert(origin);
+		}
+	}
+	if (origins.empty()) {
+		return false;
+	}
+	const auto left = std::make_shared<int>(origins.size());
+	auto &api = documents.front()->session().api();
+	for (const auto &origin : origins) {
+		api.refreshFileReference(origin, [=](const auto &) {
+			if (!--*left) {
+				done();
+			}
+		});
+	}
+	return true;
+}
+
 void AddExistingStickerToSet(
 		not_null<Main::Session*> session,
 		const StickerSetIdentifier &set,
@@ -244,7 +232,7 @@ void AddExistingStickerToSet(
 		Fn<void(QString)> fail) {
 	session->api().request(MTPstickers_AddStickerToSet(
 		Data::InputStickerSet(set),
-		InputItem(document->mtpInput(), emoji))
+		MakeStickerSetItem(document->mtpInput(), emoji))
 	).done([=](const MTPmessages_StickerSet &result) {
 		FeedSetIfFull(session, result);
 		if (done) {
@@ -362,13 +350,19 @@ void AddAddToOwnedSetAction(
 void DeleteStickerSet(
 		not_null<Main::Session*> session,
 		const StickerSetIdentifier &set,
+		Data::StickersType type,
 		Fn<void()> done,
 		Fn<void(QString)> fail) {
 	session->api().request(MTPstickers_DeleteStickerSet(
 		Data::InputStickerSet(set))
-	).done([=] {
-		session->data().stickers().notifyUpdated(
-			Data::StickersType::Stickers);
+	).done([=](const MTPBool &result) {
+		if (!mtpIsTrue(result)) {
+			if (fail) {
+				fail(u"STICKERSET_DELETE_FAILED"_q);
+			}
+			return;
+		}
+		session->data().stickers().deleteLocally(type, set.id);
 		if (done) {
 			done();
 		}
@@ -386,13 +380,17 @@ StickerUpload::StickerUpload(
 	QSize dimensions,
 	QString emoji,
 	Data::StickersType type,
-	crl::time videoDuration)
+	crl::time videoDuration,
+	QString newSetTitle,
+	QString mimeType)
 : _session(session)
 , _set(std::move(set))
+, _newSetTitle(std::move(newSetTitle))
 , _bytes(std::move(bytes))
 , _dimensions(dimensions)
 , _emoji(std::move(emoji))
 , _type(type)
+, _mimeType(std::move(mimeType))
 , _videoDuration(videoDuration)
 , _api(&session->mtp()) {
 }
@@ -405,36 +403,72 @@ void StickerUpload::start(
 		Fn<void(MTPmessages_StickerSet)> done,
 		Fn<void(QString)> fail,
 		Fn<void(int)> progress) {
-	Expects(!_uploadId);
+	startDocument(
+		[=, this](MTPInputDocument document) {
+			const auto send = [&](auto request) {
+				auto pending = _api.request(std::move(request));
+				_requestId = pending.done(
+					[=, this](const MTPmessages_StickerSet &result) {
+						_requestId = 0;
+						FeedSetIfFull(_session, result);
+						if (done) {
+							done(result);
+						}
+					}).fail([=, this](const MTP::Error &error) {
+					_requestId = 0;
+					if (fail) {
+						fail(error.type());
+					}
+				}).handleFloodErrors().send();
+			};
+			const auto item = MakeStickerSetItem(document, _emoji);
+			if (_newSetTitle.isEmpty()) {
+				auto request = MTPstickers_AddStickerToSet(
+					Data::InputStickerSet(_set),
+					item);
+				send(std::move(request));
+			} else {
+				const auto name = u"pack_"_q
+					+ QString::number(document.c_inputDocument().vid().v, 16);
+				auto request = MTPstickers_CreateStickerSet(
+					MTP_flags(0),
+					MTP_inputUserSelf(),
+					MTP_string(_newSetTitle),
+					MTP_string(name),
+					MTPInputDocument(),
+					MTP_vector<MTPInputStickerSetItem>(1, item),
+					MTPstring());
+				send(std::move(request));
+			}
+		},
+		fail,
+		std::move(progress));
+}
+
+void StickerUpload::startDocument(
+		Fn<void(MTPInputDocument)> done,
+		Fn<void(QString)> fail,
+		Fn<void(int)> progress) {
+	Expects(!_uploadId && !_requestId);
+	_lastReportedPercent = -1;
 
 	_done = std::move(done);
 	_fail = std::move(fail);
 	_progress = std::move(progress);
 
-	_documentId = base::RandomValue<DocumentId>();
-	auto ready = PrepareStickerFile(
-		_session->mtp().mainDcId(),
-		_documentId,
-		_bytes,
-		_dimensions,
-		_type,
-		_videoDuration);
+	auto ready = PrepareStickerFile(_bytes, _type, _videoDuration);
 	_uploadId = FullMsgId(
 		_session->userPeerId(),
 		_session->data().nextLocalMessageId());
 
-	const auto document = _session->data().document(_documentId);
-	document->uploadingData = std::make_unique<Data::UploadState>(
-		document->size > 0 ? document->size : int64(_bytes.size()));
-
-	_session->uploader().documentReady(
+	_session->uploader().secondaryFileReady(
 	) | rpl::filter([=](const Storage::UploadedMedia &data) {
 		return data.fullId == _uploadId;
 	}) | rpl::on_next([=](const Storage::UploadedMedia &data) {
 		uploadReady(data.info.file);
 	}, _uploadLifetime);
 
-	_session->uploader().documentFailed(
+	_session->uploader().secondaryFileFailed(
 	) | rpl::filter([=](const FullMsgId &id) {
 		return id == _uploadId;
 	}) | rpl::on_next([=] {
@@ -442,11 +476,15 @@ void StickerUpload::start(
 	}, _uploadLifetime);
 
 	if (_progress) {
-		_session->uploader().documentProgress(
-		) | rpl::filter([=](const FullMsgId &id) {
-			return id == _uploadId;
-		}) | rpl::on_next([=] {
-			uploadProgressed();
+		_session->uploader().secondaryFileProgress(
+		) | rpl::filter([=](const Storage::UploadFileProgress &data) {
+			return data.fullId == _uploadId && data.size > 0;
+		}) | rpl::on_next([=](const Storage::UploadFileProgress &data) {
+			const auto percent = int(data.offset * 100 / data.size);
+			if (percent != _lastReportedPercent) {
+				_lastReportedPercent = percent;
+				_progress(percent);
+			}
 		}, _uploadLifetime);
 	}
 
@@ -454,37 +492,15 @@ void StickerUpload::start(
 }
 
 void StickerUpload::cancel() {
-	if (_uploadId) {
-		_session->uploader().cancel(_uploadId);
-		_uploadId = FullMsgId();
-	}
-	if (_addRequestId) {
-		_api.request(_addRequestId).cancel();
-		_addRequestId = 0;
-	}
 	_uploadLifetime.destroy();
 	_done = nullptr;
 	_fail = nullptr;
 	_progress = nullptr;
-}
-
-void StickerUpload::uploadProgressed() {
-	if (!_progress) {
-		return;
+	if (const auto id = base::take(_uploadId)) {
+		_session->uploader().cancel(id);
 	}
-	const auto document = _session->data().document(_documentId);
-	if (!document->uploading() || !document->uploadingData) {
-		return;
-	}
-	const auto size = document->uploadingData->size;
-	if (size <= 0) {
-		return;
-	}
-	const auto percent = int(
-		(document->uploadingData->offset * 100) / size);
-	if (percent != _lastReportedPercent) {
-		_lastReportedPercent = percent;
-		_progress(percent);
+	if (const auto id = base::take(_requestId)) {
+		_api.request(id).cancel();
 	}
 }
 
@@ -527,73 +543,47 @@ void StickerUpload::uploadReady(const MTPInputFile &file) {
 		MTP_flags(0),
 		file,
 		MTPInputFile(),
-		MTP_string(video ? "video/webm" : "image/webp"),
+		MTP_string(_mimeType.isEmpty()
+			? (video ? "video/webm" : "image/webp")
+			: _mimeType),
 		MTP_vector<MTPDocumentAttribute>(std::move(attributes)),
 		MTP_vector<MTPInputDocument>(),
 		MTPInputPhoto(),
 		MTP_int(0),
 		MTP_int(0));
 
-	_addRequestId = _api.request(MTPmessages_UploadMedia(
+	auto request = MTPmessages_UploadMedia(
 		MTP_flags(0),
 		MTPstring(),
 		MTP_inputPeerSelf(),
-		media
-	)).done(crl::guard(this, [=](const MTPMessageMedia &result) {
-		_addRequestId = 0;
-		auto inputDoc = (MTPInputDocument*)(nullptr);
-		auto storage = MTPInputDocument();
-		result.match([&](const MTPDmessageMediaDocument &data) {
-			if (const auto doc = data.vdocument()) {
-				doc->match([&](const MTPDdocument &d) {
-					storage = MTP_inputDocument(
-						d.vid(),
-						d.vaccess_hash(),
-						d.vfile_reference());
-					inputDoc = &storage;
-				}, [](const auto &) {
-				});
-			}
-		}, [](const auto &) {
-		});
-		if (inputDoc) {
-			requestAddSticker(*inputDoc);
-		} else if (const auto fail = std::move(_fail)) {
+		media);
+	auto pending = _api.request(std::move(request));
+	_requestId = pending.done([=, this](const MTPMessageMedia &result) {
+		_requestId = 0;
+		const auto document = (result.type() == mtpc_messageMediaDocument)
+			? result.c_messageMediaDocument().vdocument()
+			: nullptr;
+		if (document && document->type() == mtpc_document) {
+			const auto &data = document->c_document();
+			const auto done = std::move(_done);
 			cancel();
-			fail(QString());
+			const auto input = MTP_inputDocument(
+				data.vid(),
+				data.vaccess_hash(),
+				data.vfile_reference());
+			done(input);
+		} else {
+			uploadFailed();
 		}
-	})).fail(crl::guard(this, [=](const MTP::Error &error) {
-		_addRequestId = 0;
+	}).fail([=, this](const MTP::Error &error) {
+		_requestId = 0;
 		const auto fail = std::move(_fail);
 		const auto type = error.type();
 		cancel();
 		if (fail) {
 			fail(type);
 		}
-	})).handleFloodErrors().send();
-}
-
-void StickerUpload::requestAddSticker(const MTPInputDocument &document) {
-	_addRequestId = _api.request(MTPstickers_AddStickerToSet(
-		Data::InputStickerSet(_set),
-		InputItem(document, _emoji))
-	).done(crl::guard(this, [=](const MTPmessages_StickerSet &result) {
-		_addRequestId = 0;
-		FeedSetIfFull(_session, result);
-		const auto done = std::move(_done);
-		cancel();
-		if (done) {
-			done(result);
-		}
-	})).fail(crl::guard(this, [=](const MTP::Error &error) {
-		_addRequestId = 0;
-		const auto fail = std::move(_fail);
-		const auto type = error.type();
-		cancel();
-		if (fail) {
-			fail(type);
-		}
-	})).handleFloodErrors().send();
+	}).handleFloodErrors().send();
 }
 
 } // namespace Api

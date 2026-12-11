@@ -10,7 +10,7 @@ should call.
 | Module | Kind | Use |
 | --- | --- | --- |
 | [test_agent](test_agent.md) | API | Runtime gate, startup overrides with `TDESKTOP_TEST_*` escapes (scale, a fresh run download folder or a startup refusal, update checks suppressed per process, no automatic URL-handler registration, macOS App Nap hold), their product queries and fixture access |
-| [test_runner](test_runner.md) | API | Stages, gated groups, bounded readiness and exact-object actions |
+| [test_runner](test_runner.md) | API | Stages, gated groups, bounded readiness and exact-object actions; stage checks posted outside the runner's precise timer, with their timing self-test |
 | [test_gated_stage](test_gated_stage.md) | Self-test | Self-tests for explicit and inherited gated skips |
 | [test_session_gate](test_session_gate.md) | API | Test-account gate, switching, restoration and explicit production legs |
 | [test_controller_ready](test_controller_ready.md) | API | Exact account/session window controllers from the window registry, observation-only readiness with named refusals and one guarded action |
@@ -55,7 +55,7 @@ should call.
 | [test_style](test_style.md) | API | Settled palette samples and baseline checks |
 | [test_palette](test_palette.md) | API | Switch and restore palettes while respecting system following |
 | [test_panel](test_panel.md) | API | Separate-panel discovery, show-cache readiness and typed fixture sizing |
-| [test_menu](test_menu.md) | API | Same-turn menu readings and their later-turn retake, text commands, keyboard activation by accessible row name, and captures; the capture self-test decides its opening-turn grab row on the menu's own show state |
+| [test_menu](test_menu.md) | API | Same-turn menu readings and their later-turn retake, text commands, keyboard activation by accessible row name in a popup or a dropdown menu, and captures that wait for the show animation's final frame; the capture self-test decides its opening-turn grab row and its final-frame row on the menu's own show state |
 | [test_popup_hold](test_popup_hold.md) | API | Opt-in hold that keeps widget popups open when a Windows application deactivates, counts what it stopped, and releases on finish |
 | [test_chat_menu](test_chat_menu.md) | API | Attribute chat-list context menus to the exact message |
 | [test_chat_show](test_chat_show.md) | API | Show a chat-list message wholly in view, painted, ready and hovered before input |

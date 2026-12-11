@@ -43,21 +43,18 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "storage/storage_account.h"
 #include "storage/storage_facade.h"
 #include "storage/storage_shared_media.h"
-#include "ui/boxes/confirm_box.h"
 #include "ui/chat/chat_style.h"
-#include "ui/image/image.h"
-#include "ui/text/text_options.h"
 #include "ui/empty_userpic.h"
-#include "ui/painter.h"
 #include "ui/ui_utility.h"
 #include "ui/unread_badge.h"
 #include "window/main_window.h" // Window::LogoNoMargin.
 #include "window/notifications_manager.h"
 #include "window/window_session_controller.h"
 
+#include <QtGui/QPainter>
+
 // AyuGram includes
 #include "ayu/ui/ayu_userpic.h"
-
 
 namespace {
 
@@ -507,7 +504,7 @@ QImage PeerData::GenerateUserpicImage(
 		QImage::Format_ARGB32_Premultiplied);
 	result.fill(Qt::transparent);
 
-	Painter p(&result);
+	auto p = QPainter(&result);
 	if (radius == 0) {
 		peer->ensureEmptyUserpic()->paintSquare(p, 0, 0, size, size);
 	} else if (radius) {

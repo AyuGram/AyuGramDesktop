@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "data/data_messages.h"
 #include "data/data_types.h"
+#include "spellcheck/spellcheck_types.h"
 #include "ui/userpic_view.h"
 
 class DocumentData;
@@ -33,6 +34,10 @@ class ChatStyle;
 class RippleAnimation;
 class SpoilerAnimation;
 } // namespace Ui
+
+namespace Dialogs {
+class NewsTranslator;
+} // namespace Dialogs
 
 namespace Dialogs::Ui {
 
@@ -102,9 +107,16 @@ struct NewsShortTextContext {
 	bool paused = false;
 };
 
+struct NewsExpandedBody {
+	int height = 0;
+	bool cut = false;
+};
+
 struct NewsExpandedLayout {
 	QRect userpic;
+	QRect label;
 	QRect text;
+	QRect more;
 	QRect media;
 	QRect mediaSlot;
 	int height = 0;
@@ -125,6 +137,7 @@ struct NewsExpandedTextContext {
 	TextWithEntities text);
 [[nodiscard]] NewsPreviewMedia FindNewsPreviewMedia(
 	const HistoryItemsList &items);
+[[nodiscard]] bool NewsItemAvailable(not_null<HistoryItem*> item);
 [[nodiscard]] QString FormatNewsTime(
 	TimeId date,
 	TimeId now,
@@ -155,7 +168,10 @@ void SetNewsExpandedText(
 	const Text::String &text,
 	const NewsRowMetrics &metrics,
 	int width,
-	const NewsPreviewMedia &preview);
+	const NewsPreviewMedia &preview,
+	bool label = false,
+	bool limit = false,
+	std::optional<NewsExpandedBody> natural = std::nullopt);
 void PaintNewsShortText(
 	QPainter &p,
 	const Text::String &text,
@@ -196,6 +212,7 @@ public:
 	[[nodiscard]] not_null<HistoryItem*> openItem() const;
 	[[nodiscard]] Data::MessagePosition position() const;
 	[[nodiscard]] bool empty() const;
+	[[nodiscard]] LanguageId translatedFrom() const;
 
 	void addItem(not_null<HistoryItem*> item);
 	void removeItem(not_null<const HistoryItem*> item);
@@ -203,7 +220,7 @@ public:
 	void invalidateTime();
 	void revokeRestricted(not_null<const HistoryItem*> refreshed);
 
-	int resizeGetHeight(int width, bool expanded);
+	int resizeGetHeight(int width, bool expanded, NewsTranslator *translator);
 	[[nodiscard]] int height() const;
 	[[nodiscard]] int top() const;
 	void setTop(int top);
@@ -214,6 +231,8 @@ public:
 	[[nodiscard]] TimeId timeChanges(TimeId now) const;
 
 	void paint(QPainter &p, const NewsRowPaintContext &context);
+	[[nodiscard]] bool revealsAt(QPoint point, int outerWidth) const;
+	void reveal();
 	void addRipple(QPoint origin, QSize size, Fn<void()> updateCallback);
 	void stopLastRipple();
 	void unloadHeavyPart();
@@ -222,22 +241,29 @@ private:
 	struct Header {
 		int nameLeft = 0;
 		int nameWidth = 0;
+		int labelLeft = 0;
 		int viewsLeft = 0;
 		int timeLeft = 0;
 		int right = 0;
 	};
 
-	void prepare();
+	void prepare(NewsTranslator *translator);
 	void validateTime(TimeId now) const;
 	[[nodiscard]] Header countHeader(TimeId now) const;
+	[[nodiscard]] NewsExpandedLayout expandedLayout() const;
 
 	void paintUserpic(QPainter &p, QRect rect, int outerWidth);
 	void paintHeader(QPainter &p, const NewsRowPaintContext &context);
+	void paintTranslation(
+		QPainter &p,
+		QRect band,
+		const style::color &fg,
+		int outerWidth) const;
 	void paintText(QPainter &p, const NewsRowPaintContext &context);
 	void paintExpandedText(
 		QPainter &p,
 		const NewsRowPaintContext &context,
-		QRect text);
+		const NewsExpandedLayout &layout);
 	[[nodiscard]] bool paintPreview(
 		QPainter &p,
 		const NewsRowPaintContext &context,
@@ -265,11 +291,14 @@ private:
 	QImage _cornersCache;
 	rpl::lifetime _loading;
 	NewsRowMetrics _metrics;
+	LanguageId _translatedFrom;
 	QString _viewsText;
+	QString _translationText;
 	mutable QString _timeText;
 	mutable TimeId _timeChanges = 0;
 	mutable int _timeWidth = 0;
 	int _viewsWidth = 0;
+	int _translationWidth = 0;
 	int _layoutWidth = 0;
 	int _column = 0;
 	int _textHeight = 0;
@@ -283,6 +312,8 @@ private:
 	uint32 _textMixed : 1 = 0;
 	uint32 _covered : 1 = 0;
 	uint32 _expanded : 1 = 0;
+	uint32 _translating : 1 = 0;
+	uint32 _revealed : 1 = 0;
 
 };
 

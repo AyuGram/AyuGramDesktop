@@ -20,7 +20,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "media/audio/media_audio.h"
 #include "media/streaming/media_streaming_document.h"
 #include "media/streaming/media_streaming_player.h"
-#include "media/streaming/media_streaming_utility.h"
 #include "media/view/media_view_pip_opengl.h"
 #include "media/view/media_view_pip_raster.h"
 #include "media/view/media_view_pip_rhi.h"
@@ -31,9 +30,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/platform/ui_platform_utility.h"
 #include "ui/platform/ui_platform_window_title.h"
 #include "ui/text/format_values.h"
-#include "ui/widgets/buttons.h"
 #include "ui/widgets/shadow.h"
-#include "ui/wrap/fade_wrap.h"
 #include "ui/painter.h"
 #include "ui/ui_utility.h"
 #include "window/window_controller.h"
@@ -1571,7 +1568,7 @@ void Pip::paintProgressBar(
 		int radius,
 		float64 active) const {
 	const auto done = int(base::SafeRound(rect.width() * progress));
-	PainterHighQualityEnabler hq(p);
+	auto hq = PainterHighQualityEnabler(p);
 	p.setPen(Qt::NoPen);
 	if (done > 0) {
 		p.setBrush(anim::brush(
@@ -1859,7 +1856,7 @@ void Pip::paintRadialLoadingContent(
 	p.setPen(Qt::NoPen);
 	p.setBrush(st::radialBg);
 	{
-		PainterHighQualityEnabler hq(p);
+		auto hq = PainterHighQualityEnabler(p);
 		p.drawEllipse(inner);
 	}
 	p.setOpacity(1.);

@@ -21,7 +21,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "info/profile/info_profile_members.h"
 #include "info/settings/info_settings_widget.h"
 #include "info/info_controller.h"
-#include "lang/lang_keys.h"
 #include "ui/widgets/scroll_area.h"
 #include "ui/ui_utility.h"
 
@@ -143,24 +142,15 @@ Widget::Widget(
 	not_null<Controller*> controller,
 	Origin origin)
 : ContentWidget(parent, controller)
-, _inner(UseClassicProfileScroll()
-	? setupFlexibleInnerWidget(
-		object_ptr<InnerWidget>(this, controller, origin),
-		_flexibleScroll)
-	: setInnerWidget(
-		object_ptr<InnerWidget>(this, controller, origin)))
+, _inner(setInnerWidget(object_ptr<InnerWidget>(this, controller, origin)))
 , _pinnedToTop(_inner->createPinnedToTop(this))
 , _pinnedToBottom(_inner->createPinnedToBottom(this)) {
 	controller->setSearchEnabledByContent(false);
 
-	const auto classic = UseClassicProfileScroll();
 	const auto tabs = (_inner->tabsHost() != nullptr);
 	const auto flexible = _pinnedToTop
 		&& _pinnedToTop->minimumHeight()
 		&& _inner->hasFlexibleTopBar();
-	if (classic) {
-		_inner->move(0, 0);
-	}
 
 	_inner->scrollToRequests(
 	) | rpl::on_next([this](Ui::ScrollToRequest request) {
@@ -184,7 +174,7 @@ Widget::Widget(
 		return swipeTabsFinishData(data);
 	});
 
-	if (!classic && flexible) {
+	if (flexible) {
 		setupFlexibleRegularScroll(_inner, _pinnedToTop.get(), tabs);
 	} else if (_pinnedToTop) {
 		_inner->widthValue(
@@ -197,21 +187,6 @@ Widget::Widget(
 		) | rpl::on_next([=](int h) {
 			setScrollTopSkip(h);
 		}, _pinnedToTop->lifetime());
-	}
-
-	if (classic && flexible) {
-		_flexibleScrollHelper = std::make_unique<FlexibleScrollHelper>(
-			scroll(),
-			_inner,
-			_pinnedToTop.get(),
-			[=](QMargins margins) {
-				ContentWidget::setPaintPadding(std::move(margins));
-			},
-			[=](rpl::producer<not_null<QEvent*>> &&events) {
-				ContentWidget::setViewport(std::move(events));
-			},
-			_flexibleScroll,
-			tabs);
 	}
 
 	if (_pinnedToBottom) {

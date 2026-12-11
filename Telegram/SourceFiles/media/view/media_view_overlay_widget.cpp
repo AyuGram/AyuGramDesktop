@@ -25,10 +25,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "boxes/moderate_messages_box.h"
 #include "boxes/premium_preview_box.h"
 #include "boxes/report_messages_box.h"
+#include "boxes/sticker_creator_box.h"
 #include "calls/calls_instance.h"
 #include "core/application.h"
 #include "core/click_handler_types.h"
-#include "core/core_screenshot_protection.h"
 #include "core/crash_reports.h"
 #include "core/file_utilities.h"
 #include "core/mime_type.h"
@@ -64,7 +64,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_account.h"
 #include "main/main_domain.h" // Domain::activeSessionValue.
 #include "main/main_session.h"
-#include "main/main_session_settings.h"
 #include "media/audio/media_audio.h"
 #include "media/player/media_player_instance.h"
 #include "media/stories/media_stories_post.h"
@@ -83,7 +82,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "menu/menu_sponsored.h"
 #include "platform/platform_file_utilities.h"
 #include "platform/platform_overlay_widget.h"
-#include "platform/platform_specific.h"
 #include "platform/platform_text_recognition.h"
 #include "storage/file_download.h"
 #include "storage/storage_account.h"
@@ -97,7 +95,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/platform/ui_platform_utility.h"
 #include "ui/platform/ui_platform_window_title.h"
 #include "ui/text/format_values.h"
-#include "ui/text/text_utilities.h"
 #include "ui/toast/toast.h"
 #include "ui/widgets/menu/menu_add_action_callback.h"
 #include "ui/widgets/menu/menu_add_action_callback_factory.h"
@@ -126,10 +123,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_ttl_media.h"
 
 #include <QGraphicsOpacityEffect>
-
-#ifdef Q_OS_MACOS
-#include "platform/mac/touchbar/mac_touchbar_media_view.h"
-#endif // Q_OS_MACOS
 
 #include <QtWidgets/QApplication>
 #include <QtCore/QBuffer>
@@ -753,14 +746,14 @@ OverlayWidget::OverlayWidget()
 
 	Shortcuts::Requests(
 	) | rpl::on_next([=](not_null<Shortcuts::Request*> request) {
+		if (!isActive() || !_streamed) {
+			return;
+		}
 		request->check(
 			Shortcuts::Command::MediaViewerFullscreen
 		) && request->handle([=] {
-			if (_streamed) {
-				playbackToggleFullScreen();
-				return true;
-			}
-			return false;
+			playbackToggleFullScreen();
+			return true;
 		});
 	}, lifetime());
 
@@ -978,15 +971,7 @@ OverlayWidget::OverlayWidget()
 	updateGeometry();
 	updateControlsGeometry();
 
-#ifdef Q_OS_MACOS
-	TouchBar::SetupMediaViewTouchBar(
-		_window->winId(),
-		tr::lng_mediaview_title(tr::now),
-		static_cast<PlaybackControls::Delegate*>(this),
-		_touchbarTrackState.events(),
-		_touchbarDisplay.events(),
-		_touchbarFullscreenToggled.events());
-#endif // Q_OS_MACOS
+	_helper->setupMediaTouchBar(_window, this, lifetime());
 
 	using namespace rpl::mappers;
 	rpl::combine(
@@ -1704,8 +1689,8 @@ void OverlayWidget::refreshNavVisibility() {
 		_rightNavVisible = _index
 			&& (*_index + 1 < _instantViewMediaData->size());
 	} else if (_sharedMediaData) {
-		_leftNavVisible = _index && (*_index > 0);
-		_rightNavVisible = _index && (*_index + 1 < _sharedMediaData->size());
+		_leftNavVisible = nextSharedMediaEntity(-1).has_value();
+		_rightNavVisible = nextSharedMediaEntity(1).has_value();
 	} else if (_userPhotosData) {
 		_leftNavVisible = _index && (*_index > 0);
 		_rightNavVisible = _index && (*_index + 1 < _userPhotosData->size());
@@ -1895,10 +1880,11 @@ void OverlayWidget::updateControls() {
 		const auto left = std::max(
 			destroyAt - base::unixtime::now(),
 			TimeId(0));
-		_dateText += u" · %1"_q.arg(tr::lng_mediaview_ttl_in(
+		const auto ttl = tr::lng_mediaview_ttl_in(
 			tr::now,
 			lt_time,
-			tr::lng_seconds_tiny(tr::now, lt_count, left)));
+			tr::lng_seconds_tiny(tr::now, lt_count, left));
+		_dateText += u" \u00B7 %1"_q.arg(ttl);
 		_ttlTimer.callOnce(crl::time(1000));
 	} else {
 		_ttlTimer.cancel();
@@ -2448,6 +2434,41 @@ void OverlayWidget::fillContextMenuActions(
 				[=] { copyMedia(); },
 				&st::mediaMenuIconCopy);
 		}
+	}
+	const auto messageMedia = _message ? _message->media() : nullptr;
+	const auto invoice = messageMedia ? messageMedia->invoice() : nullptr;
+	const auto photoImage = (_photo && !_photo->hasVideo() && _photoMedia)
+		? _photoMedia->image(Data::PhotoSize::Large)
+		: nullptr;
+	const auto fileImage = _document
+		&& _document->isImage()
+		&& !_document->isAnimation()
+		&& !_document->sticker()
+		&& !_staticContent.isNull()
+		&& !_blurred;
+	if ((photoImage || fileImage)
+		&& !hasCopyMediaRestriction()
+		&& !(invoice && invoice->isPaidMedia)
+		&& !(messageMedia && messageMedia->ttlSeconds())) {
+		const auto image = photoImage
+			? photoImage->original()
+			: _staticContent;
+		const auto rotation = finalContentRotation();
+		const auto create = [=] {
+			if (showCopyMediaRestriction()) {
+				return;
+			}
+			if (const auto window = findWindow()) {
+				const auto show = window->uiShow();
+				auto original = transformShownContent(image, rotation);
+				close();
+				Api::CreateStickerFromImage(show, std::move(original));
+			}
+		};
+		addAction(
+			tr::lng_stickers_create_new(tr::now),
+			create,
+			&st::mediaMenuIconStickers);
 	}
 	if ((_photo && _photo->hasAttachedStickers())
 		|| (_document && _document->hasAttachedStickers())) {
@@ -3076,7 +3097,7 @@ bool OverlayWidget::radialAnimationCallback(crl::time now) {
 			auto &location = _document->location(true);
 			if (location.accessEnable()) {
 				if (_document->isTheme()
-					|| QImageReader(location.name()).canRead()) {
+					|| !Images::DetectFormat(location.name()).isEmpty()) {
 					redisplayContent();
 				}
 				location.accessDisable();
@@ -3513,6 +3534,7 @@ void OverlayWidget::saveAs() {
 				filter = mimeType.filterString() + u";;"_q + FileDialog::AllFilesFilter();
 			}
 
+			const auto document = _document;
 			file = FileNameForSave(
 				_session,
 				tr::lng_save_file(tr::now),
@@ -3521,6 +3543,9 @@ void OverlayWidget::saveAs() {
 				name,
 				true,
 				alreadyDir);
+			if (_document != document) {
+				return;
+			}
 			if (!file.isEmpty() && file != location.name()) {
 				auto saved = false;
 				if (bytes.isEmpty()) {
@@ -4189,19 +4214,29 @@ bool OverlayWidget::validSharedMedia() const {
 	return (_sharedMedia == nullptr);
 }
 
-void OverlayWidget::validateSharedMedia() {
+void OverlayWidget::validateSharedMedia(int extendDelta) {
 	if (const auto key = sharedMediaKey()) {
 		Assert(_history != nullptr);
 
+		const auto reversed = (key->type == SharedMediaType::ChatPhoto);
+		auto limitBefore = kIdsLimit;
+		auto limitAfter = kIdsLimit;
+		if (extendDelta) {
+			const auto covered = (extendDelta < 0)
+				? *_index
+				: (_sharedMediaData->size() - *_index - 1);
+			const auto before = ((extendDelta < 0) != reversed);
+			(before ? limitBefore : limitAfter) += covered;
+		}
 		_sharedMedia = std::make_unique<SharedMedia>(*key);
-		auto viewer = (key->type == SharedMediaType::ChatPhoto)
+		auto viewer = reversed
 			? SharedMediaWithLastReversedViewer
 			: SharedMediaWithLastViewer;
 		viewer(
 			&_history->session(),
 			*key,
-			kIdsLimit,
-			kIdsLimit
+			limitBefore,
+			limitAfter
 		) | rpl::on_next([this](
 				SharedMediaWithLastSlice &&update) {
 			handleSharedMediaUpdate(std::move(update));
@@ -4864,11 +4899,12 @@ void OverlayWidget::show(OpenRequest request) {
 		preloadData(0);
 		activateControls();
 	} else if (continuing
-		&& (request.startTime() == 0)
 		&& _streamed
-		&& !_streamed->instance.player().failed()) {
+		&& !_streamed->instance.player().failed()
+		&& ((request.startTime() == 0)
+			|| (request.seekToStartTime() && !_streamed->withSound))) {
 		_streamingStartPaused = false;
-		restartAtSeekPosition(0);
+		restartAtSeekPosition(request.startTime().value_or(0));
 		displayFinished(anim::activation::normal);
 		activateControls();
 	} else if (story || document || call) {
@@ -4916,7 +4952,8 @@ void OverlayWidget::show(OpenRequest request) {
 					: Data::CloudTheme()),
 				StartStreaming(
 					request.continueStreaming(),
-					request.startTime().value_or(0)));
+					request.startTime().value_or(0),
+					request.seekToStartTime()));
 		}
 		if (!isHidden()) {
 			preloadData(0);
@@ -4936,7 +4973,7 @@ void OverlayWidget::displayPhoto(
 		displayDocument(nullptr, activation, screenshotProtected);
 		return;
 	}
-	_touchbarDisplay.fire(TouchBarItemType::Photo);
+	_helper->setMediaTouchBarDisplay(Platform::MediaTouchBarDisplay::Photo);
 
 	clearStreaming();
 	refreshScreenshotProtection(screenshotProtected);
@@ -5063,12 +5100,12 @@ void OverlayWidget::displayDocument(
 		clearRecognitionSelection();
 	}
 
-	_touchbarDisplay.fire(TouchBarItemType::None);
+	_helper->setMediaTouchBarDisplay(Platform::MediaTouchBarDisplay::None);
 
 	refreshMediaViewer();
 	if (_document) {
 		if (_document->sticker()) {
-			if (const auto image = _documentMedia->getStickerLarge()) {
+			if (const auto image = _documentMedia->getStickerLargeNow()) {
 				setStaticContent(image->original());
 			} else if (const auto thumbnail = _documentMedia->thumbnail()) {
 				setStaticContent(thumbnail->pix(
@@ -5097,14 +5134,16 @@ void OverlayWidget::displayDocument(
 						.path = location.name(),
 					}));
 					if (!_staticContent.isNull()) {
-						_touchbarDisplay.fire(TouchBarItemType::Photo);
+						_helper->setMediaTouchBarDisplay(
+							Platform::MediaTouchBarDisplay::Photo);
 					}
 				} else {
 					setStaticContent(PrepareStaticImage({
 						.content = _documentMedia->bytes(),
 					}));
 					if (!_staticContent.isNull()) {
-						_touchbarDisplay.fire(TouchBarItemType::Photo);
+						_helper->setMediaTouchBarDisplay(
+							Platform::MediaTouchBarDisplay::Photo);
 					}
 				}
 				location.accessDisable();
@@ -5201,7 +5240,7 @@ void OverlayWidget::displayVideoStream(
 	_rotation = 0;
 	_radial.stop();
 
-	_touchbarDisplay.fire(TouchBarItemType::None);
+	_helper->setMediaTouchBarDisplay(Platform::MediaTouchBarDisplay::None);
 
 	contentSizeChanged();
 	_blurred = false;
@@ -5342,6 +5381,8 @@ bool OverlayWidget::prepareStreaming() {
 		} else {
 			_photo->setVideoPlaybackFailed();
 		}
+		_helper->setMediaTouchBarDisplay(
+			Platform::MediaTouchBarDisplay::Photo);
 		return false;
 	}
 
@@ -5371,13 +5412,11 @@ void OverlayWidget::startStreamingPlayer(
 	Expects(_streamed != nullptr);
 
 	const auto &player = _streamed->instance.player();
-	if (player.playing()) {
-		if (!_streamed->withSound) {
+	if (!_streamed->withSound && player.playing()) {
+		if (!startStreaming.seekToStartTime) {
 			markStreamedReady();
 			return;
 		}
-		pipClosing();
-		_pip = nullptr;
 	} else if (!player.paused() && !player.finished() && !player.failed()) {
 		pipClosing();
 		_pip = nullptr;
@@ -5408,7 +5447,7 @@ void OverlayWidget::markStreamedReady() {
 void OverlayWidget::initStreamingThumbnail() {
 	Expects(_photo || _document);
 
-	_touchbarDisplay.fire(TouchBarItemType::Video);
+	_helper->setMediaTouchBarDisplay(Platform::MediaTouchBarDisplay::Video);
 
 	auto userpicImage = std::optional<Image>();
 	const auto computePhotoThumbnail = [&] {
@@ -6425,7 +6464,7 @@ void OverlayWidget::playbackToggleFullScreen() {
 		}
 		_streamed->controls->setInFullScreen(_fullScreenVideo);
 	}
-	_touchbarFullscreenToggled.fire_copy(_fullScreenVideo);
+	_helper->setMediaTouchBarFullscreen(_fullScreenVideo);
 	updateControls();
 	update();
 }
@@ -6476,7 +6515,7 @@ void OverlayWidget::updatePlaybackState() {
 		if (_streamed->controls) {
 			_streamed->controls->updatePlayback(state);
 			_streamed->controls->updateSpeedToggleQuality();
-			_touchbarTrackState.fire_copy(state);
+			_helper->setMediaTouchBarTrackState(state);
 			updatePowerSaveBlocker(state);
 		}
 		if (_stories) {
@@ -6967,7 +7006,7 @@ void OverlayWidget::paintRadialLoading(not_null<Renderer*> renderer) {
 }
 
 void OverlayWidget::paintRadialLoadingContent(
-		Painter &p,
+		QPainter &p,
 		QRect inner,
 		bool radial,
 		float64 radialOpacity) const {
@@ -6981,7 +7020,7 @@ void OverlayWidget::paintRadialLoadingContent(
 		p.setPen(Qt::NoPen);
 		p.setBrush(brush);
 		{
-			PainterHighQualityEnabler hq(p);
+			auto hq = PainterHighQualityEnabler(p);
 			p.drawEllipse(inner);
 		}
 		p.setOpacity(1.);
@@ -7026,7 +7065,7 @@ void OverlayWidget::paintRadialLoadingContent(
 }
 
 void OverlayWidget::paintThemePreviewContent(
-		Painter &p,
+		QPainter &p,
 		QRect outer,
 		QRect clip) {
 	const auto fill = outer.intersected(clip);
@@ -7088,7 +7127,7 @@ void OverlayWidget::paintThemePreviewContent(
 		const auto elided = st::themePreviewTitleFont->elided(
 			title,
 			titleRect.width());
-		p.drawTextLeft(titleRect.x(), titleRect.y(), width(), elided);
+		Ui::DrawTextLeft(p, titleRect.x(), titleRect.y(), width(), elided);
 	}
 
 	auto buttonsRect = QRect(
@@ -7123,7 +7162,7 @@ void OverlayWidget::paintThemePreviewContent(
 }
 
 void OverlayWidget::paintDocumentBubbleContent(
-		Painter &p,
+		QPainter &p,
 		QRect outer,
 		QRect icon,
 		QRect clip) const {
@@ -7147,18 +7186,33 @@ void OverlayWidget::paintDocumentBubbleContent(
 		}
 	}
 	if (!icon.contains(clip)) {
+		const auto textLeft = outer.x()
+			+ 2 * st::mediaviewFilePadding
+			+ st::mediaviewFileIconSize;
 		p.setPen(st::mediaviewFileNameFg);
 		p.setFont(st::mediaviewFileNameFont);
-		p.drawTextLeft(outer.x() + 2 * st::mediaviewFilePadding + st::mediaviewFileIconSize, outer.y() + st::mediaviewFilePadding + st::mediaviewFileNameTop, width(), _docName, _docNameWidth);
+		Ui::DrawTextLeft(
+			p,
+			textLeft,
+			outer.y() + st::mediaviewFilePadding + st::mediaviewFileNameTop,
+			width(),
+			_docName,
+			_docNameWidth);
 
 		p.setPen(st::mediaviewFileSizeFg);
 		p.setFont(st::mediaviewFont);
-		p.drawTextLeft(outer.x() + 2 * st::mediaviewFilePadding + st::mediaviewFileIconSize, outer.y() + st::mediaviewFilePadding + st::mediaviewFileSizeTop, width(), _docSize, _docSizeWidth);
+		Ui::DrawTextLeft(
+			p,
+			textLeft,
+			outer.y() + st::mediaviewFilePadding + st::mediaviewFileSizeTop,
+			width(),
+			_docSize,
+			_docSizeWidth);
 	}
 }
 
 void OverlayWidget::paintSaveMsgContent(
-		Painter &p,
+		QPainter &p,
 		QRect outer,
 		QRect clip) {
 	p.setOpacity(_saveMsgAnimation.value(1.));
@@ -7239,7 +7293,7 @@ void OverlayWidget::showChapterIndicator(
 }
 
 void OverlayWidget::paintChapterContent(
-		Painter &p,
+		QPainter &p,
 		QRect outer,
 		QRect clip) {
 	const auto opacity = _chapterAnimation.value(1.);
@@ -7395,7 +7449,7 @@ void OverlayWidget::updateSpeedBoostRect() {
 }
 
 void OverlayWidget::paintSpeedBoostContent(
-		Painter &p,
+		QPainter &p,
 		QRect outer,
 		QRect clip) {
 	const auto opacity = _speedBoostAnimation.value(
@@ -7593,7 +7647,7 @@ float64 OverlayWidget::controlOpacity(
 }
 
 void OverlayWidget::paintFooterContent(
-		Painter &p,
+		QPainter &p,
 		QRect outer,
 		QRect clip,
 		float64 opacity) {
@@ -7660,7 +7714,7 @@ QRect OverlayWidget::footerGeometry() const {
 }
 
 void OverlayWidget::paintCaptionContent(
-		Painter &p,
+		QPainter &p,
 		QRect outer,
 		QRect clip,
 		float64 opacity) {
@@ -7712,7 +7766,8 @@ void OverlayWidget::paintCaptionContent(
 			p.setFont(underline
 				? st::storiesShowMoreFont->underline()
 				: st::storiesShowMoreFont);
-			p.drawTextLeft(
+			Ui::DrawTextLeft(
+				p,
 				showMoreLeft,
 				showMoreTop,
 				width(),
@@ -7729,7 +7784,7 @@ QRect OverlayWidget::captionGeometry() const {
 }
 
 void OverlayWidget::paintGroupThumbsContent(
-		Painter &p,
+		QPainter &p,
 		QRect outer,
 		QRect clip,
 		float64 opacity) {
@@ -8170,17 +8225,17 @@ OverlayWidget::Entity OverlayWidget::entityForCollage(int index) const {
 OverlayWidget::Entity OverlayWidget::entityForItemId(const FullMsgId &itemId) const {
 	Expects(_session != nullptr);
 
-	if (const auto item = _session->data().message(itemId)) {
-		if (const auto media = item->media()) {
-			if (const auto photo = media->photo()) {
-				return { photo, item, _topicRootId, _monoforumPeerId };
-			} else if (const auto document = media->document()) {
-				return { document, item, _topicRootId, _monoforumPeerId };
-			}
+	const auto item = _session->data().message(itemId);
+	if (!item || !item->computeUnavailableReason().isEmpty()) {
+		return { v::null, nullptr };
+	} else if (const auto media = item->media()) {
+		if (const auto photo = media->photo()) {
+			return { photo, item, _topicRootId, _monoforumPeerId };
+		} else if (const auto document = media->document()) {
+			return { document, item, _topicRootId, _monoforumPeerId };
 		}
-		return { v::null, item, _topicRootId, _monoforumPeerId };
 	}
-	return { v::null, nullptr };
+	return { v::null, item, _topicRootId, _monoforumPeerId };
 }
 
 OverlayWidget::Entity OverlayWidget::entityByIndex(int index) const {
@@ -8405,13 +8460,20 @@ bool OverlayWidget::moveToNext(int delta) {
 		return _stories->subjumpFor(delta);
 	} else if (!_index) {
 		return false;
+	} else if (_gallery || _instantViewMediaData || !_sharedMediaData) {
+		return moveToEntity(entityByIndex(*_index + delta), delta);
+	} else if (const auto entity = nextSharedMediaEntity(delta)) {
+		if (entity->valid()) {
+			return moveToEntity(*entity, delta);
+		}
+		validateSharedMedia(delta);
+		return true;
 	}
-	auto newIndex = *_index + delta;
-	return moveToEntity(entityByIndex(newIndex), delta);
+	return false;
 }
 
 bool OverlayWidget::moveToEntity(const Entity &entity, int preloadDelta) {
-	if (v::is_null(entity.data) && !entity.item) {
+	if (!entity.valid()) {
 		return false;
 	}
 	if (const auto item = entity.item) {
@@ -9242,7 +9304,7 @@ bool OverlayWidget::filterApplicationEvent(
 		not_null<QObject*> object,
 		not_null<QEvent*> e) {
 	const auto type = e->type();
-	if (type == QEvent::ShortcutOverride) {
+	if (type == QEvent::ShortcutOverride && isActive()) {
 		const auto event = static_cast<QKeyEvent*>(e.get());
 		const auto key = LayoutIndependentKey(event);
 		const auto ctrl = event->modifiers().testFlag(Qt::ControlModifier);
@@ -9358,7 +9420,9 @@ Window::SessionController *OverlayWidget::findWindow(bool switchTo) const {
 // #TODO unite and check
 void OverlayWidget::clearBeforeHide() {
 	AyuState::disableGhostModeOnStoryClose(_storiesSession);
-	_retireProtectedWindow = false;
+	if (base::take(_retireProtectedWindow)) {
+		_screenshotProtected = true;
+	}
 	_screenshotProtectionLifetime.destroy();
 	checkSingleViewMediaBurn();
 	_message = nullptr;
