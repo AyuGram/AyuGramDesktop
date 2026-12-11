@@ -8,11 +8,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "info/bot/starref/info_bot_starref_join_widget.h"
 
 #include "apiwrap.h"
-#include "base/timer_rpl.h"
-#include "base/unixtime.h"
 #include "base/weak_ptr.h"
 #include "boxes/peer_list_box.h"
-#include "core/click_handler_types.h"
 #include "data/data_channel.h"
 #include "data/data_session.h"
 #include "data/data_user.h"
@@ -28,12 +25,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/boxes/confirm_box.h"
 #include "ui/effects/premium_top_bar.h"
 #include "ui/layers/generic_box.h"
-#include "ui/text/text_utilities.h"
 #include "ui/toast/toast.h"
 #include "ui/widgets/menu/menu_add_action_callback.h"
 #include "ui/widgets/menu/menu_add_action_callback_factory.h"
 #include "ui/widgets/buttons.h"
-#include "ui/widgets/continuous_sliders.h"
 #include "ui/widgets/labels.h"
 #include "ui/widgets/popup_menu.h"
 #include "ui/wrap/fade_wrap.h"
@@ -43,6 +38,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/painter.h"
 #include "ui/ui_utility.h"
 #include "ui/vertical_list.h"
+
 #include "styles/style_boxes.h"
 #include "styles/style_chat_helpers.h"
 #include "styles/style_info.h"
@@ -140,7 +136,7 @@ public:
 		QImage *link = nullptr);
 
 	void paintStatusText(
-		Painter &p,
+		QPainter &p,
 		const style::PeerListItem &st,
 		int x,
 		int y,
@@ -170,7 +166,7 @@ Row::Row(
 }
 
 void Row::paintStatusText(
-		Painter &p,
+		QPainter &p,
 		const style::PeerListItem &st,
 		int x,
 		int y,
@@ -204,7 +200,7 @@ PaintRoundImageCallback Row::generatePaintUserpicCallback(
 		return PeerListRow::generatePaintUserpicCallback(forceRound);
 	}
 	return [=](
-			Painter &p,
+			QPainter &p,
 			int x,
 			int y,
 			int outerWidth,
@@ -219,7 +215,7 @@ PaintRoundImageCallback Row::generatePaintUserpicCallback(
 		}
 		_userpic.fill(Qt::transparent);
 
-		auto q = Painter(&_userpic);
+		auto q = QPainter(&_userpic);
 		auto hq = PainterHighQualityEnabler(q);
 		auto paint = PeerListRow::generatePaintUserpicCallback(forceRound);
 		paint(q, 0, 0, size, size);
@@ -688,11 +684,6 @@ private:
 	not_null<ListController*> setupSuggested();
 	void setupSort(not_null<Ui::RpWidget*> label);
 
-	[[nodiscard]] object_ptr<Ui::RpWidget> infoRow(
-		rpl::producer<QString> title,
-		rpl::producer<QString> text,
-		not_null<const style::icon*> icon);
-
 	const not_null<Controller*> _controller;
 	const not_null<Ui::VerticalLayout*> _container;
 	rpl::variable<SuggestedSort> _sort = SuggestedSort::Profitability;
@@ -721,17 +712,20 @@ void InnerWidget::prepare() {
 void InnerWidget::setupInfo() {
 	AddSkip(_container, st::defaultVerticalListSkip * 2);
 
-	_container->add(infoRow(
+	_container->add(MakeInfoRow(
+		_container,
 		tr::lng_star_ref_reliable_title(),
 		tr::lng_star_ref_reliable_about(),
 		&st::menuIconAntispam));
 
-	_container->add(infoRow(
+	_container->add(MakeInfoRow(
+		_container,
 		tr::lng_star_ref_transparent_title(),
 		tr::lng_star_ref_transparent_about(),
 		&st::menuIconTransparent));
 
-	_container->add(infoRow(
+	_container->add(MakeInfoRow(
+		_container,
 		tr::lng_star_ref_simple_title(),
 		tr::lng_star_ref_simple_about(),
 		&st::menuIconLike));
@@ -810,7 +804,9 @@ void InnerWidget::setupSort(not_null<Ui::RpWidget*> label) {
 		};
 		for (const auto order : orders) {
 			const auto chosen = (order == _sort.current());
-			menu->addAction(phrase(order).text, crl::guard(this, [=] {
+			const auto text = phrase(order).text;
+			const auto item = text.left(1).toUpper() + text.mid(1);
+			menu->addAction(item, crl::guard(this, [=] {
 				_sort = order;
 			}), chosen ? &st::mediaPlayerMenuCheck : nullptr);
 		}
@@ -859,33 +855,6 @@ not_null<ListController*> InnerWidget::setupSuggested() {
 	}, content->lifetime());
 
 	return controller;
-}
-
-object_ptr<Ui::RpWidget> InnerWidget::infoRow(
-		rpl::producer<QString> title,
-		rpl::producer<QString> text,
-		not_null<const style::icon*> icon) {
-	auto result = object_ptr<Ui::VerticalLayout>(_container);
-	const auto raw = result.data();
-
-	raw->add(
-		object_ptr<Ui::FlatLabel>(
-			raw,
-			std::move(title) | rpl::map(tr::bold),
-			st::defaultFlatLabel),
-		st::settingsPremiumRowTitlePadding);
-	raw->add(
-		object_ptr<Ui::FlatLabel>(
-			raw,
-			std::move(text),
-			st::boxDividerLabel),
-		st::settingsPremiumRowAboutPadding);
-	object_ptr<Info::Profile::FloatingIcon>(
-		raw,
-		*icon,
-		st::starrefInfoIconPosition);
-
-	return result;
 }
 
 not_null<PeerData*> InnerWidget::peer() const {
@@ -993,56 +962,19 @@ void Widget::restoreState(not_null<Memento*> memento) {
 
 std::unique_ptr<Ui::Premium::TopBarAbstract> Widget::setupTop() {
 	auto title = tr::lng_star_ref_list_title();
-	auto about = tr::lng_star_ref_list_about_channel(tr::marked);
 
 	const auto controller = this->controller();
-	const auto weak = base::make_weak(controller->parentController());
-	const auto clickContextOther = [=] {
-		return QVariant::fromValue(ClickHandlerContext{
-			.sessionWindow = weak,
-			.botStartAutoSubmit = true,
-		});
-	};
-	auto result = std::make_unique<Ui::Premium::TopBar>(
-		this,
-		st::starrefCover,
-		Ui::Premium::TopBarDescriptor{
-			.clickContextOther = clickContextOther,
-			.logo = u"affiliate"_q,
-			.title = std::move(title),
-			.about = std::move(about),
-			.light = true,
-		});
-	const auto raw = result.get();
-
-	controller->wrapValue(
-	) | rpl::on_next([=](Info::Wrap wrap) {
-		raw->setRoundEdges(wrap == Info::Wrap::Layer);
-	}, raw->lifetime());
-
-	const auto baseHeight = st::starrefCoverHeight;
-	raw->resize(width(), baseHeight);
-	const auto updateTopSkip = [=] {
-		const auto height = raw->height();
+	const auto updateTopSkip = [=](int height) {
 		setPaintPadding({ 0, height, 0, 0 });
 		setScrollTopSkip(height);
 	};
-	const auto setTopHeight = [=](int height) {
-		if (height > raw->maximumHeight()) {
-			raw->setMaximumHeight(height);
-			raw->setMinimumHeight(height);
-		} else {
-			raw->setMinimumHeight(height);
-			raw->setMaximumHeight(height);
-		}
-		raw->resize(raw->width(), height);
-		updateTopSkip();
-	};
-
-	raw->additionalHeight(
-	) | rpl::on_next([=](int additionalHeight) {
-		setTopHeight(baseHeight + additionalHeight);
-	}, raw->lifetime());
+	auto result = MakeTopBar(
+		this,
+		controller,
+		std::move(title),
+		tr::lng_star_ref_list_about_channel(tr::marked),
+		updateTopSkip);
+	const auto raw = result.get();
 
 	controller->wrapValue(
 	) | rpl::on_next([=](Info::Wrap wrap) {
@@ -1094,7 +1026,7 @@ std::unique_ptr<Ui::Premium::TopBarAbstract> Widget::setupTop() {
 	raw->move(0, 0);
 	widthValue() | rpl::on_next([=](int width) {
 		raw->resizeToWidth(width);
-		updateTopSkip();
+		updateTopSkip(raw->height());
 	}, raw->lifetime());
 
 	return result;

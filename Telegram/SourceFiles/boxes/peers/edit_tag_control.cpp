@@ -13,21 +13,21 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_session.h"
 #include "data/data_user.h"
 #include "history/admin_log/history_admin_log_item.h"
-#include "history/history.h"
-#include "history/history_item.h"
+#include "history/view/media/history_view_media_generic.h"
 #include "history/view/history_view_element.h"
 #include "history/view/history_view_message.h"
-#include "history/view/media/history_view_media_generic.h"
+#include "history/history.h"
+#include "history/history_item.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "ui/chat/chat_style.h"
 #include "ui/chat/chat_theme.h"
 #include "ui/effects/path_shift_gradient.h"
-#include "ui/painter.h"
-#include "ui/text/text_utilities.h"
 #include "ui/widgets/fields/input_field.h"
-#include "window/section_widget.h"
+#include "ui/painter.h"
 #include "window/themes/window_theme.h"
+#include "window/section_widget.h"
+
 #include "styles/style_boxes.h"
 #include "styles/style_chat.h"
 #include "styles/style_layers.h"
@@ -44,7 +44,7 @@ public:
 	TextLinesPart(QMargins margins);
 
 	void draw(
-		Painter &p,
+		QPainter &p,
 		not_null<const MediaGeneric*> owner,
 		const PaintContext &context,
 		int outerWidth) const override;
@@ -73,7 +73,7 @@ QSize TextLinesPart::countCurrentSize(int newWidth) {
 }
 
 void TextLinesPart::draw(
-		Painter &p,
+		QPainter &p,
 		not_null<const MediaGeneric*> owner,
 		const PaintContext &context,
 		int outerWidth) const {
@@ -313,7 +313,7 @@ void EditTagControl::PreviewWidget::setTagText(const QString &text) {
 }
 
 void EditTagControl::PreviewWidget::paintEvent(QPaintEvent *e) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 
 	const auto clip = e->rect();
 	if (!clip.isEmpty()) {

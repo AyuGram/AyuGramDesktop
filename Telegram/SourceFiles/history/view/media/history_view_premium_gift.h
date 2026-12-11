@@ -7,9 +7,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
-#include "history/view/media/history_view_sticker.h"
 #include "history/view/media/history_view_service_box.h"
+#include "history/view/media/history_view_sticker.h"
 #include "info/peer_gifts/info_peer_gifts_common.h"
+
+class QPainter;
 
 namespace Data {
 class MediaGiftBox;
@@ -36,7 +38,7 @@ public:
 	QImage cornerTag(const PaintContext &context) override;
 	int buttonSkip() override;
 	void draw(
-		Painter &p,
+		QPainter &p,
 		const PaintContext &context,
 		const QRect &geometry) override;
 	ClickHandlerPtr createViewLink() override;
@@ -52,7 +54,6 @@ public:
 	void unloadHeavyPart() override;
 
 private:
-	[[nodiscard]] bool incomingGift() const;
 	[[nodiscard]] bool outgoingGift() const;
 	[[nodiscard]] bool tonGift() const;
 	[[nodiscard]] bool starGift() const;

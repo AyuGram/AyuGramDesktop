@@ -7,28 +7,29 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "support/support_autocomplete.h"
 
-#include "ui/chat/chat_theme.h"
-#include "ui/chat/chat_style.h"
-#include "ui/widgets/scroll_area.h"
-#include "ui/widgets/fields/input_field.h"
-#include "ui/widgets/buttons.h"
-#include "ui/wrap/padding_wrap.h"
-#include "ui/painter.h"
-#include "support/support_templates.h"
-#include "support/support_common.h"
-#include "history/view/history_view_message.h"
+#include "apiwrap.h"
+#include "base/call_delayed.h"
+#include "base/unixtime.h"
 #include "history/view/history_view_service_message.h"
 #include "history/history_item.h"
 #include "lang/lang_keys.h"
-#include "base/unixtime.h"
-#include "base/call_delayed.h"
 #include "main/main_session.h"
 #include "main/main_session_settings.h"
-#include "apiwrap.h"
+#include "support/support_common.h"
+#include "support/support_templates.h"
+#include "ui/chat/chat_style.h"
+#include "ui/chat/chat_theme.h"
+#include "ui/widgets/fields/input_field.h"
+#include "ui/widgets/buttons.h"
+#include "ui/widgets/scroll_area.h"
+#include "ui/wrap/padding_wrap.h"
 #include "window/window_session_controller.h"
+
 #include "styles/style_chat_helpers.h"
-#include "styles/style_window.h"
 #include "styles/style_layers.h"
+#include "styles/style_window.h"
+
+#include <QtGui/QPainter>
 
 namespace Support {
 namespace {
@@ -155,7 +156,7 @@ int Inner::resizeGetHeight(int newWidth) {
 }
 
 void Inner::paintEvent(QPaintEvent *e) {
-	Painter p(this);
+	auto p = QPainter(this);
 
 	if (_rows.empty()) {
 		p.setFont(st::boxTextFont);
@@ -548,7 +549,7 @@ void ConfirmContactBox::keyPressEvent(QKeyEvent *e) {
 }
 
 void ConfirmContactBox::paintEvent(QPaintEvent *e) {
-	Painter p(this);
+	auto p = QPainter(this);
 
 	p.fillRect(e->rect(), st::boxBg);
 

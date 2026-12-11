@@ -7,13 +7,15 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
-#include "ui/layers/box_content.h"
 #include "base/binary_guard.h"
+#include "data/data_wall_paper.h"
 #include "history/admin_log/history_admin_log_item.h"
 #include "history/view/history_view_element.h"
 #include "ui/effects/animations.h"
 #include "ui/effects/radial_animation.h"
-#include "data/data_wall_paper.h"
+#include "ui/layers/box_content.h"
+
+class QPainter;
 
 namespace Data {
 class DocumentMedia;
@@ -81,9 +83,9 @@ private:
 	void setScaledFromThumb();
 	void setScaledFromImage(QImage &&image, QImage &&blurred);
 	void updateServiceBg(const std::vector<QColor> &bg);
-	void paintImage(Painter &p);
-	void paintRadial(Painter &p);
-	void paintTexts(Painter &p, crl::time ms);
+	void paintImage(QPainter &p);
+	void paintRadial(QPainter &p);
+	void paintTexts(QPainter &p, crl::time ms);
 	void recreateBlurCheckbox();
 	int textsTop() const;
 	void startFadeInFrom(QPixmap previous);

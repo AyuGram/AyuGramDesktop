@@ -7,10 +7,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
-#include "ui/rp_widget.h"
 #include "ui/effects/animations.h"
 #include "ui/text/text.h"
 #include "ui/widgets/shadow.h"
+#include "ui/rp_widget.h"
 
 namespace style {
 struct ProfileTabsStrip;
@@ -29,11 +29,19 @@ struct StripTab {
 
 class TabsStrip final : public Ui::RpWidget {
 public:
-	TabsStrip(QWidget *parent, const style::ProfileTabsStrip &st);
+	enum class WidthMode {
+		Natural,
+		Equal,
+	};
+
+	TabsStrip(
+		QWidget *parent,
+		const style::ProfileTabsStrip &st,
+		WidthMode mode = WidthMode::Natural);
 
 	void setTextContext(Ui::Text::MarkedContext context);
 	void setTabs(std::vector<StripTab> tabs);
-	void setActiveTab(const QString &id);
+	void setActiveTab(const QString &id, bool instant = false);
 	void trackVerticalScroll(rpl::producer<> scrolls);
 
 	[[nodiscard]] rpl::producer<QString> activated() const;
@@ -56,11 +64,12 @@ private:
 	void paintEvent(QPaintEvent *e) override;
 	bool eventHook(QEvent *e) override;
 
+	void layoutEqualButtons(int newWidth);
 	void validateContent(QRect island);
 	void invalidate();
 
 	void setSelected(int index);
-	void setActive(int index);
+	void setActive(int index, bool instant = false);
 	void scrollToTab(int index);
 	void scrollTo(float64 value);
 	void addRipple(int index, QPoint position);
@@ -78,6 +87,7 @@ private:
 	[[nodiscard]] int scrollValue() const;
 
 	const style::ProfileTabsStrip &_st;
+	const WidthMode _mode = WidthMode::Natural;
 	Ui::Text::MarkedContext _context;
 	Ui::BoxShadow _shadow;
 	QImage _content;

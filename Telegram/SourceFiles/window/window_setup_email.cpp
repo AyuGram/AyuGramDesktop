@@ -22,25 +22,27 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_domain.h"
 #include "main/main_session.h"
 #include "settings/settings_common.h"
-#include "ui/painter.h"
-#include "ui/ui_utility.h"
-#include "ui/vertical_list.h"
 #include "ui/controls/userpic_button.h"
-#include "ui/widgets/buttons.h"
 #include "ui/widgets/fields/input_field.h"
+#include "ui/widgets/menu/menu_action.h"
+#include "ui/widgets/buttons.h"
 #include "ui/widgets/labels.h"
 #include "ui/widgets/popup_menu.h"
-#include "ui/widgets/menu/menu_action.h"
 #include "ui/widgets/sent_code_field.h"
 #include "ui/wrap/vertical_layout.h"
+#include "ui/ui_utility.h"
+#include "ui/vertical_list.h"
 #include "window/window_controller.h"
 #include "window/window_slide_animation.h"
+
 #include "styles/style_boxes.h"
 #include "styles/style_info.h"
 #include "styles/style_intro.h"
 #include "styles/style_layers.h"
 #include "styles/style_settings.h"
 #include "styles/style_window.h"
+
+#include <QtGui/QPainter>
 
 namespace Window {
 namespace {
@@ -522,7 +524,7 @@ rpl::producer<> SetupEmailConfirmWidget::confirmations() const {
 }
 
 void SetupEmailConfirmWidget::paintEvent(QPaintEvent *e) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 
 	if (_showAnimation) {
 		_showAnimation->paintContents(p);
@@ -639,16 +641,16 @@ void SetupEmailLockWidget::showAccountsMenu() {
 		if (user == session->user()) {
 			continue;
 		}
-		const auto action = new QAction(user->name(), _accountsMenu);
-		QObject::connect(action, &QAction::triggered, [=] {
-			Core::App().domain().maybeActivate(account);
-		});
 		auto owned = base::make_unique_q<Ui::Menu::Action>(
 			_accountsMenu->menu(),
 			_accountsMenu->menu()->st(),
-			action,
+			user->name(),
+			nullptr,
 			nullptr,
 			nullptr);
+		owned->setActionTriggered([=] {
+			Core::App().domain().maybeActivate(account);
+		});
 		const auto userpic = Ui::CreateChild<Ui::UserpicButton>(
 			owned.get(),
 			user,

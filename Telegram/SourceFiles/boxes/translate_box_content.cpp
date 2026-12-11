@@ -9,19 +9,20 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "lang/lang_keys.h"
 #include "ui/boxes/choose_language_box.h"
-#include "ui/effects/loading_element.h"
+#include "ui/effects/skeleton_rows.h"
 #include "ui/layers/generic_box.h"
-#include "ui/painter.h"
-#include "ui/rect.h"
-#include "ui/power_saving.h"
 #include "ui/text/text_utilities.h"
-#include "ui/vertical_list.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/labels.h"
 #include "ui/widgets/selecting_scroll.h"
 #include "ui/wrap/fade_wrap.h"
 #include "ui/wrap/slide_wrap.h"
 #include "ui/wrap/vertical_layout.h"
+#include "ui/painter.h"
+#include "ui/power_saving.h"
+#include "ui/rect.h"
+#include "ui/vertical_list.h"
+
 #include "styles/style_boxes.h"
 #include "styles/style_chat_helpers.h"
 #include "styles/style_layers.h"
@@ -198,7 +199,7 @@ void TranslateBoxContent(
 	container->resizeToWidth(box->width());
 	const auto loading = box->addRow(object_ptr<SlideWrap<RpWidget>>(
 		box,
-		CreateLoadingTextWidget(
+		Ui::Skeleton::CreateTextWidget(
 			box,
 			st::aboutLabel.style,
 			std::min(original->entity()->height() / lineHeight, kMaxLines),
@@ -235,9 +236,6 @@ void TranslateBoxContent(
 	std::move(to) | rpl::on_next(send, box->lifetime());
 
 	box->addLeftButton(tr::lng_settings_language(), [=] {
-		if (loading->toggled()) {
-			return;
-		}
 		(*chooseTo)();
 	});
 }

@@ -8,8 +8,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #pragma once
 
 #include "base/flags.h"
-#include "data/data_photo.h"
 #include "data/data_document.h"
+#include "data/data_photo.h"
 
 class ChannelData;
 
@@ -54,6 +54,7 @@ enum class WebPageType : uint8 {
 	GiftCollection,
 	Auction,
 	NewBot,
+	BotInvite,
 
 	ComposeAiTone,
 
@@ -122,7 +123,8 @@ struct WebPageData {
 		const QString &newAuthor,
 		bool newHasLargeMedia,
 		bool newPhotoIsVideoCover,
-		int newPendingTill);
+		int newPendingTill,
+		bool allowPhotoResize = false);
 
 	static void ApplyChanges(
 		not_null<Main::Session*> session,

@@ -7,25 +7,25 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "calls/group/calls_group_menu.h"
 
-#include "calls/group/calls_group_call.h"
-#include "calls/group/calls_group_settings.h"
-#include "calls/group/calls_group_panel.h"
+#include "base/unixtime.h"
 #include "calls/group/ui/calls_group_recording_box.h"
-#include "data/data_peer.h"
+#include "calls/group/calls_group_call.h"
+#include "calls/group/calls_group_panel.h"
+#include "calls/group/calls_group_settings.h"
 #include "data/data_group_call.h"
+#include "data/data_peer.h"
 #include "info/profile/info_profile_values.h" // Info::Profile::NameValue.
-#include "ui/widgets/dropdown_menu.h"
-#include "ui/widgets/menu/menu.h"
-#include "ui/widgets/menu/menu_action.h"
-#include "ui/widgets/labels.h"
-#include "ui/widgets/checkbox.h"
-#include "ui/widgets/fields/input_field.h"
+#include "lang/lang_keys.h"
 #include "ui/effects/ripple_animation.h"
 #include "ui/layers/generic_box.h"
+#include "ui/widgets/fields/input_field.h"
+#include "ui/widgets/menu/menu.h"
+#include "ui/widgets/menu/menu_action.h"
+#include "ui/widgets/checkbox.h"
+#include "ui/widgets/dropdown_menu.h"
+#include "ui/widgets/labels.h"
 #include "ui/painter.h"
-#include "lang/lang_keys.h"
-#include "base/unixtime.h"
-#include "base/timer_rpl.h"
+
 #include "styles/style_calls.h"
 #include "styles/style_layers.h"
 
@@ -40,9 +40,6 @@ public:
 		not_null<PeerData*> peer,
 		Fn<void()> callback);
 
-	bool isEnabled() const override;
-	not_null<QAction*> action() const override;
-
 	void handleKeyPress(not_null<QKeyEvent*> e) override;
 
 protected:
@@ -53,9 +50,8 @@ protected:
 
 private:
 	void prepare();
-	void paint(Painter &p);
+	void paint(QPainter &p);
 
-	const not_null<QAction*> _dummyAction;
 	const style::Menu &_st;
 	const not_null<PeerData*> _peer;
 	Ui::PeerUserpicView _userpicView;
@@ -77,9 +73,6 @@ public:
 		rpl::producer<TimeId> startAtValues,
 		Fn<void()> callback);
 
-	bool isEnabled() const override;
-	not_null<QAction*> action() const override;
-
 	void handleKeyPress(not_null<QKeyEvent*> e) override;
 
 protected:
@@ -91,9 +84,8 @@ protected:
 private:
 	void prepare(rpl::producer<QString> text);
 	void refreshElapsedText();
-	void paint(Painter &p);
+	void paint(QPainter &p);
 
-	const not_null<QAction*> _dummyAction;
 	const style::Menu &_st;
 	TimeId _startAt = 0;
 	crl::time _startedAt = 0;
@@ -120,7 +112,6 @@ JoinAsAction::JoinAsAction(
 	not_null<PeerData*> peer,
 	Fn<void()> callback)
 : ItemBase(parent, st)
-, _dummyAction(new QAction(parent))
 , _st(st)
 , _peer(peer)
 , _height(st::groupCallJoinAsPadding.top()
@@ -132,7 +123,7 @@ JoinAsAction::JoinAsAction(
 
 	paintRequest(
 	) | rpl::on_next([=] {
-		Painter p(this);
+		auto p = QPainter(this);
 		paint(p);
 	}, lifetime());
 
@@ -140,7 +131,7 @@ JoinAsAction::JoinAsAction(
 	prepare();
 }
 
-void JoinAsAction::paint(Painter &p) {
+void JoinAsAction::paint(QPainter &p) {
 	const auto selected = isSelected();
 	const auto height = contentHeight();
 	if (selected && _st.itemBgOver->c.alpha() < 255) {
@@ -203,14 +194,6 @@ void JoinAsAction::prepare() {
 	}, lifetime());
 }
 
-bool JoinAsAction::isEnabled() const {
-	return true;
-}
-
-not_null<QAction*> JoinAsAction::action() const {
-	return _dummyAction;
-}
-
 QPoint JoinAsAction::prepareRippleStartPosition() const {
 	return mapFromGlobal(QCursor::pos());
 }
@@ -240,7 +223,6 @@ RecordingAction::RecordingAction(
 	rpl::producer<TimeId> startAtValues,
 	Fn<void()> callback)
 : ItemBase(parent, st)
-, _dummyAction(new QAction(parent))
 , _st(st)
 , _refreshTimer([=] { refreshElapsedText(); })
 , _smallHeight(st.itemPadding.top()
@@ -266,7 +248,7 @@ RecordingAction::RecordingAction(
 
 	paintRequest(
 	) | rpl::on_next([=] {
-		Painter p(this);
+		auto p = QPainter(this);
 		paint(p);
 	}, lifetime());
 
@@ -274,7 +256,7 @@ RecordingAction::RecordingAction(
 	prepare(std::move(text));
 }
 
-void RecordingAction::paint(Painter &p) {
+void RecordingAction::paint(QPainter &p) {
 	const auto selected = isSelected();
 	const auto height = contentHeight();
 	if (selected && _st.itemBgOver->c.alpha() < 255) {
@@ -296,7 +278,8 @@ void RecordingAction::paint(Painter &p) {
 	if (_startAt) {
 		p.setFont(st::groupCallRecordingTimerFont);
 		p.setPen(selected ? _st.itemFgShortcutOver : _st.itemFgShortcut);
-		p.drawTextLeft(
+		Ui::DrawTextLeft(
+			p,
 			_st.itemPadding.left(),
 			smallTop + _st.itemStyle.font->height,
 			width(),
@@ -349,14 +332,6 @@ void RecordingAction::prepare(rpl::producer<QString> text) {
 		_textWidth = w - padding.left() - padding.right();
 		update();
 	}, lifetime());
-}
-
-bool RecordingAction::isEnabled() const {
-	return true;
-}
-
-not_null<QAction*> RecordingAction::action() const {
-	return _dummyAction;
 }
 
 QPoint RecordingAction::prepareRippleStartPosition() const {
@@ -488,9 +463,7 @@ void FillMenu(
 		not_null<Ui::DropdownMenu*> menu,
 		not_null<PeerData*> peer,
 		not_null<GroupCall*> call,
-		bool wide,
 		Fn<void()> chooseJoinAs,
-		Fn<void()> chooseShareScreenSource,
 		Fn<void(object_ptr<Ui::BoxContent>)> showBox) {
 	const auto weak = base::make_weak(call);
 	const auto resolveReal = [=] {
@@ -511,8 +484,6 @@ void FillMenu(
 	const auto addEditTitle = !conference && call->canManage();
 	const auto addEditRecording = !conference
 		&& call->canManage()
-		&& !real->scheduleDate();
-	const auto addScreenCast = call->videoIsWorking()
 		&& !real->scheduleDate();
 	if (addEditJoinAs) {
 		menu->addAction(MakeJoinAsAction(
@@ -579,23 +550,6 @@ void FillMenu(
 			real->recordStartDateValue(),
 			handler));
 	}
-	if (addScreenCast) {
-		const auto sharing = call->isSharingScreen();
-		const auto toggle = [=] {
-			if (const auto strong = weak.get()) {
-				if (sharing) {
-					strong->toggleScreenSharing(std::nullopt);
-				} else {
-					chooseShareScreenSource();
-				}
-			}
-		};
-		menu->addAction(
-			(call->isSharingScreen()
-				? tr::lng_group_call_screen_share_stop(tr::now)
-				: tr::lng_group_call_screen_share_start(tr::now)),
-			toggle);
-	}
 	menu->addAction(tr::lng_group_call_settings(tr::now), [=] {
 		if (const auto strong = weak.get()) {
 			showBox(Box(SettingsBox, strong));
@@ -632,10 +586,8 @@ base::unique_qptr<Ui::Menu::ItemBase> MakeAttentionAction(
 	return base::make_unique_q<Ui::Menu::Action>(
 		menu,
 		st::groupCallFinishMenu,
-		Ui::Menu::CreateAction(
-			menu,
-			text,
-			std::move(callback)),
+		text,
+		std::move(callback),
 		nullptr,
 		nullptr);
 

@@ -10,11 +10,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/update_checker.h"
 #include "history/view/history_view_cursor_state.h"
 #include "lang/lang_keys.h"
-#include "ui/chat/chat_style.h"
-#include "ui/effects/ripple_animation.h"
-#include "ui/painter.h"
 
 #include "styles/style_chat.h"
+
+#include <QtGui/QPainter>
 
 namespace HistoryView {
 namespace {
@@ -58,7 +57,7 @@ QSize UnsupportedNotice::countCurrentSize(int newWidth) {
 	};
 }
 
-void UnsupportedNotice::draw(Painter &p, const PaintContext &context) const {
+void UnsupportedNotice::draw(QPainter &p, const PaintContext &context) const {
 	const auto &margins = st::msgServiceMargin;
 	const auto card = QRect(
 		margins.left(),
@@ -92,19 +91,12 @@ bool UnsupportedNotice::dragItemByHandler(const ClickHandlerPtr &p) const {
 void UnsupportedNotice::clickHandlerPressedChanged(
 		const ClickHandlerPtr &handler,
 		bool pressed) {
-	if (handler != _link) {
-		return;
-	} else if (pressed) {
-		if (!_ripple) {
-			const auto size = _card.buttonSize();
-			_ripple = std::make_unique<Ui::RippleAnimation>(
-				st::defaultRippleAnimation,
-				Ui::RippleAnimation::RoundRectMask(size, size.height() / 2),
-				[=] { repaint(); });
-		}
-		_ripple->add(_lastPoint);
-	} else if (_ripple) {
-		_ripple->lastStop();
+	if (handler == _link) {
+		_card.buttonPressedChanged(
+			_ripple,
+			pressed,
+			_lastPoint,
+			[=] { repaint(); });
 	}
 }
 

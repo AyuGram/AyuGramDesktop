@@ -7,11 +7,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
+#include "base/weak_ptr.h"
+#include "data/data_messages.h"
 #include "dialogs/dialogs_entry.h"
 #include "dialogs/dialogs_main_list.h"
-#include "data/data_messages.h"
-#include "base/weak_ptr.h"
 
+class QPainter;
 class ChannelData;
 
 namespace Main {
@@ -57,12 +58,12 @@ public:
 
 	void chatListPreloadData() override;
 	void paintUserpic(
-		Painter &p,
+		QPainter &p,
 		Ui::PeerUserpicView &view,
 		const Dialogs::Ui::PaintContext &context) const override;
-	void paintUserpic(Painter &p, int x, int y, int size) const;
+	void paintUserpic(QPainter &p, int x, int y, int size) const;
 	void paintUserpic(
-		Painter &p,
+		QPainter &p,
 		int x,
 		int y,
 		int size,
@@ -85,7 +86,7 @@ private:
 	void reorderLastHistories();
 
 	void paintUserpic(
-		Painter &p,
+		QPainter &p,
 		int x,
 		int y,
 		int size,
@@ -96,6 +97,7 @@ private:
 	Dialogs::MainList _chatsList;
 
 	QString _name;
+	int _nameVersion = 1;
 	base::flat_set<QString> _nameWords;
 	base::flat_set<QChar> _nameFirstLetters;
 

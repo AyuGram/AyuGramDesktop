@@ -29,7 +29,9 @@ public:
 	~ItemCanvas();
 
 	void applyBrush(const QColor &color, float size, Brush::Tool tool);
-	void clearPixmap();
+	void setCanvasRect(const QRectF &rect);
+	[[nodiscard]] QRectF canvasRect() const;
+	[[nodiscard]] QRectF drawableRect() const;
 	void cancelDrawing();
 	void updateZoom(float64 zoom);
 
@@ -60,6 +62,8 @@ private:
 		int64 time = 0;
 	};
 
+	void preparePixmap();
+	void releasePixmap();
 	void computeContentRect(const QPointF &p);
 	void addStrokePoint(const QPointF &point, int64 time);
 	void drawIncrementalStroke();
@@ -81,10 +85,11 @@ private:
 	int64 _lastPointTime = 0;
 
 	std::unique_ptr<PainterHighQualityEnabler> _hq;
-	std::unique_ptr<Painter> _p;
+	std::unique_ptr<QPainter> _p;
 
 	QRectF _rectToUpdate;
 	QRectF _contentRect;
+	QRectF _canvasRect;
 	QMarginsF _brushMargins;
 
 	QPointF _lastPoint;

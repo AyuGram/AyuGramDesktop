@@ -18,6 +18,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/painter.h"
 #include "ui/screen_reader_mode.h"
 #include "ui/ui_utility.h"
+
 #include "styles/style_country_select_box.h"
 #include "styles/style_intro.h"
 #include "styles/style_layers.h"
@@ -344,7 +345,7 @@ void CountrySelectBox::Inner::focusInEvent(QFocusEvent *e) {
 }
 
 void CountrySelectBox::Inner::paintEvent(QPaintEvent *e) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 	const auto clip = e->rect();
 	p.setClipRect(clip);
 
@@ -401,14 +402,15 @@ void CountrySelectBox::Inner::paintEvent(QPaintEvent *e) {
 
 		p.setFont(nameFont);
 		p.setPen(st::countryRowNameFg);
-		p.drawTextLeft(padding.left(), y + padding.top(), width(), name);
+		Ui::DrawTextLeft(p, padding.left(), y + padding.top(), width(), name);
 
 		if (_type == Type::Phones) {
 			p.setFont(codeFont);
 			p.setPen(selected
 				? st::countryRowCodeFgOver
 				: st::countryRowCodeFg);
-			p.drawTextLeft(
+			Ui::DrawTextLeft(
+				p,
 				padding.left() + nameWidth + padding.right(),
 				y + padding.top(),
 				width(),

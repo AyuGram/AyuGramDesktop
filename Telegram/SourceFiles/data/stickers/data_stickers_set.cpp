@@ -7,11 +7,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "data/stickers/data_stickers_set.h"
 
-#include "main/main_session.h"
-#include "data/data_session.h"
-#include "data/data_file_origin.h"
-#include "data/data_document.h"
 #include "data/stickers/data_stickers.h"
+#include "data/data_document.h"
+#include "data/data_file_origin.h"
+#include "data/data_session.h"
+#include "main/main_session.h"
 #include "storage/file_download.h"
 #include "ui/image/image.h"
 
@@ -36,6 +36,11 @@ void StickersSetThumbnailView::set(
 		_image = std::make_unique<Image>(std::move(image));
 	}
 	session->notifyDownloaderTaskFinished();
+}
+
+void StickersSetThumbnailView::clear() {
+	_image = nullptr;
+	_content = QByteArray();
 }
 
 Image *StickersSetThumbnailView::image() const {
@@ -123,12 +128,24 @@ void StickersSet::setThumbnail(
 		const ImageWithLocation &data,
 		StickerType type) {
 	_thumbnailType = type;
+	const auto wasLocation = _thumbnail.location;
 	Data::UpdateCloudFile(
 		_thumbnail,
 		data,
 		_owner->cache(),
 		Data::kImageCacheTag,
 		[=](Data::FileOrigin origin) { loadThumbnail(); });
+	const auto changed = (_thumbnail.location.file().cacheKey()
+		!= wasLocation.file().cacheKey());
+	if (changed) {
+		++_thumbnailGeneration;
+		if (const auto view = activeThumbnailView()) {
+			view->clear();
+			if (data.bytes.isEmpty()) {
+				loadThumbnail();
+			}
+		}
+	}
 	if (!data.bytes.isEmpty()) {
 		if (_thumbnail.loader) {
 			_thumbnail.loader->cancel();
@@ -189,6 +206,10 @@ Storage::Cache::Key StickersSet::thumbnailBigFileBaseCacheKey() const {
 		return storage->bigFileBaseCacheKey();
 	}
 	return {};
+}
+
+uint64 StickersSet::thumbnailGeneration() const {
+	return _thumbnailGeneration;
 }
 
 int StickersSet::thumbnailByteSize() const {

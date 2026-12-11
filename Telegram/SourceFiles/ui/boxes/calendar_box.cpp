@@ -7,25 +7,27 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "ui/boxes/calendar_box.h"
 
+#include "base/flat_map.h"
+#include "base/flat_set.h"
+#include "lang/lang_keys.h"
+#include "ui/chat/chat_style.h"
+#include "ui/effects/animations.h"
+#include "ui/effects/ripple_animation.h"
+#include "ui/layers/generic_box.h"
+#include "ui/text/text_utilities.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/scroll_area.h"
 #include "ui/widgets/vertical_drum_picker.h"
-#include "ui/effects/ripple_animation.h"
-#include "ui/effects/animations.h"
-#include "ui/chat/chat_style.h"
-#include "ui/ui_utility.h"
-#include "ui/painter.h"
 #include "ui/cached_round_corners.h"
-#include "ui/layers/generic_box.h"
 #include "ui/dynamic_image.h"
-#include "lang/lang_keys.h"
-#include "base/flat_map.h"
-#include "base/flat_set.h"
+#include "ui/painter.h"
+#include "ui/ui_utility.h"
+
 #include "styles/style_boxes.h"
 #include "styles/style_calendar_box.h"
 #include "styles/style_chat.h"
-#include "styles/style_settings.h"
 #include "styles/style_layers.h"
+#include "styles/style_settings.h"
 
 #include <QtCore/QLocale>
 
@@ -41,6 +43,12 @@ constexpr auto kJumpDelay = 2 * crl::time(350);
 // QDate -> 0..6
 [[nodiscard]] int DayOfWeekIndex(const QDate &date, int firstDayOfWeek) {
 	return (kDaysInWeek + date.dayOfWeek() - firstDayOfWeek) % kDaysInWeek;
+}
+
+// The month titles the view, even where months are lowercase.
+[[nodiscard]] QString MonthTitle(QDate month) {
+	return Text::Capitalized(
+		langMonthOfYearFull(month.month(), month.year()));
 }
 
 void FillMonthYearPicker(
@@ -330,8 +338,12 @@ void CalendarBox::Context::applyMonth(const QDate &month, bool forced) {
 	_daysShift = DaysShiftForMonth(month, _min, _firstDayOfWeek);
 	_rowsCount = RowsCountForMonth(month, _min, _max, _firstDayOfWeek);
 	_highlightedIndex = month.daysTo(_highlighted);
-	_minDayIndex = _min.isNull() ? INT_MIN : month.daysTo(_min);
-	_maxDayIndex = _max.isNull() ? INT_MAX : month.daysTo(_max);
+	_minDayIndex = _min.isNull()
+		? std::numeric_limits<int>::min()
+		: month.daysTo(_min);
+	_maxDayIndex = _max.isNull()
+		? std::numeric_limits<int>::max()
+		: month.daysTo(_max);
 	const auto shift = was.isNull() ? 0 : month.daysTo(was);
 	auto updated = false;
 	const auto update = [&](const QDate &date, int &index) {
@@ -577,7 +589,8 @@ private:
 
 	Fn<void(QDate)> _dateChosenCallback;
 
-	static constexpr auto kEmptySelection = INT_MIN / 2;
+	static constexpr auto kEmptySelection
+		= std::numeric_limits<int>::min() / 2;
 	int _selected = kEmptySelection;
 	int _pressed = kEmptySelection;
 	bool _pointerCursor = false;
@@ -618,7 +631,7 @@ CalendarBox::FloatingDate::FloatingDate(
 		st::roundedBg)) {
 	_context->monthValue(
 	) | rpl::on_next([=](QDate month) {
-		_text = langMonthOfYearFull(month.month(), month.year());
+		_text = MonthTitle(month);
 		const auto width = st::msgServiceFont->width(_text);
 		const auto rect = QRect(0, 0, width, st::msgServiceFont->height);
 		_widget.resize(rect.marginsAdded(st::msgServicePadding).size());
@@ -1135,7 +1148,7 @@ protected:
 private:
 	void setTextFromMonth(QDate month);
 	void setText(QString text);
-	void paintDayNames(Painter &p, QRect clip);
+	void paintDayNames(QPainter &p, QRect clip);
 
 	const style::CalendarSizes &_st;
 	const style::CalendarColors &_styleColors;
@@ -1187,7 +1200,7 @@ CalendarBox::Title::Title(
 }
 
 void CalendarBox::Title::setTextFromMonth(QDate month) {
-	setText(langMonthOfYearFull(month.month(), month.year()));
+	setText(MonthTitle(month));
 }
 
 void CalendarBox::Title::setText(QString text) {
@@ -1197,7 +1210,7 @@ void CalendarBox::Title::setText(QString text) {
 }
 
 void CalendarBox::Title::paintEvent(QPaintEvent *e) {
-	Painter p(this);
+	auto p = QPainter(this);
 
 	const auto clip = e->rect();
 
@@ -1217,7 +1230,8 @@ void CalendarBox::Title::paintEvent(QPaintEvent *e) {
 
 	p.setFont(st::calendarTitleFont);
 	p.setPen(_styleColors.titleTextColor);
-	p.drawTextLeft(
+	Ui::DrawTextLeft(
+		p,
 		_textLeft + triangleSize * 2,
 		(st::calendarTitleHeight - st::calendarTitleFont->height) / 2,
 		width(),
@@ -1227,7 +1241,7 @@ void CalendarBox::Title::paintEvent(QPaintEvent *e) {
 	paintDayNames(p, clip);
 }
 
-void CalendarBox::Title::paintDayNames(Painter &p, QRect clip) {
+void CalendarBox::Title::paintDayNames(QPainter &p, QRect clip) {
 	p.setFont(st::calendarDaysFont);
 	p.setPen(st::calendarDaysFg);
 	auto y = st::calendarTitleHeight + _st.padding.top();

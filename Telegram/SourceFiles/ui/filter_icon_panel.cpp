@@ -7,15 +7,16 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "ui/filter_icon_panel.h"
 
-#include "ui/widgets/shadow.h"
-#include "ui/image/image_prepare.h"
+#include "core/application.h"
+#include "lang/lang_keys.h"
 #include "ui/effects/panel_animation.h"
-#include "ui/ui_utility.h"
+#include "ui/image/image_prepare.h"
+#include "ui/widgets/shadow.h"
+#include "ui/cached_round_corners.h"
 #include "ui/filter_icons.h"
 #include "ui/painter.h"
-#include "ui/cached_round_corners.h"
-#include "lang/lang_keys.h"
-#include "core/application.h"
+#include "ui/ui_utility.h"
+
 #include "styles/style_chat_helpers.h"
 #include "styles/style_window.h"
 
@@ -118,11 +119,12 @@ void FilterIconPanel::setupInner() {
 
 	_inner->paintRequest(
 		) | rpl::on_next([=](QRect clip) {
-		auto p = Painter(_inner);
+		auto p = QPainter(_inner);
 		_innerBg.paint(p, _inner->rect());
 		p.setFont(st::emojiPanHeaderFont);
 		p.setPen(st::emojiPanHeaderFg);
-		p.drawTextLeft(
+		Ui::DrawTextLeft(
+			p,
 			st::windowFilterIconHeaderPosition.x(),
 			st::windowFilterIconHeaderPosition.y(),
 			_inner->width(),
@@ -249,7 +251,7 @@ void FilterIconPanel::mouseRelease(Qt::MouseButton button) {
 }
 
 void FilterIconPanel::paintEvent(QPaintEvent *e) {
-	Painter p(this);
+	auto p = QPainter(this);
 
 	// This call can finish _a_show animation and destroy _showAnimation.
 	const auto opacityAnimating = _a_opacity.animating();

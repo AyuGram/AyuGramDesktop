@@ -11,10 +11,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "editor/scene/scene_emoji_document.h"
 #include "lang/lang_keys.h"
 #include "lottie/lottie_icon.h"
-#include "ui/emoji_config.h"
-#include "ui/painter.h"
 #include "ui/widgets/menu/menu_action.h"
 #include "ui/widgets/popup_menu.h"
+#include "ui/emoji_config.h"
+#include "ui/painter.h"
+
 #include "styles/style_editor.h"
 #include "styles/style_media_player.h"
 #include "styles/style_media_view.h"
@@ -207,7 +208,7 @@ public:
 	AlignAction(
 		not_null<Ui::Menu::Menu*> parent,
 		const style::Menu &st,
-		not_null<QAction*> action,
+		const QString &text,
 		TextAlignment alignment);
 
 	void cycle(TextAlignment alignment);
@@ -223,9 +224,9 @@ private:
 AlignAction::AlignAction(
 	not_null<Ui::Menu::Menu*> parent,
 	const style::Menu &st,
-	not_null<QAction*> action,
+	const QString &text,
 	TextAlignment alignment)
-: Ui::Menu::Action(parent, st, action, nullptr, nullptr)
+: Ui::Menu::Action(parent, st, text, nullptr, nullptr, nullptr)
 , _icon(Lottie::MakeIcon({
 	.path = u":/animations/photo_editor_text_align.tgs"_q,
 	.color = &st::mediaviewMenuFg,
@@ -247,7 +248,7 @@ void AlignAction::cycle(TextAlignment alignment) {
 }
 
 void AlignAction::paintEvent(QPaintEvent *e) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 	const auto selected = isSelected();
 	paintBackground(p, selected);
 	paintRipple(p, 0, 0);
@@ -347,7 +348,7 @@ QPainterPath BuildConnectedBackground(
 		}
 	}
 
-	struct V { float64 x, y; };
+	struct V { float64 x = 0., y = 0.; };
 	auto verts = std::vector<V>();
 
 	verts.push_back({ rects[0].left, rects[0].top });
@@ -684,16 +685,7 @@ void ItemText::paint(
 		const QStyleOptionGraphicsItem *option,
 		QWidget *w) {
 	if (!_pixmap.isNull()) {
-		const auto rect = contentRect();
-		const auto pixmapSize = QSizeF(
-			_pixmap.size() / style::DevicePixelRatio()
-		).scaled(rect.size(), Qt::KeepAspectRatio);
-		const auto resultRect = QRectF(
-			rect.topLeft(),
-			pixmapSize
-		).translated(
-			(rect.width() - pixmapSize.width()) / 2.,
-			(rect.height() - pixmapSize.height()) / 2.);
+		const auto resultRect = visibleRect();
 		p->save();
 		p->setRenderHint(QPainter::SmoothPixmapTransform);
 		if (flipped()) {
@@ -706,6 +698,10 @@ void ItemText::paint(
 		p->restore();
 	}
 	ItemBase::paint(p, option, w);
+}
+
+QRectF ItemText::visibleRect() const {
+	return fittedRect(_pixmap.size() / style::DevicePixelRatio());
 }
 
 int ItemText::type() const {
@@ -936,7 +932,7 @@ void ItemText::contextMenuEvent(QGraphicsSceneContextMenuEvent *event) {
 	auto align = base::make_unique_q<AlignAction>(
 		_contextMenu->menu(),
 		_contextMenu->st().menu,
-		new QAction(tr::lng_photo_editor_align(tr::now), _contextMenu.get()),
+		tr::lng_photo_editor_align(tr::now),
 		_alignment);
 	const auto alignRaw = align.get();
 	align->setActionTriggered([=] {

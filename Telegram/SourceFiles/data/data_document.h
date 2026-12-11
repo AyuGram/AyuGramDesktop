@@ -7,11 +7,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
-#include "base/flags.h"
 #include "base/binary_guard.h"
-#include "data/data_types.h"
-#include "data/data_cloud_file.h"
+#include "base/flags.h"
 #include "core/file_location.h"
+#include "data/data_cloud_file.h"
+#include "data/data_types.h"
 
 class HistoryItem;
 class PhotoData;
@@ -27,6 +27,7 @@ enum class NameType : uchar;
 } // namespace Core
 
 namespace Storage {
+class StreamedFileDownloader;
 namespace Cache {
 struct Key;
 } // namespace Cache
@@ -38,6 +39,7 @@ struct VideoQuality;
 
 namespace Media::Streaming {
 class Loader;
+class Reader;
 } // namespace Media::Streaming
 
 namespace Data {
@@ -147,6 +149,7 @@ public:
 		LoadFromCloudSetting fromCloud = LoadFromCloudOrLocal,
 		bool autoLoading = false);
 	void cancel();
+	void clearLocalCache();
 	[[nodiscard]] bool cancelled() const;
 	void resetCancelled();
 	[[nodiscard]] float64 progress() const;
@@ -164,7 +167,6 @@ public:
 		bool check = false) const;
 	void setLocation(const Core::FileLocation &loc);
 
-	bool saveFromData();
 	bool saveFromDataSilent();
 	[[nodiscard]] QString filepath(bool check = false) const;
 
@@ -217,7 +219,6 @@ public:
 	[[nodiscard]] bool isPatternWallPaper() const;
 	[[nodiscard]] bool isPatternWallPaperPNG() const;
 	[[nodiscard]] bool isPatternWallPaperSVG() const;
-	[[nodiscard]] bool isSvgImage() const;
 	[[nodiscard]] bool isPremiumSticker() const;
 	[[nodiscard]] bool isPremiumEmoji() const;
 	[[nodiscard]] bool emojiUsesTextColor() const;
@@ -232,7 +233,6 @@ public:
 
 	[[nodiscard]] bool hasVideoThumbnail() const;
 	[[nodiscard]] bool videoThumbnailLoading() const;
-	[[nodiscard]] bool videoThumbnailFailed() const;
 	void loadVideoThumbnail(Data::FileOrigin origin);
 	[[nodiscard]] const ImageLocation &videoThumbnailLocation() const;
 	[[nodiscard]] int videoThumbnailByteSize() const;
@@ -301,6 +301,7 @@ public:
 
 	[[nodiscard]] MediaKey mediaKey() const;
 	[[nodiscard]] Storage::Cache::Key cacheKey() const;
+	[[nodiscard]] LocationType locationType() const;
 	[[nodiscard]] uint8 cacheTag() const;
 
 	[[nodiscard]] bool canBeStreamed() const;
@@ -309,6 +310,15 @@ public:
 		bool forceRemoteLoader) const
 	-> std::unique_ptr<Media::Streaming::Loader>;
 	[[nodiscard]] bool useStreamingLoader() const;
+	[[nodiscard]] auto createStreamedDownloader(
+		std::shared_ptr<Media::Streaming::Reader> reader,
+		Data::FileOrigin origin,
+		std::optional<MediaKey> fileLocationKey,
+		const QString &toFile,
+		LoadToCacheSetting toCache,
+		LoadFromCloudSetting fromCloud,
+		bool autoLoading) const
+	-> std::unique_ptr<Storage::StreamedFileDownloader>;
 
 	void setInappPlaybackFailed();
 	[[nodiscard]] bool inappPlaybackFailed() const;
@@ -374,7 +384,6 @@ private:
 
 	friend class Serialize::Document;
 
-	[[nodiscard]] LocationType locationType() const;
 	void validateLottieSticker();
 	void setMaybeSupportsStreaming(bool supports);
 	void setLoadedInMediaCacheLocation();

@@ -11,7 +11,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/rect_part.h"
 #include "ui/rp_widget.h"
 
-class Painter;
+class QPainter;
 
 namespace style {
 struct MessageBar;
@@ -77,8 +77,8 @@ private:
 	};
 	void setup();
 	void refreshImage();
-	void paint(Painter &p);
-	void paintLeftBar(Painter &p);
+	void paint(QPainter &p);
+	void paintLeftBar(QPainter &p);
 	void tweenTo(MessageBarContent &&content);
 	void updateFromContent(MessageBarContent &&content);
 
@@ -115,6 +115,7 @@ private:
 	QPixmap _image, _topBarGradient, _bottomBarGradient;
 	std::unique_ptr<Animation> _animation;
 	bool _customEmojiRepaintScheduled = false;
+	bool _imageRefreshScheduled = false;
 
 };
 

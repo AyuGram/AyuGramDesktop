@@ -10,7 +10,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/platform/win/base_windows_safe_library.h"
 #include "ui/gl/gl_detection.h"
 
-#include <VersionHelpers.h>
 #include <QtCore/QSysInfo>
 
 #define LOAD_SYMBOL(lib, name) ::base::Platform::LoadMethod(lib, #name, name)
@@ -66,6 +65,7 @@ SafeIniter::SafeIniter() {
 
 	const auto LibShCore = LoadLibrary(L"Shcore.dll");
 	LOAD_SYMBOL(LibShCore, GetDpiForMonitor);
+	LOAD_SYMBOL(LibShCore, GetScaleFactorForMonitor);
 }
 
 SafeIniter kSafeIniter;

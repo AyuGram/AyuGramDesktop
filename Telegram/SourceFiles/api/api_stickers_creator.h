@@ -34,6 +34,14 @@ inline constexpr auto kStickersInOwnedSetMax = 120;
 inline constexpr auto kEmojiInOwnedSetMax = 200;
 inline constexpr auto kEmojiStickerSideMax = 100;
 
+[[nodiscard]] MTPInputStickerSetItem MakeStickerSetItem(
+	const MTPInputDocument &document,
+	const QString &emoji);
+
+[[nodiscard]] bool RefreshStickerFileReferences(
+	const std::vector<not_null<DocumentData*>> &documents,
+	Fn<void()> done);
+
 void AddExistingStickerToSet(
 	not_null<Main::Session*> session,
 	const StickerSetIdentifier &set,
@@ -45,6 +53,7 @@ void AddExistingStickerToSet(
 void DeleteStickerSet(
 	not_null<Main::Session*> session,
 	const StickerSetIdentifier &set,
+	Data::StickersType type,
 	Fn<void()> done,
 	Fn<void(QString)> fail);
 
@@ -88,11 +97,18 @@ public:
 		QSize dimensions,
 		QString emoji,
 		Data::StickersType type = Data::StickersType::Stickers,
-		crl::time videoDuration = 0);
+		crl::time videoDuration = 0,
+		QString newSetTitle = {},
+		QString mimeType = {});
 	~StickerUpload();
 
 	void start(
 		Fn<void(MTPmessages_StickerSet)> done,
+		Fn<void(QString)> fail,
+		Fn<void(int /*percent*/)> progress = nullptr);
+
+	void startDocument(
+		Fn<void(MTPInputDocument)> done,
 		Fn<void(QString)> fail,
 		Fn<void(int /*percent*/)> progress = nullptr);
 
@@ -101,23 +117,22 @@ public:
 private:
 	void uploadReady(const MTPInputFile &file);
 	void uploadFailed();
-	void uploadProgressed();
-	void requestAddSticker(const MTPInputDocument &document);
 
 	const not_null<Main::Session*> _session;
 	StickerSetIdentifier _set;
+	QString _newSetTitle;
 	QByteArray _bytes;
 	QSize _dimensions;
 	QString _emoji;
 	Data::StickersType _type = Data::StickersType::Stickers;
+	QString _mimeType;
 	crl::time _videoDuration = 0;
 	MTP::Sender _api;
 	rpl::lifetime _uploadLifetime;
 	FullMsgId _uploadId;
-	DocumentId _documentId = 0;
-	mtpRequestId _addRequestId = 0;
+	mtpRequestId _requestId = 0;
 
-	Fn<void(MTPmessages_StickerSet)> _done;
+	Fn<void(MTPInputDocument)> _done;
 	Fn<void(QString)> _fail;
 	Fn<void(int)> _progress;
 	int _lastReportedPercent = -1;

@@ -9,13 +9,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "core/click_handler_types.h"
 #include "data/data_session.h"
-#include "data/data_user.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "mainwidget.h"
 #include "mtproto/sender.h"
-#include "ui/painter.h"
-#include "ui/rect.h"
 #include "ui/toast/toast.h"
 #include "ui/widgets/menu/menu_multiline_action.h"
 #include "ui/widgets/popup_menu.h"
@@ -25,6 +22,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_chat.h" // popupMenuExpandedSeparator.
 #include "styles/style_chat_helpers.h"
 #include "styles/style_menu_icons.h"
+
+#include <QtGui/QPainter>
 
 namespace {
 
@@ -82,7 +81,6 @@ public:
 	void setStatus(Status status);
 
 	bool isEnabled() const override;
-	not_null<QAction*> action() const override;
 
 protected:
 	int contentHeight() const override;
@@ -90,10 +88,9 @@ protected:
 	void paintEvent(QPaintEvent *e) override;
 
 private:
-	void paint(Painter &p);
+	void paint(QPainter &p);
 	void resizeToMenuWidth(int width);
 
-	const not_null<QAction*> _dummyAction;
 	const style::Menu &_st;
 	Status _status = Status::Loading;
 
@@ -108,7 +105,6 @@ ResolveBankCardAction::ResolveBankCardAction(
 	not_null<Ui::Menu::Menu*> parent,
 	const style::Menu &st)
 : ItemBase(parent, st)
-, _dummyAction(Ui::CreateChild<QAction>(parent))
 , _st(st) {
 	setAcceptBoth(true);
 
@@ -173,10 +169,6 @@ void ResolveBankCardAction::paintEvent(QPaintEvent *e) {
 
 bool ResolveBankCardAction::isEnabled() const {
 	return false;
-}
-
-not_null<QAction*> ResolveBankCardAction::action() const {
-	return _dummyAction;
 }
 
 int ResolveBankCardAction::contentHeight() const {

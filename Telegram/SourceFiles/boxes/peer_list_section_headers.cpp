@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "boxes/peer_list_section_headers.h"
 
 #include "ui/painter.h"
+
 #include "styles/style_boxes.h"
 
 void PeerListSectionHeaders::rebuild(
@@ -75,12 +76,13 @@ int PeerListSectionHeaders::rowFromY(int y) const {
 }
 
 void PeerListSectionHeaders::paint(
-		Painter &p,
+		QPainter &p,
 		int outerWidth,
 		const QString &text) const {
 	p.setFont(st::contactsSortHeaderFont);
 	p.setPen(st::contactsSortHeaderFg);
-	p.drawTextLeft(
+	Ui::DrawTextLeft(
+		p,
 		st::contactsSortHeaderPosition.x(),
 		st::contactsSortHeaderPosition.y(),
 		outerWidth,

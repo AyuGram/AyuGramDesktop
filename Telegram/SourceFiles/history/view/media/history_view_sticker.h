@@ -7,9 +7,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
+#include "base/weak_ptr.h"
 #include "history/view/media/history_view_media_unwrapped.h"
 #include "history/view/media/history_view_sticker_player_abstract.h"
-#include "base/weak_ptr.h"
+
+class QPainter;
 
 namespace Main {
 class Session;
@@ -45,7 +47,7 @@ public:
 	void initSize(int customSize = 0);
 	QSize countOptimalSize() override;
 	void draw(
-		Painter &p,
+		QPainter &p,
 		const PaintContext &context,
 		const QRect &r) override;
 	ClickHandlerPtr link() override;
@@ -92,7 +94,6 @@ public:
 	[[nodiscard]] static QSize Size(not_null<DocumentData*> document);
 	[[nodiscard]] static QSize PremiumEffectSize(
 		not_null<DocumentData*> document);
-	[[nodiscard]] static QSize UsualPremiumEffectSize();
 	[[nodiscard]] static QSize EmojiEffectSize();
 	[[nodiscard]] static QSize MessageEffectSize();
 	[[nodiscard]] static QSize EmojiSize();
@@ -105,15 +106,18 @@ private:
 	[[nodiscard]] bool emojiSticker() const;
 	[[nodiscard]] bool webpagePart() const;
 	void paintAnimationFrame(
-		Painter &p,
+		QPainter &p,
 		const PaintContext &context,
 		const QRect &r);
-	bool paintPixmap(Painter &p, const PaintContext &context, const QRect &r);
-	void paintPath(Painter &p, const PaintContext &context, const QRect &r);
+	bool paintPixmap(
+		QPainter &p,
+		const PaintContext &context,
+		const QRect &r);
+	void paintPath(QPainter &p, const PaintContext &context, const QRect &r);
 	[[nodiscard]] QPixmap paintedPixmap(const PaintContext &context) const;
 	[[nodiscard]] bool mirrorHorizontal() const;
 	void paintSensitiveTag(
-		Painter &p,
+		QPainter &p,
 		const PaintContext &context,
 		const QRect &r);
 

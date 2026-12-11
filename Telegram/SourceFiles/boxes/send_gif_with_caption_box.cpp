@@ -11,12 +11,15 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/event_filter.h"
 #include "boxes/premium_preview_box.h"
 #include "chat_helpers/compose/compose_show.h"
+#include "chat_helpers/emoji_pack_source.h"
 #include "chat_helpers/field_autocomplete.h"
 #include "chat_helpers/message_field.h"
 #include "chat_helpers/tabbed_panel.h"
 #include "chat_helpers/tabbed_selector.h"
 #include "core/application.h"
 #include "core/core_settings.h"
+#include "data/stickers/data_custom_emoji.h"
+#include "data/stickers/data_stickers.h"
 #include "data/data_document.h"
 #include "data/data_document_media.h"
 #include "data/data_file_origin.h"
@@ -25,15 +28,13 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_premium_limits.h"
 #include "data/data_session.h"
 #include "data/data_user.h"
-#include "data/stickers/data_custom_emoji.h"
-#include "data/stickers/data_stickers.h"
 #include "editor/video/video_editor_common.h"
 #include "editor/video/video_editor_layer.h"
-#include "history/history.h"
-#include "history/history_item.h"
 #include "history/view/controls/history_view_characters_limit.h"
 #include "history/view/controls/history_view_compose_ai_button.h"
 #include "history/view/history_view_message.h"
+#include "history/history.h"
+#include "history/history_item.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "media/clip/media_clip_reader.h"
@@ -49,14 +50,15 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/effects/spoiler_mess.h"
 #include "ui/image/image_prepare.h"
 #include "ui/layers/generic_box.h"
-#include "ui/rect.h"
 #include "ui/text/text_entity.h"
-#include "ui/ui_utility.h"
-#include "ui/vertical_list.h"
 #include "ui/widgets/fields/input_field.h"
 #include "ui/widgets/popup_menu.h"
+#include "ui/rect.h"
+#include "ui/ui_utility.h"
+#include "ui/vertical_list.h"
 #include "window/window_controller.h"
 #include "window/window_session_controller.h"
+
 #include "styles/style_boxes.h"
 #include "styles/style_chat_helpers.h"
 #include "styles/style_edit_peer_members.h"
@@ -109,7 +111,7 @@ void SetupCaptionFieldInBox(
 			&& !controller->session().premium()) {
 			ShowPremiumPreviewBox(controller, premiumFeature);
 		} else {
-			Data::InsertCustomEmoji(field, data.document);
+			ChatHelpers::InsertEmojiFromPicker(field, data);
 		}
 	}, field->lifetime());
 
@@ -608,6 +610,7 @@ void CaptionBox(
 			return;
 		}
 		*confirmed = true;
+		options.fromStickerSet = ChatHelpers::HasEmojiFromPack(input);
 		done(std::move(options), textWithTags);
 	};
 	if (cancelled) {
@@ -769,8 +772,8 @@ void EditCaptionBox(
 				item,
 				std::move(text),
 				{ .invertCaption = item->invertMedia() },
-				[=] { box->closeBox(); },
-				[=](const QString &e) { box->uiShow()->showToast(e); });
+				crl::guard(box, [=] { box->closeBox(); }),
+				[=](const QString &e) { show->showToast(e); });
 		}
 	};
 

@@ -7,35 +7,35 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "intro/intro_step.h"
 
-#include "intro/intro_widget.h"
+#include "api/api_peer_photo.h"
+#include "apiwrap.h"
+#include "boxes/abstract_box.h"
+#include "core/application.h"
+#include "core/core_settings.h"
+#include "data/data_auto_download.h"
+#include "data/data_chat_filters.h"
+#include "data/data_session.h"
+#include "data/data_user.h"
 #include "intro/intro_signup.h"
-#include "storage/localstorage.h"
-#include "storage/storage_account.h"
-#include "lang/lang_keys.h"
-#include "lang/lang_instance.h"
+#include "intro/intro_widget.h"
 #include "lang/lang_cloud_manager.h"
+#include "lang/lang_instance.h"
+#include "lang/lang_keys.h"
 #include "main/main_account.h"
 #include "main/main_app_config.h"
 #include "main/main_domain.h"
 #include "main/main_session.h"
 #include "main/main_session_settings.h"
-#include "boxes/abstract_box.h"
-#include "core/application.h"
-#include "core/core_settings.h"
-#include "apiwrap.h"
-#include "api/api_peer_photo.h"
 #include "mainwindow.h"
+#include "storage/localstorage.h"
+#include "storage/storage_account.h"
 #include "ui/boxes/confirm_box.h"
-#include "ui/text/text_utilities.h"
+#include "ui/effects/slide_animation.h"
 #include "ui/widgets/labels.h"
 #include "ui/wrap/fade_wrap.h"
-#include "ui/effects/slide_animation.h"
 #include "ui/ui_utility.h"
-#include "data/data_user.h"
-#include "data/data_auto_download.h"
-#include "data/data_session.h"
-#include "data/data_chat_filters.h"
 #include "window/window_controller.h"
+
 #include "styles/style_intro.h"
 #include "styles/style_window.h"
 
@@ -241,6 +241,13 @@ void Step::createSession(
 		mtpc_dialogFilter,
 		&MTPDialogFilter::type);
 	settings->setDialogsFiltersEnabled(hasFilters);
+	const auto mute = ranges::any_of(
+		Core::App().domain().accounts(),
+		[](const auto &entry) {
+			const auto session = entry.account->maybeSession();
+			return session && session->settings().accountNotificationsMuted();
+		});
+	settings->setAccountNotificationsMuted(mute);
 
 	const auto account = _account;
 	account->createSession(user, std::move(settings));
@@ -250,7 +257,7 @@ void Step::createSession(
 	account->local().writeMtpData();
 	auto &session = account->session();
 	session.data().chatsFilters().setPreloaded(filters, tagsEnabled);
-	if (hasFilters) {
+	if (hasFilters || mute) {
 		session.saveSettingsDelayed();
 	}
 	if (!photo.isNull()) {
@@ -392,14 +399,6 @@ void Step::fillSentCodeData(const MTPDauth_sentCode &data) {
 	}, [&](const MTPDauth_sentCodeTypeSetUpEmailRequired &) {
 		getData()->emailStatus = EmailStatus::SetupRequired;
 	});
-}
-
-void Step::showDescription() {
-	_description->show(anim::type::normal);
-}
-
-void Step::hideDescription() {
-	_description->hide(anim::type::normal);
 }
 
 void Step::paintContentSnapshot(QPainter &p, const QPixmap &snapshot, float64 alpha, float64 howMuchHidden) {

@@ -10,11 +10,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_document.h"
 #include "data/data_peer.h"
 #include "data/data_session.h"
+#include "history/view/history_view_cursor_state.h"
+#include "history/view/history_view_element.h"
 #include "history/history.h"
 #include "history/history_item.h"
 #include "history/history_item_components.h"
-#include "history/view/history_view_element.h"
-#include "history/view/history_view_cursor_state.h"
 #include "ui/chat/chat_style.h"
 #include "ui/dynamic_image.h"
 #include "ui/dynamic_thumbnails.h"
@@ -23,6 +23,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/rect.h"
 #include "ui/round_rect.h"
 #include "ui/userpic_view.h"
+
 #include "styles/style_chat.h"
 
 namespace HistoryView {
@@ -49,6 +50,17 @@ bool MediaGenericPart::hasHeavyPart() {
 }
 
 void MediaGenericPart::unloadHeavyPart() {
+}
+
+void MediaGenericPart::hideSpoilers() {
+}
+
+Media::BubbleRoll MediaGenericPart::bubbleRoll(QSize outer) const {
+	return Media::BubbleRoll();
+}
+
+QMargins MediaGenericPart::bubbleRollRepaintMargins(QSize outer) const {
+	return QMargins();
 }
 
 auto MediaGenericPart::stickerTakePlayer(
@@ -96,6 +108,12 @@ MediaGeneric::MediaGeneric(
 	});
 }
 
+MediaGeneric::Part *MediaGeneric::partAt(int index) const {
+	return (index >= 0 && index < int(_entries.size()))
+		? _entries[index].object.get()
+		: nullptr;
+}
+
 MediaGeneric::~MediaGeneric() {
 	if (hasHeavyPart()) {
 		unloadHeavyPart();
@@ -136,7 +154,7 @@ QSize MediaGeneric::countCurrentSize(int newWidth) {
 	return { newWidth, top };
 }
 
-void MediaGeneric::draw(Painter &p, const PaintContext &context) const {
+void MediaGeneric::draw(QPainter &p, const PaintContext &context) const {
 	const auto outer = width();
 	if (outer < st::msgPadding.left() + st::msgPadding.right() + 1) {
 		return;
@@ -147,12 +165,12 @@ void MediaGeneric::draw(Painter &p, const PaintContext &context) const {
 	if (_paintBg) {
 		_paintBg(p, context, this);
 	} else if (_service) {
-		PainterHighQualityEnabler hq(p);
+		auto hq = PainterHighQualityEnabler(p);
 		const auto radius = st::msgServiceGiftBoxRadius;
 		p.setPen(Qt::NoPen);
 		p.setBrush(context.st->msgServiceBg());
 		const auto rect = QRect(0, 0, width(), height());
-		if (parent()->data()->inlineReplyKeyboard()) {
+		if (parent()->inlineReplyKeyboard()) {
 			const auto half = rect.height() / 2;
 			p.setClipRect(rect - QMargins(0, 0, 0, half));
 			p.drawRoundedRect(rect, radius, radius);
@@ -355,6 +373,36 @@ void MediaGeneric::unloadHeavyPart() {
 	}
 }
 
+void MediaGeneric::hideSpoilers() {
+	for (const auto &entry : _entries) {
+		entry.object->hideSpoilers();
+	}
+}
+
+Media::BubbleRoll MediaGeneric::bubbleRoll() const {
+	const auto outer = QSize(width(), height());
+	for (const auto &entry : _entries) {
+		if (const auto roll = entry.object->bubbleRoll(outer)) {
+			return roll;
+		}
+	}
+	return BubbleRoll();
+}
+
+QMargins MediaGeneric::bubbleRollRepaintMargins() const {
+	const auto outer = QSize(width(), height());
+	auto result = QMargins();
+	for (const auto &entry : _entries) {
+		const auto margins = entry.object->bubbleRollRepaintMargins(outer);
+		result = QMargins(
+			std::max(result.left(), margins.left()),
+			std::max(result.top(), margins.top()),
+			std::max(result.right(), margins.right()),
+			std::max(result.bottom(), margins.bottom()));
+	}
+	return result;
+}
+
 QMargins MediaGeneric::inBubblePadding() const {
 	auto lshift = st::msgPadding.left();
 	auto rshift = st::msgPadding.right();
@@ -388,7 +436,7 @@ MediaGenericTextPart::MediaGenericTextPart(
 }
 
 void MediaGenericTextPart::draw(
-		Painter &p,
+		QPainter &p,
 		not_null<const MediaGeneric*> owner,
 		const PaintContext &context,
 		int outerWidth) const {
@@ -417,7 +465,7 @@ void MediaGenericTextPart::draw(
 }
 
 void MediaGenericTextPart::setupPen(
-		Painter &p,
+		QPainter &p,
 		not_null<const MediaGeneric*> owner,
 		const PaintContext &context) const {
 	const auto service = owner->service();
@@ -498,7 +546,7 @@ TextDelimeterPart::TextDelimeterPart(
 }
 
 void TextDelimeterPart::draw(
-		Painter &p,
+		QPainter &p,
 		not_null<const MediaGeneric*> owner,
 		const PaintContext &context,
 		int outerWidth) const {
@@ -544,7 +592,7 @@ QSize TextDelimeterPart::countCurrentSize(int newWidth) {
 LambdaGenericPart::LambdaGenericPart(
 	QSize size,
 	Fn<void(
-		Painter &p,
+		QPainter &p,
 		not_null<const MediaGeneric*> owner,
 		const PaintContext &context,
 		int outerWidth)> draw)
@@ -553,7 +601,7 @@ LambdaGenericPart::LambdaGenericPart(
 }
 
 void LambdaGenericPart::draw(
-		Painter &p,
+		QPainter &p,
 		not_null<const MediaGeneric*> owner,
 		const PaintContext &context,
 		int outerWidth) const {
@@ -582,7 +630,7 @@ StickerInBubblePart::StickerInBubblePart(
 }
 
 void StickerInBubblePart::draw(
-		Painter &p,
+		QPainter &p,
 		not_null<const MediaGeneric*> owner,
 		const PaintContext &context,
 		int outerWidth) const {
@@ -688,7 +736,7 @@ DynamicImagePart::DynamicImagePart(
 DynamicImagePart::~DynamicImagePart() = default;
 
 void DynamicImagePart::draw(
-		Painter &p,
+		QPainter &p,
 		not_null<const MediaGeneric*> owner,
 		const PaintContext &context,
 		int outerWidth) const {
@@ -765,7 +813,7 @@ StickerWithBadgePart::StickerWithBadgePart(
 }
 
 void StickerWithBadgePart::draw(
-		Painter &p,
+		QPainter &p,
 		not_null<const MediaGeneric*> owner,
 		const PaintContext &context,
 		int outerWidth) const {
@@ -806,7 +854,7 @@ QSize StickerWithBadgePart::countCurrentSize(int newWidth) {
 }
 
 void StickerWithBadgePart::paintBadge(
-		Painter &p,
+		QPainter &p,
 		const PaintContext &context) const {
 	validateBadge(context);
 
@@ -925,7 +973,7 @@ PeerBubbleListPart::PeerBubbleListPart(
 PeerBubbleListPart::~PeerBubbleListPart() = default;
 
 void PeerBubbleListPart::draw(
-		Painter &p,
+		QPainter &p,
 		not_null<const MediaGeneric*> owner,
 		const PaintContext &context,
 		int outerWidth) const {

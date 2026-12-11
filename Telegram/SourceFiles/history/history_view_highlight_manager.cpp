@@ -8,9 +8,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history_view_highlight_manager.h"
 
 #include "data/data_session.h"
+#include "history/view/history_view_element.h"
 #include "history/history.h"
 #include "history/history_item.h"
-#include "history/view/history_view_element.h"
 #include "ui/chat/chat_style.h"
 
 namespace HistoryView {
@@ -67,6 +67,11 @@ Ui::ChatPaintHighlight ElementHighlighter::state(
 		result.range = _highlighted.part;
 		result.todoItemId = _highlighted.todoListId;
 		result.pollOption = _highlighted.pollOption;
+		result.richQuote = {
+			.page = _highlighted.richPage,
+			.from = _highlighted.richFrom,
+			.till = _highlighted.richTill,
+		};
 		return result;
 	}
 	return {};
@@ -84,7 +89,9 @@ ElementHighlighter::Highlight ElementHighlighter::computeHighlight(
 		const auto i = ranges::find(group->items, item);
 		if (i != end(group->items)) {
 			const auto index = int(i - begin(group->items));
-			if (quote.highlight.empty()) {
+			if (quote.highlight.empty()
+				|| (item != leader
+					&& !item->computeUnavailableReason().isEmpty())) {
 				return { leaderId, AddGroupItemSelection({}, index) };
 			} else if (const auto leaderView = _viewForItem(leader)) {
 				return {
@@ -101,6 +108,21 @@ ElementHighlighter::Highlight ElementHighlighter::computeHighlight(
 			quote.highlight.todoItemId,
 			quote.highlight.pollOption,
 		};
+	} else if (quote.highlight.richQuote) {
+		auto result = Highlight{
+			item->fullId(),
+			{},
+			quote.highlight.todoItemId,
+			quote.highlight.pollOption,
+		};
+		if (const auto view = _viewForItem(item)) {
+			if (const auto rich = view->richSelectionFromQuote(quote)) {
+				result.richPage = rich.page;
+				result.richFrom = rich.from;
+				result.richTill = rich.till;
+			}
+		}
+		return result;
 	} else if (quote.highlight.quote.empty()) {
 		return {
 			item->fullId(),
@@ -135,9 +157,11 @@ void ElementHighlighter::highlight(Highlight data) {
 				}
 			}
 			_highlighted = data;
+			_highlighting = true;
 			_animation.start((!data.part.empty()
 					|| data.todoListId
-					|| !data.pollOption.isEmpty())
+					|| !data.pollOption.isEmpty()
+					|| data.richPage)
 				&& !IsSubGroupSelection(data.part));
 
 			repaintHighlightedItem(view);
@@ -170,6 +194,7 @@ void ElementHighlighter::updateMessage() {
 
 void ElementHighlighter::clear() {
 	_animation.cancel();
+	_highlighting = false;
 	_highlighted = {};
 	_lastHighlightedMessageId = FullMsgId();
 	_queue.clear();
@@ -219,7 +244,8 @@ void ElementHighlighter::AnimationManager::start(bool withTextPart) {
 	const auto finish = [=] {
 		cancel();
 		_parent._lastHighlightedMessageId = base::take(
-			_parent._highlighted.itemId);
+			_parent._highlighted).itemId;
+		_parent._highlighting = false;
 		_parent.checkNextHighlight();
 	};
 	cancel();

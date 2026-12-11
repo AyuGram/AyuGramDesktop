@@ -7,13 +7,15 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/media/history_view_slot_machine.h"
 
-#include "data/data_session.h"
 #include "chat_helpers/stickers_dice_pack.h"
+#include "data/data_session.h"
+#include "history/view/history_view_element.h"
 #include "history/history.h"
 #include "history/history_item.h"
 #include "history/history_item_components.h"
-#include "history/view/history_view_element.h"
 #include "main/main_session.h"
+
+#include <QtGui/QPainter>
 
 namespace HistoryView {
 namespace {
@@ -147,7 +149,7 @@ ClickHandlerPtr SlotMachine::link() {
 }
 
 void SlotMachine::draw(
-		Painter &p,
+		QPainter &p,
 		const PaintContext &context,
 		const QRect &r) {
 	resolveStarts(true);

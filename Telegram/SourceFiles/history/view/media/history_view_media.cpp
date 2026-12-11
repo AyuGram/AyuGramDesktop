@@ -6,34 +6,35 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/media/history_view_media.h"
-#include "ui/basic_click_handlers.h"
 
 #include "boxes/send_credits_box.h" // CreditsEmoji.
-#include "history/history.h"
-#include "history/history_item.h"
-#include "history/view/history_view_element.h"
-#include "history/view/history_view_cursor_state.h"
-#include "history/view/history_view_text_helper.h"
-#include "history/view/media/history_view_media_common.h"
-#include "history/view/media/history_view_media_spoiler.h"
-#include "history/view/media/history_view_sticker.h"
-#include "storage/storage_shared_media.h"
+#include "core/ui_integration.h"
 #include "data/data_document.h"
 #include "data/data_document_media.h"
 #include "data/data_file_click_handler.h"
 #include "data/data_session.h"
 #include "data/data_web_page.h"
+#include "history/view/media/history_view_media_common.h"
+#include "history/view/media/history_view_media_spoiler.h"
+#include "history/view/media/history_view_sticker.h"
+#include "history/view/history_view_cursor_state.h"
+#include "history/view/history_view_element.h"
+#include "history/view/history_view_text_helper.h"
+#include "history/history.h"
+#include "history/history_item.h"
 #include "lang/lang_keys.h"
-#include "ui/item_text_options.h"
+#include "storage/storage_shared_media.h"
 #include "ui/chat/chat_style.h"
 #include "ui/chat/message_bubble.h"
 #include "ui/effects/spoiler_mess.h"
 #include "ui/image/image_prepare.h"
+#include "ui/text/text_utilities.h"
+#include "ui/basic_click_handlers.h"
 #include "ui/cached_round_corners.h"
+#include "ui/item_text_options.h"
 #include "ui/painter.h"
 #include "ui/power_saving.h"
-#include "ui/text/text_utilities.h"
-#include "core/ui_integration.h"
+
 #include "styles/style_chat.h"
 #include "styles/style_chat_helpers.h"
 #include "styles/style_menu_icons.h" // mediaMenuIconStealth.
@@ -74,6 +75,13 @@ TimeId DurationForTimestampLinks(not_null<DocumentData*> document) {
 QString TimestampLinkBase(
 		not_null<DocumentData*> document,
 		FullMsgId context) {
+	if (document->isVoiceMessage()) {
+		const auto item = document->owner().message(context);
+		const auto media = item ? item->media() : nullptr;
+		if (!item || (!item->out() && media && media->ttlSeconds())) {
+			return QString();
+		}
+	}
 	return QString(
 		"internal:media_timestamp?base=doc%1_%2_%3&t="
 	).arg(document->id).arg(context.peer.value).arg(context.msg.bare);
@@ -203,7 +211,8 @@ Storage::SharedMediaTypesMask Media::sharedMediaTypes() const {
 }
 
 bool Media::allowTextSelectionByHandler(
-		const ClickHandlerPtr &handler) const {
+		const ClickHandlerPtr &handler,
+		bool fromTouch) const {
 	return false;
 }
 
@@ -236,7 +245,7 @@ bool Media::hasPurchasedTag() const {
 }
 
 void Media::drawPurchasedTag(
-		Painter &p,
+		QPainter &p,
 		QRect outer,
 		const PaintContext &context) const {
 	const auto purchased = parent()->enforcePurchasedTag();
@@ -367,7 +376,7 @@ void Media::fillImageSpoiler(
 }
 
 void Media::drawSpoilerTag(
-		Painter &p,
+		QPainter &p,
 		not_null<MediaSpoiler*> spoiler,
 		std::unique_ptr<MediaSpoilerTag> &tag,
 		QRect rthumb,
@@ -429,7 +438,7 @@ void Media::drawSpoilerTag(
 			QImage::Format_ARGB32_Premultiplied);
 		cache.setDevicePixelRatio(ratio);
 		cache.fill(Qt::black);
-		auto p = Painter(&cache);
+		auto p = QPainter(&cache);
 		auto hq = PainterHighQualityEnabler(p);
 		p.drawImage(
 			QRect(
@@ -440,7 +449,6 @@ void Media::drawSpoilerTag(
 			bg);
 		p.fillRect(QRect(QPoint(), size), darken);
 		p.setPen(fg);
-		p.setTextPalette(st->priceTagTextPalette());
 		if (iconSkip) {
 			st::mediaMenuIconStealth.paint(
 				p,
@@ -449,7 +457,13 @@ void Media::drawSpoilerTag(
 				size.width(),
 				fg);
 		}
-		text.draw(p, iconSkip - outer.x(), -outer.y(), width);
+		text.draw(
+			p,
+			{
+				.position = { iconSkip - outer.x(), -outer.y() },
+				.availableWidth = width,
+				.palette = &st->priceTagTextPalette(),
+			});
 		p.end();
 
 		tag->darken = darken;
@@ -653,9 +667,7 @@ HistoryItem *Media::itemForText() const {
 }
 
 bool Media::isRoundedInBubbleBottom() const {
-	return isBubbleBottom()
-		&& !_parent->data()->repliesAreComments()
-		&& !_parent->data()->externalReply();
+	return isBubbleBottom() && !_parent->hasCommentsButton();
 }
 
 Images::CornersMaskRef MediaRoundingMask(

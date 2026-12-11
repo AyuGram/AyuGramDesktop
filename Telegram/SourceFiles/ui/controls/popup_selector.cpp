@@ -6,13 +6,14 @@
 //
 #include "ui/controls/popup_selector.h"
 
-#include "ui/painter.h"
-#include "ui/style/style_core.h"
 #include "ui/effects/animation_value.h"
 #include "ui/platform/ui_platform_utility.h"
+#include "ui/style/style_core.h"
+
 #include "styles/style_chat.h"
 #include "styles/style_widgets.h"
 
+#include <QtGui/QPainter>
 #include <QtGui/QScreen>
 #include <QtGui/QWindow>
 #include <QtWidgets/QApplication>
@@ -252,7 +253,7 @@ void PopupSelector::paintCollapsed(QPainter &p) {
 }
 
 void PopupSelector::paintEvent(QPaintEvent *e) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 	if (!_useTransparency) {
 		p.fillRect(rect(), st::boxBg);
 	}

@@ -36,11 +36,9 @@ struct MicrotexRenderResult {
 	MeasuredFormula measured;
 };
 
-[[nodiscard]] bool EnsureMicrotexInitialized(QString *error = nullptr);
 [[nodiscard]] MeasuredFormula MeasureWithMicrotex(
 	const MicrotexMeasureRequest &request);
 [[nodiscard]] MicrotexRenderResult RenderWithMicrotex(
 	const MicrotexRenderRequest &request);
-[[nodiscard]] bool MicrotexBackendLinked();
 
 } // namespace Iv::Markdown

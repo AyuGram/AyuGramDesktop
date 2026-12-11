@@ -15,17 +15,18 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/version.h"
 #include "lang/lang_keys.h"
 #include "ui/boxes/confirm_box.h"
-#include "ui/painter.h"
-#include "ui/rect.h"
 #include "ui/text/text_utilities.h"
-#include "ui/vertical_list.h"
 #include "ui/widgets/buttons.h"
 #include "ui/wrap/vertical_layout.h"
-#include "styles/style_layers.h"
+#include "ui/painter.h"
+#include "ui/rect.h"
+#include "ui/vertical_list.h"
+
 #include "styles/style_boxes.h"
 #include "styles/style_channel_earn.h"
 #include "styles/style_chat.h"
 #include "styles/style_dialogs.h"
+#include "styles/style_layers.h"
 #include "styles/style_menu_icons.h"
 #include "styles/style_premium.h"
 #include "styles/style_settings.h"
@@ -122,7 +123,9 @@ QString telegramFaqLink() {
 
 namespace {
 
-[[nodiscard]] QString CurrentVersionText(bool withCommit) {
+[[nodiscard]] QString CurrentVersionText(
+		bool withCommit,
+		bool withArchitecture) {
 	auto result = QString::fromLatin1(AppVersionStr);
 	if (Core::BuildIsCanary) {
 		result += Core::CanaryVersionSuffix();
@@ -131,9 +134,9 @@ namespace {
 	} else if (AppBetaVersion) {
 		result += " beta";
 	}
-	if (Platform::IsWindows64Bit()) {
+	if (withArchitecture && Platform::IsWindows64Bit()) {
 		result += " x64";
-	} else if (Platform::IsWindowsARM64()) {
+	} else if (withArchitecture && Platform::IsWindowsARM64()) {
 		result += " arm64";
 	}
 #ifdef _DEBUG
@@ -149,12 +152,12 @@ namespace {
 
 } // namespace
 
-QString currentVersionText() {
-	return CurrentVersionText(true);
+QString currentVersionText(bool withArchitecture) {
+	return CurrentVersionText(true, withArchitecture);
 }
 
 QString currentVersionShortText() {
-	return CurrentVersionText(false);
+	return CurrentVersionText(false, true);
 }
 
 void ArchiveHintBox(
@@ -177,7 +180,7 @@ void ArchiveHintBox(
 		const auto widget = box->addRow(std::move(owned), style::al_top);
 		widget->paintRequest(
 		) | rpl::on_next([=] {
-			auto p = Painter(widget);
+			auto p = QPainter(widget);
 			auto hq = PainterHighQualityEnabler(p);
 			p.setPen(Qt::NoPen);
 			p.setBrush(st::activeButtonBg);
@@ -254,7 +257,7 @@ void ArchiveHintBox(
 				box->verticalLayout().get());
 			left->paintRequest(
 			) | rpl::on_next([=] {
-				auto p = Painter(left);
+				auto p = QPainter(left);
 				icon.paint(p, 0, 0, left->width());
 			}, left->lifetime());
 			left->resize(icon.size());

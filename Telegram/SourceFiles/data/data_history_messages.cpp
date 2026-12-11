@@ -11,7 +11,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_changes.h"
 #include "data/data_chat.h"
 #include "data/data_forum_topic.h"
+#include "data/data_groups.h"
 #include "data/data_peer.h"
+#include "data/data_search_controller.h"
 #include "data/data_session.h"
 #include "data/data_sparse_ids.h"
 #include "history/history.h"
@@ -26,6 +28,7 @@ struct HistoryMessagesViewerState {
 	MessagesSlice slice;
 	MessagePosition around;
 	MsgId queryAroundId = 0;
+	base::flat_set<FullMsgId> confirmed;
 	base::has_weak_ptr guard;
 	bool scheduled = false;
 };
@@ -158,11 +161,34 @@ void RewriteHistorySliceIds(
 	}
 }
 
+// A sent message gets its server id before the update with the message
+// puts it to the index (it may wait for a pts gap), keep it till then.
+[[nodiscard]] std::vector<not_null<HistoryItem*>> ConfirmedHistoryMessages(
+		not_null<History*> history,
+		not_null<base::flat_set<FullMsgId>*> confirmed,
+		const MessagesSlice &slice) {
+	auto result = std::vector<not_null<HistoryItem*>>();
+	for (auto i = begin(*confirmed); i != end(*confirmed);) {
+		const auto item = history->owner().message(*i);
+		if (!item
+			|| (slice.skippedAfter != 0)
+			|| ranges::contains(slice.ids, *i)) {
+			i = confirmed->erase(i);
+		} else {
+			result.push_back(item);
+			++i;
+		}
+	}
+	return result;
+}
+
 void AppendHistoryClientSideMessages(
 		not_null<History*> history,
 		MessagePosition around,
-		not_null<MessagesSlice*> slice) {
-	const auto messages = HistoryClientSideMessages(history);
+		not_null<MessagesSlice*> slice,
+		const std::vector<not_null<HistoryItem*>> &confirmed) {
+	auto messages = HistoryClientSideMessages(history);
+	messages.insert(end(messages), begin(confirmed), end(confirmed));
 	if (messages.empty()) {
 		RecomputeHistoryNearestToAround(history, slice, around);
 		return;
@@ -222,6 +248,184 @@ void AppendHistoryClientSideMessages(
 		}
 	}
 	RecomputeHistoryNearestToAround(history, slice, around);
+}
+
+[[nodiscard]] bool HistoryHeldAround(
+		const HistoryHeldMessages &held,
+		MsgId queryAroundId) {
+	return (queryAroundId == held.target)
+		|| held.ids.contains(queryAroundId);
+}
+
+template <typename Retired>
+void RetireHistoryHeldMessages(
+		not_null<HistoryHeldMessages*> held,
+		Retired retired) {
+	for (auto i = held->ids.begin(); i != held->ids.end();) {
+		if (retired(*i)) {
+			held->excluded.emplace(*i);
+			i = held->ids.erase(i);
+		} else {
+			++i;
+		}
+	}
+}
+
+[[nodiscard]] bool HistoryReceivedOmits(
+		const HistoryReceivedSlice &received,
+		MsgId id) {
+	const auto range = received.searchedRange;
+	return range
+		&& (range->from <= id)
+		&& (id <= range->till)
+		&& !ranges::contains(*received.messageIds, id);
+}
+
+void RetireOmittedHistoryHeldMessages(
+		not_null<HistoryHeldMessages*> held,
+		const HistoryReceivedSlice &received) {
+	RetireHistoryHeldMessages(held, [&](MsgId id) {
+		return HistoryReceivedOmits(received, id);
+	});
+}
+
+[[nodiscard]] std::optional<std::vector<MsgId>> HistoryAnsweredIds(
+		const MTPmessages_Messages &result) {
+	using Ids = std::optional<std::vector<MsgId>>;
+	const auto collect = [](const MTPVector<MTPMessage> &messages) {
+		return Ids(ranges::views::all(
+			messages.v
+		) | ranges::views::transform(IdFromMessage) | ranges::to_vector);
+	};
+	return result.match([](const MTPDmessages_messagesNotModified &) {
+		return Ids();
+	}, [&](const MTPDmessages_messages &data) {
+		return collect(data.vmessages());
+	}, [&](const auto &data) {
+		return data.is_inexact() ? Ids() : collect(data.vmessages());
+	});
+}
+
+void ReconcileHistoryHeldMessages(
+		not_null<History*> history,
+		const HistoryHeldMessages &held,
+		const MTPmessages_Messages &result) {
+	const auto answered = HistoryAnsweredIds(result);
+	if (!answered) {
+		return;
+	}
+	const auto received = HistoryReceivedSlice{
+		.messageIds = &*answered,
+		.searchedRange = Api::HistoryRequestCoverage(
+			held.target,
+			LoadDirection::Around,
+			*answered),
+	};
+	const auto peerId = history->peer->id;
+	auto &owner = history->owner();
+	auto missing = QVector<MTPint>();
+	for (const auto list : { &held.ids, &held.excluded }) {
+		for (const auto id : *list) {
+			if (HistoryReceivedOmits(received, id)
+				&& owner.message(peerId, id)) {
+				missing.push_back(MTP_int(id));
+			}
+		}
+	}
+	if (!missing.isEmpty()) {
+		owner.processMessagesDeleted(peerId, missing);
+	}
+}
+
+[[nodiscard]] Fn<void(const MTPmessages_Messages&)> HistoryReconcileCallback(
+		not_null<History*> history,
+		std::weak_ptr<HistoryHeldMessages> weak) {
+	return [=](const MTPmessages_Messages &result) {
+		const auto held = weak.lock();
+		if (held && held->reconcileAllowed) {
+			ReconcileHistoryHeldMessages(history, *held, result);
+		}
+	};
+}
+
+[[nodiscard]] bool HistoryHeldPlaced(
+		const HistoryHeldMessages &held,
+		MsgId queryAroundId,
+		PeerId peerId,
+		const MessagesSlice &slice) {
+	if (HistoryHeldAround(held, queryAroundId)) {
+		return true;
+	}
+	auto low = MsgId();
+	auto high = MsgId();
+	for (const auto &fullId : slice.ids) {
+		if (fullId.peer == peerId) {
+			if (!low) {
+				low = fullId.msg;
+			}
+			high = fullId.msg;
+		}
+	}
+	const auto span = held.span;
+	if (!low) {
+		low = high = queryAroundId;
+	} else if ((low <= span.till) && (span.from <= high)) {
+		return true;
+	}
+	return ((high < span.from) && (slice.skippedAfter == 0))
+		|| ((low > span.till) && (slice.skippedBefore == 0));
+}
+
+void AppendHistoryHeldMessages(
+		not_null<History*> history,
+		MsgId queryAroundId,
+		not_null<const HistoryHeldMessages*> held,
+		not_null<MessagesSlice*> slice) {
+	const auto peerId = history->peer->id;
+	const auto excluded = [&](FullMsgId fullId) {
+		return (fullId.peer == peerId)
+			&& held->excluded.contains(fullId.msg);
+	};
+	const auto edges = [&] {
+		return slice->ids.empty()
+			? std::make_pair(FullMsgId(), FullMsgId())
+			: std::make_pair(slice->ids.front(), slice->ids.back());
+	};
+	const auto [wasFront, wasBack] = edges();
+	const auto wasSize = slice->ids.size();
+	slice->ids.erase(
+		ranges::remove_if(slice->ids, excluded),
+		end(slice->ids));
+	if (excluded(slice->nearestToAround)) {
+		slice->nearestToAround = FullMsgId();
+	}
+	auto changed = (slice->ids.size() != wasSize);
+	if (HistoryHeldPlaced(*held, queryAroundId, peerId, *slice)) {
+		const auto &owner = history->owner();
+		for (const auto id : held->ids) {
+			const auto fullId = FullMsgId(peerId, id);
+			if (!owner.message(fullId)
+				|| ranges::contains(slice->ids, fullId)) {
+				continue;
+			}
+			const auto i = ranges::find_if(slice->ids, [&](FullMsgId other) {
+				return (other.peer == peerId) && (other.msg > id);
+			});
+			slice->ids.insert(i, fullId);
+			changed = true;
+		}
+	}
+	if (!changed) {
+		return;
+	}
+	const auto [front, back] = edges();
+	slice->fullCount = std::nullopt;
+	if ((front != wasFront) && (slice->skippedBefore != 0)) {
+		slice->skippedBefore = std::nullopt;
+	}
+	if ((back != wasBack) && (slice->skippedAfter != 0)) {
+		slice->skippedAfter = std::nullopt;
+	}
 }
 
 [[nodiscard]] HistoryMessagesAround NormalizeHistoryMessagesAround(
@@ -301,6 +505,19 @@ void HistoryMessages::addSlice(
 	_chat.addSlice(std::move(messageIds), noSkipRange, count);
 }
 
+void HistoryMessages::addReceivedSlice(
+		std::vector<MsgId> &&messageIds,
+		MsgRange noSkipRange,
+		std::optional<int> count,
+		std::optional<MsgRange> searchedRange) {
+	// Fired before the merge, so that its push sees the retired held ids.
+	_sliceReceived.fire({
+		.messageIds = &messageIds,
+		.searchedRange = searchedRange,
+	});
+	addSlice(std::move(messageIds), noSkipRange, count);
+}
+
 void HistoryMessages::removeOne(MsgId messageId) {
 	_chat.removeOne(messageId);
 	_oneRemoved.fire_copy(messageId);
@@ -338,11 +555,16 @@ rpl::producer<> HistoryMessages::bottomInvalidated() const {
 	return _bottomInvalidated.events();
 }
 
+rpl::producer<HistoryReceivedSlice> HistoryMessages::sliceReceived() const {
+	return _sliceReceived.events();
+}
+
 rpl::producer<SparseIdsSlice> HistoryViewer(
 		not_null<History*> history,
 		MsgId aroundId,
 		int limitBefore,
-		int limitAfter) {
+		int limitAfter,
+		std::shared_ptr<HistoryHeldMessages> held) {
 	Expects(IsServerMsgId(aroundId) || (aroundId == 0));
 	Expects((aroundId != 0) || (limitBefore == 0 && limitAfter == 0));
 
@@ -365,10 +587,15 @@ rpl::producer<SparseIdsSlice> HistoryViewer(
 				// with a non-skip range starting at zero.
 				return;
 			}
+			const auto reconcile = held
+				&& held->reconcileAllowed
+				&& (info.direction == LoadDirection::Around)
+				&& (info.aroundId == held->target);
 			history->session().api().requestHistory(
 				history,
 				info.aroundId,
-				info.direction);
+				info.direction,
+				reconcile ? HistoryReconcileCallback(history, held) : nullptr);
 		}, lifetime);
 
 		auto pushNextSnapshot = [=] {
@@ -416,7 +643,8 @@ rpl::producer<SparseIdsMergedSlice> HistoryMergedViewer(
 		not_null<History*> history,
 		/*Universal*/MsgId universalAroundId,
 		int limitBefore,
-		int limitAfter) {
+		int limitAfter,
+		std::shared_ptr<HistoryHeldMessages> held) {
 	const auto migrateFrom = history->peer->migrateFrom();
 	auto createSimpleViewer = [=](
 			PeerId peerId,
@@ -425,10 +653,16 @@ rpl::producer<SparseIdsMergedSlice> HistoryMergedViewer(
 			SparseIdsSlice::Key simpleKey,
 			int limitBefore,
 			int limitAfter) {
-		const auto chosen = (history->peer->id == peerId)
+		const auto original = (history->peer->id == peerId);
+		const auto chosen = original
 			? history
 			: history->owner().history(peerId);
-		return HistoryViewer(chosen, simpleKey, limitBefore, limitAfter);
+		return HistoryViewer(
+			chosen,
+			simpleKey,
+			limitBefore,
+			limitAfter,
+			original ? held : nullptr);
 	};
 	const auto peerId = history->peer->id;
 	const auto migratedPeerId = migrateFrom ? migrateFrom->id : PeerId(0);
@@ -440,33 +674,68 @@ rpl::producer<SparseIdsMergedSlice> HistoryMergedViewer(
 		std::move(createSimpleViewer));
 }
 
+std::shared_ptr<HistoryHeldMessages> HoldHistoryMessages(
+		not_null<HistoryItem*> item) {
+	auto result = std::make_shared<HistoryHeldMessages>();
+	result->target = item->id;
+	result->ids.emplace(item->id);
+	if (const auto group = item->history()->owner().groups().find(item)) {
+		for (const auto &member : group->items) {
+			result->ids.emplace(member->id);
+		}
+	}
+	result->span = { result->ids.front(), result->ids.back() };
+	return result;
+}
+
 rpl::producer<MessagesSlice> HistoryMessagesViewer(
 		not_null<History*> history,
 		MessagePosition aroundId,
 		int limitBefore,
-		int limitAfter) {
+		int limitAfter,
+		std::shared_ptr<HistoryHeldMessages> held) {
 	const auto around = NormalizeHistoryMessagesAround(history, aroundId);
 	return [=](auto consumer) {
 		auto lifetime = rpl::lifetime();
 		const auto viewer = lifetime.make_state<HistoryMessagesViewerState>();
 		const auto push = [=] {
-			if (!viewer->scheduled || !viewer->sparse) {
+			if (!viewer->scheduled || (!viewer->sparse && !held)) {
 				viewer->scheduled = false;
 				return;
 			}
 			viewer->scheduled = false;
-			viewer->slice = HistoryBaseMessagesSlice(
-				*viewer->sparse,
-				viewer->queryAroundId);
+			viewer->slice = viewer->sparse
+				? HistoryBaseMessagesSlice(
+					*viewer->sparse,
+					viewer->queryAroundId)
+				: MessagesSlice();
+			const auto confirmed = viewer->sparse
+				? ConfirmedHistoryMessages(
+					history,
+					&viewer->confirmed,
+					viewer->slice)
+				: std::vector<not_null<HistoryItem*>>();
+			if (held) {
+				AppendHistoryHeldMessages(
+					history,
+					viewer->queryAroundId,
+					held.get(),
+					&viewer->slice);
+			}
 			AppendHistoryClientSideMessages(
 				history,
 				viewer->around,
-				&viewer->slice);
+				&viewer->slice,
+				confirmed);
 			const auto unresolvedCountOnly = viewer->slice.ids.empty()
 				&& !viewer->slice.skippedBefore
 				&& !viewer->slice.skippedAfter
 				&& (viewer->slice.fullCount.value_or(0) > 0);
-			if (unresolvedCountOnly) {
+			const auto heldMissing = held
+				&& !held->excluded.empty()
+				&& HistoryHeldAround(*held, viewer->queryAroundId);
+			if ((unresolvedCountOnly && !heldMissing)
+				|| (!viewer->sparse && viewer->slice.ids.empty())) {
 				return;
 			}
 			consumer.put_next_copy(viewer->slice);
@@ -484,15 +753,41 @@ rpl::producer<MessagesSlice> HistoryMessagesViewer(
 		viewer->around = around.target;
 		viewer->queryAroundId = around.query;
 
+		if (held) {
+			const auto messages = &history->messages();
+			messages->sliceReceived(
+			) | rpl::on_next([=](const HistoryReceivedSlice &received) {
+				RetireOmittedHistoryHeldMessages(held.get(), received);
+			}, lifetime);
+
+			messages->oneRemoved(
+			) | rpl::on_next([=](MsgId messageId) {
+				RetireHistoryHeldMessages(held.get(), [&](MsgId id) {
+					return (id == messageId);
+				});
+			}, lifetime);
+
+			messages->allRemoved(
+			) | rpl::on_next([=] {
+				RetireHistoryHeldMessages(held.get(), [](MsgId) {
+					return true;
+				});
+			}, lifetime);
+		}
+
 		HistoryMergedViewer(
 			history,
 			around.query,
 			limitBefore,
-			limitAfter
+			limitAfter,
+			held
 		) | rpl::on_next([=](SparseIdsMergedSlice &&slice) {
 			viewer->sparse = std::move(slice);
 			pushInstant();
 		}, lifetime);
+		if (held && !viewer->sparse) {
+			pushInstant();
+		}
 
 		history->session().changes().historyUpdates(
 			history,
@@ -504,6 +799,9 @@ rpl::producer<MessagesSlice> HistoryMessagesViewer(
 			return (event.newId.peer == history->peer->id);
 		}) | rpl::on_next([=](const Session::IdChange &event) {
 			const auto oldId = FullMsgId(event.newId.peer, event.oldId);
+			if (IsClientMsgId(event.oldId) && IsServerMsgId(event.newId.msg)) {
+				viewer->confirmed.emplace(event.newId);
+			}
 			if (viewer->around.fullId == oldId) {
 				viewer->around.fullId = event.newId;
 			}

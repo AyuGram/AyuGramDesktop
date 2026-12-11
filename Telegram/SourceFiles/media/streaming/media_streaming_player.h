@@ -7,10 +7,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
+#include "base/timer.h"
+#include "base/weak_ptr.h"
 #include "media/streaming/media_streaming_common.h"
 #include "media/streaming/media_streaming_file_delegate.h"
-#include "base/weak_ptr.h"
-#include "base/timer.h"
 
 namespace Media {
 namespace Player {
@@ -49,6 +49,7 @@ public:
 
 	[[nodiscard]] float64 speed() const;
 	void setSpeed(float64 speed);
+	void setVolume(float64 volume);
 	void setWaitForMarkAsShown(bool wait);
 
 	[[nodiscard]] bool playing() const;
@@ -62,6 +63,8 @@ public:
 
 	[[nodiscard]] int64 fileSize() const;
 	[[nodiscard]] QSize videoSize() const;
+	[[nodiscard]] crl::time videoPosition() const;
+	[[nodiscard]] std::optional<int64> frameStepAnchor(FrameSeek direction) const;
 	[[nodiscard]] QImage frame(
 		const FrameRequest &request,
 		const Instance *instance = nullptr) const;
@@ -127,6 +130,7 @@ private:
 	void videoPlayedTill(crl::time position);
 
 	void updatePausedState();
+	void setTracksSpeed(float64 speed);
 	[[nodiscard]] bool trackReceivedEnough(
 		const TrackState &state,
 		crl::time amount) const;
@@ -175,9 +179,12 @@ private:
 	// Immutable while File is active.
 	base::has_weak_ptr _sessionGuard;
 
-	// Immutable while File is active except '.speed'.
-	// '.speed' is changed from the main thread.
+	// Immutable while File is active except '.speed' and '.volume'.
+	// '.speed' and '.volume' are changed from the main thread.
 	PlaybackOptions _options;
+
+	// File thread reads it while starting, set only before _file->start().
+	PlaybackOptions _launchOptions;
 
 	// Belongs to the File thread while File is active.
 	bool _readTillEnd = false;
@@ -190,6 +197,7 @@ private:
 	Stage _stage = Stage::Uninitialized;
 	std::optional<Error> _lastFailure;
 	bool _pausedByUser = false;
+	bool _resumeAfterFrameSeek = false;
 	bool _pausedByWaitingForData = false;
 	bool _paused = false;
 	bool _audioFinished = false;
@@ -211,6 +219,9 @@ private:
 	std::atomic<int> _durationByPackets = 0;
 	int _durationByLastAudioPacket = 0;
 	int _durationByLastVideoPacket = 0;
+
+	// Belongs to the main thread, saved only after the File thread is joined.
+	crl::time _lastKnownDuration = kTimeUnknown;
 
 	int _locks = 0;
 

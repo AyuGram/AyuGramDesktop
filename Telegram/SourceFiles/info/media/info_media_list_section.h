@@ -11,6 +11,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "layout/layout_mosaic.h"
 #include "ui/text/text.h"
 
+class QPainter;
+
 namespace Info::Media {
 
 class ListSection {
@@ -28,6 +30,7 @@ public:
 	[[nodiscard]] int top() const;
 	void setCanReorder(bool);
 	void setMinGridSize(int value);
+	void setMaxGridColumns(int value);
 	void resizeToWidth(int newWidth);
 	[[nodiscard]] int height() const;
 
@@ -47,12 +50,12 @@ public:
 	const Items &items() const;
 
 	void paint(
-		Painter &p,
+		QPainter &p,
 		const ListContext &context,
 		QRect clip,
 		int outerWidth) const;
 
-	void paintFloatingHeader(Painter &p, int visibleTop, int outerWidth);
+	void paintFloatingHeader(QPainter &p, int visibleTop, int outerWidth);
 
 private:
 	[[nodiscard]] int headerHeight() const;
@@ -65,9 +68,6 @@ private:
 		Items::const_iterator from,
 		int bottom) const;
 	[[nodiscard]] QRect findItemRect(not_null<const BaseLayout*> item) const;
-	[[nodiscard]] ListFoundItem completeResult(
-		not_null<BaseLayout*> item,
-		bool exact) const;
 	[[nodiscard]] TextSelection itemSelection(
 		not_null<const BaseLayout*> item,
 		const ListContext &context) const;
@@ -95,6 +95,7 @@ private:
 	int _top = 0;
 	int _height = 0;
 	int _minGridSize = 0;
+	int _maxGridColumns = 0;
 	bool _canReorder = false;
 
 	Mosaic::Layout::MosaicLayout<BaseLayout> _mosaic;

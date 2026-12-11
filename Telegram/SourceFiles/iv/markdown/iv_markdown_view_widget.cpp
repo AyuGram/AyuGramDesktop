@@ -15,32 +15,33 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/click_handler_types.h"
 #include "core/credits_amount.h"
 #include "core/file_utilities.h"
-#include "iv/iv_rich_message_html_export.h"
 #include "iv/markdown/iv_markdown_article_selection.h"
 #include "iv/markdown/iv_markdown_article_text.h"
 #include "iv/markdown/iv_markdown_prepare_native_richtext.h"
 #include "iv/markdown/iv_markdown_theme.h"
+#include "iv/iv_rich_message_html_export.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "spellcheck/spellcheck_highlight_syntax.h"
+#include "styles/palette.h"
 #include "ui/chat/chat_style.h"
 #include "ui/chat/chat_theme.h"
 #include "ui/layers/show.h"
 #include "ui/text/text_extended_data.h"
 #include "ui/toast/toast.h"
-#include "ui/ui_utility.h"
 #include "ui/widgets/popup_menu.h"
 #include "ui/widgets/tooltip.h"
 #include "ui/color_contrast.h"
 #include "ui/integration.h"
+#include "ui/ui_utility.h"
 #include "window/window_session_controller.h"
 
-#include "styles/palette.h"
 #include "styles/style_chat.h"
 #include "styles/style_chat_helpers.h"
 #include "styles/style_iv.h"
 #include "styles/style_menu_icons.h"
 
+#include <QtGui/QPainter>
 #include <QtCore/QElapsedTimer>
 #include <QtCore/QMimeData>
 #include <QtCore/QPointer>
@@ -485,8 +486,7 @@ void MarkdownDocumentWidget::paintEvent(QPaintEvent *e) {
 	if (!_article) {
 		return;
 	}
-	auto p = Painter(this);
-	p.setTextPalette(st::inTextPalette);
+	auto p = QPainter(this);
 	const auto scale = zoomScale();
 	const auto clip = (scale == 1.)
 		? e->rect()
@@ -570,6 +570,13 @@ void MarkdownDocumentWidget::contextMenuEvent(QContextMenuEvent *e) {
 				},
 				&st::menuIconCopy);
 		}
+	} else if (!state.buttonUrl.isEmpty()) {
+		_contextMenu->addAction(
+			tr::lng_context_copy_link(tr::now),
+			[url = state.buttonUrl] {
+				QGuiApplication::clipboard()->setText(url);
+			},
+			&st::menuIconCopy);
 	}
 
 	if (_contextMenu->empty()) {

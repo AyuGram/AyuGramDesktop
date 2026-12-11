@@ -7,10 +7,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "ui/chat/message_bubble.h"
 
-#include "ui/cached_round_corners.h"
-#include "ui/image/image_prepare.h"
 #include "ui/chat/chat_style.h"
 #include "ui/chat/torn_edge.h"
+#include "ui/image/image_prepare.h"
+#include "ui/cached_round_corners.h"
+
 #include "styles/style_chat.h"
 #include "styles/style_chat_style.h"
 
@@ -45,17 +46,11 @@ void PaintBubblePiece(
 		bool tillBottom) {
 	auto simple = args;
 	simple.geometry = geometry;
-	if (!fromTop) {
-		simple.rounding.topLeft
-			= simple.rounding.topRight
-			= Corner::None;
-	}
-	if (!tillBottom) {
-		simple.rounding.bottomLeft
-			= simple.rounding.bottomRight
-			= Corner::None;
-		simple.shadowed = false;
-	}
+	simple.rounding = BubbleRoundingForPiece(
+		args.rounding,
+		fromTop,
+		tillBottom);
+	simple.shadowed = args.shadowed && tillBottom;
 	PaintBubble(p, simple);
 }
 
@@ -358,6 +353,19 @@ void FinishBubblePatternOnMain(not_null<BubblePattern*> pattern) {
 	pattern->tailCache = QImage(
 		pattern->tailLeft.size(),
 		QImage::Format_ARGB32_Premultiplied);
+}
+
+BubbleRounding BubbleRoundingForPiece(
+		BubbleRounding rounding,
+		bool fromTop,
+		bool tillBottom) {
+	if (!fromTop) {
+		rounding.topLeft = rounding.topRight = Corner::None;
+	}
+	if (!tillBottom) {
+		rounding.bottomLeft = rounding.bottomRight = Corner::None;
+	}
+	return rounding;
 }
 
 void PaintBubble(QPainter &p, const SimpleBubble &args) {

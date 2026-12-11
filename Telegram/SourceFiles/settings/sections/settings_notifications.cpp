@@ -7,8 +7,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "settings/sections/settings_notifications.h"
 
-#include "settings/settings_common_session.h"
-
 #include "api/api_authorizations.h"
 #include "api/api_reactions_notify_settings.h"
 #include "api/api_ringtones.h"
@@ -17,39 +15,41 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "boxes/ringtones_box.h"
 #include "core/application.h"
 #include "core/version.h"
-#include "data/data_chat_filters.h"
-#include "data/data_session.h"
 #include "data/notify/data_notify_settings.h"
 #include "data/notify/data_peer_notify_volume.h"
+#include "data/data_chat_filters.h"
+#include "data/data_session.h"
 #include "lang/lang_keys.h"
 #include "main/main_account.h"
 #include "main/main_domain.h"
 #include "main/main_session.h"
 #include "mainwindow.h"
 #include "platform/platform_notifications_manager.h"
-#include "platform/platform_specific.h"
-#include "settings/settings_builder.h"
 #include "settings/sections/settings_main.h"
-#include "settings/settings_notifications_common.h"
+#include "settings/sections/settings_notification_accounts.h"
 #include "settings/sections/settings_notifications_reactions.h"
 #include "settings/sections/settings_notifications_type.h"
+#include "settings/settings_builder.h"
+#include "settings/settings_common_session.h"
+#include "settings/settings_notifications_common.h"
 #include "ui/boxes/confirm_box.h"
 #include "ui/chat/chat_theme.h"
 #include "ui/controls/chat_service_checkbox.h"
 #include "ui/effects/animations.h"
+#include "ui/widgets/buttons.h"
+#include "ui/widgets/checkbox.h"
+#include "ui/widgets/discrete_sliders.h"
+#include "ui/widgets/tooltip.h"
+#include "ui/wrap/slide_wrap.h"
+#include "ui/wrap/vertical_layout.h"
 #include "ui/painter.h"
 #include "ui/ui_utility.h"
 #include "ui/vertical_list.h"
-#include "ui/widgets/buttons.h"
-#include "ui/widgets/checkbox.h"
-#include "ui/widgets/continuous_sliders.h"
-#include "ui/widgets/discrete_sliders.h"
-#include "ui/wrap/slide_wrap.h"
-#include "ui/wrap/vertical_layout.h"
+#include "window/themes/window_theme.h"
 #include "window/notifications_manager.h"
 #include "window/section_widget.h"
-#include "window/themes/window_theme.h"
 #include "window/window_session_controller.h"
+
 #include "styles/style_background_preview_box.h"
 #include "styles/style_chat.h"
 #include "styles/style_dialogs.h"
@@ -61,8 +61,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_window.h"
 
 #include <QtGui/QGuiApplication>
+#include <QtGui/QPainterPath>
 #include <QtGui/QScreen>
-#include <QSvgRenderer>
+#include <QtSvg/QSvgRenderer>
 
 // AyuGram includes
 #include "ayu/ui/ayu_userpic.h"
@@ -115,18 +116,39 @@ SplitToggle SetupSplitToggle(
 
 	const auto &st = st::settingsNotificationType;
 
+	auto padding = st.padding;
+	if (!icon) {
+		padding.setLeft(st::settingsButtonNoIcon.padding.left());
+	}
+	padding.setRight(st::rightsButtonToggleWidth
+		+ st::lineWidth
+		+ st::settingsNotificationToggleTextSkip);
+	button->setPaddingOverride(padding);
 	const auto label = Ui::CreateChild<Ui::FlatLabel>(
 		button.get(),
-		std::move(details),
 		st::settingsNotificationTypeDetails);
 	label->show();
-	label->moveToLeft(
-		st.padding.left(),
-		st.padding.top() + st.height - label->height());
 	label->setAttribute(Qt::WA_TransparentForMouseEvents);
+	const auto tooltip = button->lifetime().make_state<QString>();
+	Ui::InstallTooltip(button, [=] { return *tooltip; });
+	rpl::combine(
+		button->sizeValue(),
+		std::move(details)
+	) | rpl::on_next([=](QSize size, const QString &text) {
+		const auto available = std::max(
+			size.width() - padding.left() - padding.right(),
+			0);
+		const auto &font = label->st().style.font;
+		const auto elided = font->elided(text, available);
+		label->setText(elided);
+		*tooltip = (elided == text) ? QString() : text;
+		label->moveToLeft(
+			padding.left(),
+			size.height() - padding.bottom() - label->height());
+	}, label->lifetime());
 
 	const auto toggle = Ui::CreateChild<Ui::SettingsButton>(
-		container.get(),
+		button.get(),
 		nullptr,
 		st);
 	const auto checkView = button->lifetime().make_state<Ui::ToggleView>(
@@ -134,26 +156,23 @@ SplitToggle SetupSplitToggle(
 		checked,
 		[=] { toggle->update(); });
 
-	const auto separator = Ui::CreateChild<Ui::RpWidget>(container.get());
+	const auto separator = Ui::CreateChild<Ui::RpWidget>(button.get());
 	separator->paintRequest(
 	) | rpl::on_next([=, bg = st.textBgOver] {
 		auto p = QPainter(separator);
 		p.fillRect(separator->rect(), bg);
 	}, separator->lifetime());
 	const auto separatorHeight = st.height - 2 * st.toggle.border;
-	button->geometryValue(
-	) | rpl::on_next([=](const QRect &r) {
-		const auto w = st::rightsButtonToggleWidth;
-		toggle->setGeometry(
-			r.x() + r.width() - w,
-			r.y(),
-			w,
-			r.height());
-		separator->setGeometry(
-			toggle->x() - st::lineWidth,
-			r.y() + (r.height() - separatorHeight) / 2,
-			st::lineWidth,
-			separatorHeight);
+	button->sizeValue(
+	) | rpl::on_next([=](QSize size) {
+		const auto width = st::rightsButtonToggleWidth;
+		toggle->resize(width, size.height());
+		toggle->moveToRight(0, 0, size.width());
+		separator->resize(st::lineWidth, separatorHeight);
+		separator->moveToRight(
+			width,
+			(size.height() - separatorHeight) / 2,
+			size.width());
 	}, toggle->lifetime());
 
 	const auto checkWidget = Ui::CreateChild<Ui::RpWidget>(toggle);
@@ -341,7 +360,7 @@ NotificationsCount::NotificationsCount(
 }
 
 void NotificationsCount::paintEvent(QPaintEvent *e) {
-	Painter p(this);
+	auto p = QPainter(this);
 
 	auto contentLeft = getContentLeft();
 
@@ -367,13 +386,23 @@ void NotificationsCount::paintEvent(QPaintEvent *e) {
 			for (int i = 0; i != kMaxNotificationsCount; ++i) {
 				auto opacity = _sampleOpacities[i].value((i < count) ? 1. : 0.);
 				p.setOpacity(opacity);
-				p.drawPixmapLeft(sampleLeft, sampleTop, width(), _notificationSampleSmall);
+				Ui::DrawPixmapLeft(
+					p,
+					sampleLeft,
+					sampleTop,
+					width(),
+					_notificationSampleSmall);
 				sampleTop += (isTop ? 1 : -1) * (st::notificationSampleSize.height() + st::notificationsSampleMargin);
 			}
 			p.setOpacity(1.);
 		} else {
 			p.setOpacity(st::notificationSampleOpacity);
-			p.drawPixmapLeft(sampleLeft, sampleTop, width(), _notificationSampleSmall);
+			Ui::DrawPixmapLeft(
+				p,
+				sampleLeft,
+				sampleTop,
+				width(),
+				_notificationSampleSmall);
 			p.setOpacity(1.);
 		}
 	}
@@ -386,13 +415,13 @@ void NotificationsCount::paintEvent(QPaintEvent *e) {
 		for (int i = 0; i != kMaxNotificationsCount; ++i) {
 			auto opacity = _sampleOpacities[i].value((i < count) ? 1. : 0.);
 			p.setOpacity(opacity);
-			p.drawPixmapLeft(sampleLeft, sampleTop, width(), _notificationSampleSmall);
+			Ui::DrawPixmapLeft(p, sampleLeft, sampleTop, width(), _notificationSampleSmall);
 			sampleTop += st::notificationSampleSize.height() + st::notificationsSampleMargin;
 		}
 		p.setOpacity(1.);
 	} else {
 		p.setOpacity(st::notificationSampleOpacity);
-		p.drawPixmapLeft(sampleLeft, sampleTop, width(), _notificationSampleSmall);
+		Ui::DrawPixmapLeft(p, sampleLeft, sampleTop, width(), _notificationSampleSmall);
 		p.setOpacity(1.);
 	}
 }
@@ -443,8 +472,8 @@ void NotificationsCount::prepareNotificationSampleSmall() {
 	sampleImage.setDevicePixelRatio(style::DevicePixelRatio());
 	sampleImage.fill(st::notificationBg->c);
 	{
-		Painter p(&sampleImage);
-		PainterHighQualityEnabler hq(p);
+		auto p = QPainter(&sampleImage);
+		auto hq = PainterHighQualityEnabler(p);
 
 		p.setPen(Qt::NoPen);
 
@@ -496,7 +525,7 @@ void NotificationsCount::prepareNotificationSampleLarge() {
 	sampleImage.setDevicePixelRatio(style::DevicePixelRatio());
 	sampleImage.fill(st::notificationBg->c);
 	{
-		Painter p(&sampleImage);
+		auto p = QPainter(&sampleImage);
 		p.fillRect(0, 0, w - st::notifyBorderWidth, st::notifyBorderWidth, st::notifyBorder->b);
 		p.fillRect(w - st::notifyBorderWidth, 0, st::notifyBorderWidth, h - st::notifyBorderWidth, st::notifyBorder->b);
 		p.fillRect(st::notifyBorderWidth, h - st::notifyBorderWidth, w - st::notifyBorderWidth, st::notifyBorderWidth, st::notifyBorder->b);
@@ -702,7 +731,7 @@ void NotificationsCount::SampleWidget::hideFast() {
 }
 
 void NotificationsCount::SampleWidget::paintEvent(QPaintEvent *e) {
-	Painter p(this);
+	auto p = QPainter(this);
 	p.drawPixmap(0, 0, _cache);
 }
 
@@ -733,7 +762,7 @@ public:
 	void setPreviewShown(bool shown);
 
 	int resizeGetHeight(int newWidth);
-	void paint(Painter &p, int x, int y);
+	void paint(QPainter &p, int x, int y);
 
 private:
 	int _width = 0;
@@ -795,7 +824,7 @@ int NotifyPreview::resizeGetHeight(int newWidth) {
 	return _height;
 }
 
-void NotifyPreview::paint(Painter &p, int x, int y) {
+void NotifyPreview::paint(QPainter &p, int x, int y) {
 	if (!_width || !_height) {
 		return;
 	}
@@ -808,11 +837,12 @@ void NotifyPreview::paint(Painter &p, int x, int y) {
 		QSize{ st::notifyPreviewUserpicSize, st::notifyPreviewUserpicSize });
 
 	if (_nameShown) {
+		auto hq = PainterHighQualityEnabler(p);
 		const auto r = AyuUserpic::ComputeRadiusF(userpic.width());
 		auto clip = QPainterPath();
 		clip.addRoundedRect(QRectF(userpic), r, r);
 		p.save();
-		p.setClipPath(clip);
+		p.setClipPath(clip, Qt::IntersectClip);
 		_userpic.render(&p, QRectF(userpic));
 		p.restore();
 	} else {
@@ -891,7 +921,7 @@ NotifyViewCheckboxes SetupNotifyViewOptions(
 
 	widget->paintRequest(
 	) | rpl::on_next([=](QRect rect) {
-		Painter p(widget);
+		auto p = QPainter(widget);
 		p.setClipRect(rect);
 		Window::SectionWidget::PaintBackground(
 			p,
@@ -931,51 +961,6 @@ using namespace Builder;
 constexpr auto kDefaultDisplayIndex = -1;
 
 using NotifyView = Core::Settings::NotifyView;
-
-void BuildMultiAccountSection(SectionBuilder &builder) {
-	if (Core::App().domain().accounts().size() < 2) {
-		return;
-	}
-
-	builder.addSubsectionTitle({
-		.id = u"notifications/multi-account"_q,
-		.title = tr::lng_settings_show_from(),
-		.keywords = { u"accounts"_q, u"multiple"_q },
-	});
-
-	const auto fromAll = builder.addButton({
-		.id = u"notifications/accounts"_q,
-		.title = tr::lng_settings_notify_all(),
-		.st = &st::settingsButtonNoIcon,
-		.toggled = rpl::single(Core::App().settings().notifyFromAll()),
-		.keywords = { u"all accounts"_q, u"multiple"_q },
-	});
-
-	if (fromAll) {
-		fromAll->toggledChanges(
-		) | rpl::filter([](bool checked) {
-			return (checked != Core::App().settings().notifyFromAll());
-		}) | rpl::on_next([=](bool checked) {
-			Core::App().settings().setNotifyFromAll(checked);
-			Core::App().saveSettingsDelayed();
-			if (!checked) {
-				auto &notifications = Core::App().notifications();
-				const auto &list = Core::App().domain().accounts();
-				for (const auto &[index, account] : list) {
-					if (account.get() == &Core::App().domain().active()) {
-						continue;
-					} else if (const auto session = account->maybeSession()) {
-						notifications.clearFromSession(session);
-					}
-				}
-			}
-		}, fromAll->lifetime());
-	}
-
-	builder.addSkip();
-	builder.addDividerText(tr::lng_settings_notify_all_about());
-	builder.addSkip();
-}
 
 void BuildGlobalNotificationsSection(SectionBuilder &builder) {
 	builder.addSubsectionTitle({
@@ -1632,7 +1617,7 @@ void BuildSystemIntegrationAndAdvancedSection(SectionBuilder &builder) {
 void BuildNotificationsSectionContent(SectionBuilder &builder) {
 	builder.addSkip(st::settingsPrivacySkip);
 
-	BuildMultiAccountSection(builder);
+	BuildNotificationAccounts(builder);
 	BuildGlobalNotificationsSection(builder);
 	BuildNotifyViewSection(builder);
 	BuildNotifyTypeSection(builder);

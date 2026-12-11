@@ -85,11 +85,12 @@ struct AttachWebViewBot {
 };
 
 struct WebViewSourceButton {
+	QByteArray url;
 	bool simple = false;
 
 	friend inline bool operator==(
-		WebViewSourceButton,
-		WebViewSourceButton) = default;
+		const WebViewSourceButton &,
+		const WebViewSourceButton &) = default;
 };
 
 struct WebViewSourceSwitch {
@@ -228,6 +229,7 @@ struct WebViewContext {
 	std::optional<Api::SendAction> action;
 	bool fullscreen = false;
 	bool maySkipConfirmation = false;
+	bool maySkipVulnerableWarning = false;
 };
 
 struct WebViewDescriptor {
@@ -290,6 +292,9 @@ private:
 	};
 	void show(ShowArgs &&args);
 	void showGame();
+	void applyPendingActivation();
+	[[nodiscard]] bool vulnerableWebViewAllowed() const;
+	[[nodiscard]] bool warnVulnerableWebView();
 	void started(uint64 queryId);
 
 	auto nonPanelPaymentFormFactory(
@@ -326,6 +331,8 @@ private:
 		Ui::BotWebView::SendPreparedMessageRequest request) override;
 	void botRequestChat(
 		Ui::BotWebView::RequestChatRequest request) override;
+	void botShareToStory(
+		Ui::BotWebView::ShareStoryRequest request) override;
 	void botSetEmojiStatus(
 		Ui::BotWebView::SetEmojiStatusRequest request) override;
 	void botDownloadFile(
@@ -333,13 +340,18 @@ private:
 	void botResolveButtonEmoji(
 		Ui::BotWebView::ResolveButtonEmojiRequest request) override;
 	void botVerifyAge(int age) override;
+	void botOpenTermsOfService() override;
 	void botOpenPrivacyPolicy() override;
+	bool botVulnerableWebViewAllowed() override;
+	void botRefusedVulnerableWebView() override;
 	void botClose() override;
 
 	const std::shared_ptr<Ui::Show> _parentShow;
 	const not_null<Main::Session*> _session;
 	const not_null<UserData*> _bot;
 	const WebViewContext _context;
+	// A topic or sublist can be destroyed while the mini app stays open.
+	const base::weak_ptr<Data::Thread> _contextThread;
 	const WebViewButton _button;
 	const WebViewSource _source;
 
@@ -351,6 +363,8 @@ private:
 	MTP::Sender _api;
 
 	std::optional<ShowArgs> _botFullWaitingArgs;
+	bool _vulnerableWebViewConfirmed = false;
+	bool _vulnerableWebViewRefused = false;
 
 	BotAppData *_app = nullptr;
 	QString _appStartParam;
@@ -408,8 +422,6 @@ public:
 	}
 	[[nodiscard]] bool disclaimerAccepted(
 		const AttachWebViewBot &bot) const;
-	[[nodiscard]] bool showMainMenuNewBadge(
-		const AttachWebViewBot &bot) const;
 
 	void removeFromMenu(
 		std::shared_ptr<Ui::Show> show,
@@ -429,7 +441,7 @@ public:
 		not_null<UserData*> bot,
 		Fn<void(AddToMenuResult, PeerTypes supported)> done);
 
-	void close(not_null<WebViewInstance*> instance);
+	bool close(not_null<WebViewInstance*> instance);
 	void closeAll();
 
 	void loadPopularAppBots();

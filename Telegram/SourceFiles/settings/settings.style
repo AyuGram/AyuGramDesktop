@@ -41,6 +41,10 @@ settingsButtonNoIconLocked: SettingsButton(settingsButtonNoIcon) {
 }
 settingsButtonActive: SettingsButton(infoMainButton, settingsButton) {
 }
+settingsStickerPackCreate: SettingsButton(settingsButtonActive) {
+	padding: margins(66px, 10px, 22px, 10px);
+	iconLeft: 22px;
+}
 settingsAttentionButton: SettingsButton(settingsButtonNoIcon) {
 	textFg: attentionButtonFg;
 	textFgOver: attentionButtonFgOver;
@@ -49,8 +53,25 @@ settingsAttentionButtonWithIcon: SettingsButton(settingsButton) {
 	textFg: attentionButtonFg;
 	textFgOver: attentionButtonFgOver;
 }
+settingsFaqKeysLegendIcon: icon {{ "menu/keyboard", menuIconColor }};
+settingsFaqKeysLegendIconOver: icon {{ "menu/keyboard", windowBoldFgOver }};
+settingsFaqKeysLegend: IconButton {
+	width: 40px;
+	height: 40px;
+
+	icon: settingsFaqKeysLegendIcon;
+	iconOver: settingsFaqKeysLegendIconOver;
+	iconPosition: point(6px, 6px);
+
+	ripple: defaultRippleAnimation;
+	rippleAreaPosition: point(0px, 0px);
+	rippleAreaSize: 40px;
+}
 settingsExperimentalTitle: FlatLabel(defaultFlatLabel) {
 	minWidth: 100px;
+}
+settingsExperimentalTitleDisabled: FlatLabel(settingsExperimentalTitle) {
+	textFg: windowSubTextFg;
 }
 settingsExperimentalAbout: FlatLabel(defaultFlatLabel) {
 	textFg: windowSubTextFg;
@@ -97,6 +118,8 @@ settingsUpdate: SettingsButton(infoMainButton, settingsButtonNoIcon) {
 }
 settingsUpdateStatePosition: point(22px, 29px);
 
+settingsAccountNotificationsMuted: icon {{ "settings/account_notifications_muted-9x9", dialogsUnreadBgMuted }};
+
 settingsIconInterfaceScale: icon {{ "settings/interface_scale", settingsIconFg }};
 
 settingsPremiumIconDouble: icon {{ "settings/premium/double", settingsIconFg }};
@@ -108,6 +131,30 @@ settingsIconChatAutomation: icon {
 	{ "chat/ai_star1-20x20", menuIconColor, point(2px, 2px) },
 	{ "chat/ai_star2-20x20", menuIconColor, point(2px, 2px) },
 };
+settingsIconDictation: icon {{ "voice_lock/input_mic_s", menuIconColor }};
+settingsDictationArt: icon {{ "chat/input_record_filled", windowFgActive }};
+settingsDictationHeaderHeight: 168px;
+settingsDictationHeaderFont: font(20px);
+settingsDictationHeaderBlobSize: 160px;
+settingsDictationHeaderBarWidth: 3.;
+settingsDictationHeaderBarStep: 6.;
+settingsDictationHeaderBarMinHeight: 5.;
+settingsDictationHeaderBarMaxHeight: 38.;
+settingsDictationHeaderBarsFade: 43.;
+settingsDictationHeaderBreakDistance: 86.;
+settingsDictationHeaderGravityPull: 16.;
+settingsDictationHeaderGravityReach: 32.;
+settingsDictationHeaderDustTarget: 30.;
+settingsDictationHeaderDustFadeStart: 44.;
+settingsDictationHeaderDustFadeEnd: 34.;
+settingsDictationHeaderDustArriving: 48.;
+settingsDictationHeaderGrainCell: 1.4;
+settingsDictationHeaderTextStart: 30.;
+settingsDictationHeaderSparkRadiusMin: 56.;
+settingsDictationHeaderSparkRadiusMax: 96.;
+settingsDictationHeaderSparkEnd: 36.;
+settingsDictationHeaderStarOuterMin: 2.8;
+settingsDictationHeaderStarOuterMax: 5.6;
 
 settingsStoriesIconOrder: icon {{ "settings/premium/stories_order", premiumButtonBg1 }};
 settingsStoriesIconStealth: icon {{ "menu/stealth", premiumButtonBg1 }};
@@ -166,6 +213,8 @@ settingsNavigationBandSkip: 4px;
 settingsSendType: settingsCheckbox;
 settingsSendTypePadding: margins(22px, 5px, 10px, 5px);
 settingsSendTypeSkip: 5px;
+settingsSendKeyPadding: margins(22px, 5px, 64px, 5px);
+settingsSilentSendTooltipWidth: 220px;
 
 settingsBackgroundThumb: 76px;
 settingsThumbSkip: 16px;
@@ -195,6 +244,7 @@ settingLocalPasscodeError: FlatLabel(changePhoneError) {
 settingLocalPasscodeDescriptionBottomSkip: 15px;
 settingLocalPasscodeIconPadding: margins(0px, 19px, 0px, 5px);
 settingLocalPasscodeButtonPadding: margins(0px, 19px, 0px, 35px);
+settingLocalPasscodeMeterPadding: margins(0px, 8px, 0px, 0px);
 
 settingsInfoPhotoHeight: 162px;
 settingsInfoPhotoSize: 100px;
@@ -517,6 +567,7 @@ settingsNotificationType: SettingsButton(settingsButton) {
 	height: 40px;
 	padding: margins(60px, 4px, 22px, 4px);
 }
+settingsNotificationToggleTextSkip: 6px;
 settingsNotificationTypeDetails: FlatLabel(defaultFlatLabel) {
 	textFg: windowSubTextFg;
 }
@@ -529,6 +580,7 @@ settingsSearchResultNoIcon: SettingsButton(settingsSearchResult) {
 	padding: margins(22px, 4px, 22px, 4px);
 }
 settingsSearchResultDetails: FlatLabel(settingsNotificationTypeDetails) {
+	maxHeight: 20px;
 }
 settingsSearchNoResults: FlatLabel(defaultFlatLabel) {
 	textFg: windowSubTextFg;
@@ -693,6 +745,19 @@ settingsGiftIconEmoji: IconEmoji {
 settingsCreditsButton: SettingsButton(settingsButton) {
 	padding: margins(62px, 8px, 22px, 8px);
 }
+settingsStickerTabsTopSkip: 4px;
+settingsStickersTrending: icon {{ "settings/stickers_trending-24x24", menuIconColor }};
+settingsEmojiCreated: icon {{ "settings/emoji_created-24x24", menuIconColor }};
+settingsEmojiArchived: icon {{ "settings/emoji_archived-24x24", menuIconColor }};
+settingsStickersArchived: icon {{ "settings/stickers_archived", menuIconColor }};
+settingsStickersEmoji: icon {{ "settings/stickers_emoji-24x24", menuIconColor }};
+settingsStickerSuggestionsMenuShift: 3px;
+settingsStickerPackSearchMargins: margins(14px, 8px, 14px, 8px);
+settingsTrendingStickerPackPadding: 14px;
+settingsTrendingEmojiPackMaxCell: 40px;
+settingsTrendingStickerPackMaxCell: 74px;
+settingsTrendingStickerPackCellPadding: 5px;
+
 settingsButtonIconGift: icon {{ "settings/gift", menuIconColor }};
 settingsButtonIconEarn: icon {{ "settings/earn", menuIconColor }};
 
@@ -753,5 +818,15 @@ detailedSettingsButtonStyle: DetailedSettingsButtonStyle {
 	descriptionBottomSkip: 8px;
 	descriptionRightSkip: 4px;
 }
+
+logoutOptionsButtonStyle: DetailedSettingsButtonStyle(detailedSettingsButtonStyle) {
+	iconPadding: 3px;
+	iconForegroundPadding: 2px;
+}
+
+logoutIconAddAccount: icon {{ "logout/add_account-24x24", menuIconColor }};
+logoutIconSetPasscode: icon {{ "logout/set_passcode-24x24", menuIconColor }};
+logoutIconClearCache: icon {{ "logout/clear_cache-24x24", menuIconColor }};
+logoutIconContactSupport: icon {{ "logout/contact_support-24x24", menuIconColor }};
 
 settingsToastStarIcon: icon {{ "toast/star", toastFg }};

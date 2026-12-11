@@ -8,19 +8,19 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/view/media/history_view_media_unwrapped.h"
 
 #include "data/data_session.h"
-#include "history/history.h"
 #include "history/view/media/history_view_ephemeral_plate.h"
 #include "history/view/media/history_view_media_common.h"
 #include "history/view/media/history_view_sticker.h"
-#include "history/view/history_view_element.h"
 #include "history/view/history_view_cursor_state.h"
+#include "history/view/history_view_element.h"
 #include "history/view/history_view_reply.h"
+#include "history/history.h"
 #include "history/history_item.h"
 #include "history/history_item_components.h"
-#include "lottie/lottie_single_player.h"
-#include "ui/cached_round_corners.h"
 #include "ui/chat/chat_style.h"
+#include "ui/cached_round_corners.h"
 #include "ui/painter.h"
+
 #include "styles/style_chat.h"
 
 // AyuGram includes
@@ -147,7 +147,7 @@ QSize UnwrappedMedia::countCurrentSize(int newWidth) {
 	return { newWidth, newHeight };
 }
 
-void UnwrappedMedia::draw(Painter &p, const PaintContext &context) const {
+void UnwrappedMedia::draw(QPainter &p, const PaintContext &context) const {
 	if (width() < st::msgPadding.left() + st::msgPadding.right() + 1) {
 		return;
 	}
@@ -264,7 +264,7 @@ UnwrappedMedia::SurroundingInfo UnwrappedMedia::surroundingInfo(
 }
 
 void UnwrappedMedia::drawSurrounding(
-		Painter &p,
+		QPainter &p,
 		const QRect &inner,
 		const PaintContext &context,
 		const TopicButton *topic,
@@ -339,9 +339,15 @@ void UnwrappedMedia::drawSurrounding(
 			rectx += st::msgReplyPadding.left();
 			recty += st::topicButtonPadding.top();
 			rectw -= st::msgReplyPadding.left() + st::topicButtonPadding.right() + st::topicButtonArrowSkip;
-			p.setTextPalette(st->serviceTextPalette());
-			topic->name.drawElided(p, rectx, recty, rectw);
-			p.restoreTextPalette();
+			topic->name.draw(
+				p,
+				{
+					.position = { rectx, recty },
+					.availableWidth = rectw,
+					.palette = &st->serviceTextPalette(),
+					.paused = context.paused,
+					.elisionLines = 1,
+				});
 
 			const auto &icon = st::topicButtonArrow;
 			icon.paint(
@@ -365,9 +371,17 @@ void UnwrappedMedia::drawSurrounding(
 			const auto textx = rectx + st::msgReplyPadding.left();
 			const auto textw = rectw - st::msgReplyPadding.left() - st::msgReplyPadding.right();
 			if (forwarded) {
-				p.setTextPalette(st->serviceTextPalette());
-				forwarded->text.drawElided(p, textx, recty + st::msgReplyPadding.top(), textw, kMaxForwardedBarLines, style::al_left, 0, -1, 0, surrounding.forwardedBreakEverywhere);
-				p.restoreTextPalette();
+				forwarded->text.draw(
+					p,
+					{
+						.position = QPoint(
+							textx,
+							recty + st::msgReplyPadding.top()),
+						.availableWidth = textw,
+						.palette = &st->serviceTextPalette(),
+						.paused = context.paused,
+						.elisionLines = kMaxForwardedBarLines,
+					});
 
 				const auto skip = std::min(
 					forwarded->text.countHeight(textw),
@@ -375,7 +389,12 @@ void UnwrappedMedia::drawSurrounding(
 				recty += skip;
 			} else if (via) {
 				p.setFont(st::msgDateFont);
-				p.drawTextLeft(textx, recty + st::msgReplyPadding.top(), 2 * textx + textw, via->text);
+				Ui::DrawTextLeft(
+					p,
+					textx,
+					recty + st::msgReplyPadding.top(),
+					2 * textx + textw,
+					via->text);
 
 				const auto skip = st::msgServiceNameFont->height
 					+ (reply ? st::msgReplyPadding.top() : 0);

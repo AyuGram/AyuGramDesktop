@@ -7,25 +7,20 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "info/info_top_bar.h"
 
-#include "dialogs/ui/dialogs_stories_list.h"
-#include "lang/lang_keys.h"
-#include "info/info_wrap_widget.h"
-#include "info/info_controller.h"
-#include "info/profile/info_profile_values.h"
-#include "storage/storage_shared_media.h"
 #include "boxes/delete_messages_box.h"
-#include "boxes/peer_list_controllers.h"
-#include "main/main_session.h"
+#include "dialogs/ui/dialogs_stories_list.h"
+#include "info/profile/info_profile_values.h"
+#include "info/info_controller.h"
+#include "info/info_wrap_widget.h"
+#include "lang/lang_keys.h"
+#include "ui/widgets/fields/input_field.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/labels.h"
-#include "ui/widgets/fields/input_field.h"
-#include "ui/widgets/shadow.h"
+#include "ui/widgets/tooltip.h"
 #include "ui/wrap/fade_wrap.h"
 #include "ui/wrap/padding_wrap.h"
 #include "ui/search_field_controller.h"
-#include "data/data_session.h"
-#include "data/data_channel.h"
-#include "data/data_user.h"
+
 #include "styles/style_dialogs.h"
 #include "styles/style_info.h"
 
@@ -87,6 +82,9 @@ void TopBar::setTitle(TitleDescriptor descriptor) {
 	if (_subtitle) {
 		delete _subtitle;
 	}
+	if (_badge) {
+		delete _badge;
+	}
 	const auto withSubtitle = !!descriptor.subtitle;
 	if (withSubtitle) {
 		_subtitle = Ui::CreateChild<Ui::FadeWrap<Ui::FlatLabel>>(
@@ -118,6 +116,27 @@ void TopBar::setTitle(TitleDescriptor descriptor) {
 	registerToggleControlCallback(_title.data(), [=] {
 		return !selectionMode() && !storiesTitle() && !searchMode();
 	});
+	if (descriptor.badge) {
+		_badge = Ui::CreateChild<Ui::FadeWrap<Ui::FlatLabel>>(
+			this,
+			object_ptr<Ui::FlatLabel>(
+				this,
+				std::move(descriptor.badge),
+				_st.badge),
+			st::infoTopBarScale);
+		_badge->setDuration(st::infoTopBarDuration);
+		_badge->toggle(
+			!selectionMode() && !storiesTitle(),
+			anim::type::instant);
+		registerToggleControlCallback(_badge.data(), [=] {
+			return !selectionMode() && !storiesTitle() && !searchMode();
+		});
+		_badge->setAttribute(Qt::WA_TransparentForMouseEvents);
+		_badge->widthValue(
+		) | rpl::on_next([=] {
+			updateControlsGeometry(width());
+		}, _badge->lifetime());
+	}
 
 	if (_back) {
 		_title->setAttribute(Qt::WA_TransparentForMouseEvents);
@@ -220,7 +239,9 @@ void TopBar::clearSearchField() {
 }
 
 void TopBar::checkBeforeCloseByEscape(Fn<void()> close) {
-	if (_searchModeEnabled) {
+	if (_selectedItems.stickerPacks && selectionMode()) {
+		_selectionActionRequests.fire(SelectionAction::Clear);
+	} else if (_searchModeEnabled) {
 		if (_searchField && !_searchField->empty()) {
 			_searchField->setText({});
 		} else {
@@ -381,6 +402,14 @@ void TopBar::updateDefaultControlsGeometry(int newWidth) {
 		button->moveToRight(right, 0, newWidth);
 		right += button->width();
 	}
+	if (_badge) {
+		right += _st.badgeSkip;
+		_badge->moveToRight(
+			right,
+			(_st.height - _badge->height()) / 2,
+			newWidth);
+		right += _badge->width() + _st.badgeSkip;
+	}
 	if (_back) {
 		_back->setGeometryToLeft(
 			0,
@@ -424,6 +453,10 @@ void TopBar::updateSelectionControlsGeometry(int newWidth) {
 	if (_canDelete) {
 		_delete->moveToRight(right, 0, newWidth);
 		right += _delete->width();
+	}
+	if (_selectedItems.stickerPacks) {
+		_archive->moveToRight(right, 0, newWidth);
+		right += _archive->width();
 	}
 	if (_canToggleStoryPin) {
 		_toggleStoryInProfile->moveToRight(right, 0, newWidth);
@@ -477,40 +510,14 @@ void TopBar::updateStoriesGeometry(int newWidth) {
 void TopBar::paintEvent(QPaintEvent *e) {
 	auto p = QPainter(this);
 
-	auto highlight = _a_highlight.value(_highlight ? 1. : 0.);
-	if (_highlight && !_a_highlight.animating()) {
-		_highlight = false;
-		startHighlightAnimation();
-	}
 	if (!_roundRect) {
-		const auto brush = anim::brush(_st.bg, _st.highlightBg, highlight);
-		p.fillRect(e->rect(), brush);
-	} else if (highlight > 0.) {
-		p.setPen(Qt::NoPen);
-		p.setBrush(anim::brush(_st.bg, _st.highlightBg, highlight));
-		p.drawRoundedRect(
-			rect() + style::margins(0, 0, 0, _st.radius * 2),
-			_st.radius,
-			_st.radius);
+		p.fillRect(e->rect(), _st.bg);
 	} else {
 		_roundRect->paintSomeRounded(
 			p,
 			rect(),
 			RectPart::TopLeft | RectPart::TopRight);
 	}
-}
-
-void TopBar::highlight() {
-	_highlight = true;
-	startHighlightAnimation();
-}
-
-void TopBar::startHighlightAnimation() {
-	_a_highlight.start(
-		[this] { update(); },
-		_highlight ? 0. : 1.,
-		_highlight ? 1. : 0.,
-		_st.highlightDuration);
 }
 
 void TopBar::updateControlsVisibility(anim::type animated) {
@@ -679,7 +686,21 @@ void TopBar::updateSelectionState() {
 		_canUnpinStories ? &_st.storiesUnpin.icon : nullptr,
 		_canUnpinStories ? &_st.storiesUnpin.iconOver : nullptr);
 
+	updatePackSelectionControls();
 	updateSelectionControlsGeometry(width());
+}
+
+void TopBar::updatePackSelectionControls() {
+	const auto &packs = _selectedItems.stickerPacks;
+	const auto sending = packs && packs->sending;
+	_cancelSelection->entity()->setDisabled(sending);
+	_forward->entity()->setDisabled(sending);
+	_delete->entity()->setDisabled(sending);
+	_archive->entity()->setDisabled(sending);
+	const auto share = packs
+		? tr::lng_chat_link_share(tr::now)
+		: tr::lng_context_forward_selected(tr::now);
+	_forward->entity()->setAccessibleName(share);
 }
 
 void TopBar::createSelectionControls() {
@@ -732,8 +753,11 @@ void TopBar::createSelectionControls() {
 		_forward.data(),
 		[this] { return selectionMode() && _canForward; });
 	_forward->setDuration(st::infoTopBarDuration);
-	_forward->entity()->setAccessibleName(
-		tr::lng_context_forward_selected(tr::now));
+	Ui::InstallTooltip(_forward->entity(), [=] {
+		return _selectedItems.stickerPacks
+			? tr::lng_chat_link_share(tr::now)
+			: QString();
+	});
 	_forward->entity()->clicks(
 	) | rpl::map_to(
 		SelectionAction::Forward
@@ -759,6 +783,24 @@ void TopBar::createSelectionControls() {
 		_selectionActionRequests,
 		_cancelSelection->lifetime());
 	_delete->entity()->setVisible(_canDelete);
+
+	_archive = Ui::CreateChild<Ui::FadeWrap<Ui::IconButton>>(
+		this,
+		object_ptr<Ui::IconButton>(this, _st.storiesArchive),
+		st::infoTopBarScale);
+	registerToggleControlCallback(_archive.data(), [=] {
+		return selectionMode() && _selectedItems.stickerPacks.has_value();
+	});
+	_archive->toggle(false, anim::type::instant);
+	_archive->setDuration(st::infoTopBarDuration);
+	const auto archive = tr::lng_archived_add(tr::now);
+	_archive->entity()->setAccessibleName(archive);
+	Ui::InstallTooltip(_archive->entity(), [=] { return archive; });
+	_archive->entity()->clicks() | rpl::map_to(
+		SelectionAction::Archive
+	) | rpl::start_to_stream(
+		_selectionActionRequests,
+		_cancelSelection->lifetime());
 
 	_toggleStoryInProfile = wrap(
 		Ui::CreateChild<Ui::FadeWrap<Ui::IconButton>>(
@@ -811,15 +853,20 @@ void TopBar::createSelectionControls() {
 		_cancelSelection->lifetime());
 	_toggleStoryPin->entity()->setVisible(_canToggleStoryPin);
 
+	updatePackSelectionControls();
 	updateControlsGeometry(width());
 }
 
 bool TopBar::computeCanDelete() const {
-	return ranges::all_of(_selectedItems.list, &SelectedItem::canDelete);
+	return _selectedItems.stickerPacks
+		? _selectedItems.stickerPacks->canRemove
+		: ranges::all_of(_selectedItems.list, &SelectedItem::canDelete);
 }
 
 bool TopBar::computeCanForward() const {
-	return ranges::all_of(_selectedItems.list, &SelectedItem::canForward);
+	return _selectedItems.stickerPacks
+		? _selectedItems.stickerPacks->canShare
+		: ranges::all_of(_selectedItems.list, &SelectedItem::canForward);
 }
 
 bool TopBar::computeCanUnpinStories() const {
@@ -827,9 +874,10 @@ bool TopBar::computeCanUnpinStories() const {
 }
 
 bool TopBar::computeCanToggleStoryPin() const {
-	return ranges::all_of(
-		_selectedItems.list,
-		&SelectedItem::canToggleStoryPin);
+	return !_selectedItems.stickerPacks
+		&& ranges::all_of(
+			_selectedItems.list,
+			&SelectedItem::canToggleStoryPin);
 }
 
 bool TopBar::computeAllStoriesInProfile() const {
@@ -839,11 +887,16 @@ bool TopBar::computeAllStoriesInProfile() const {
 }
 
 Ui::StringWithNumbers TopBar::generateSelectedText() const {
-	return _selectedItems.title(_selectedItems.list.size());
+	const auto count = _selectedItems.stickerPacks
+		? _selectedItems.stickerPacks->count
+		: int(_selectedItems.list.size());
+	return _selectedItems.title(count);
 }
 
 bool TopBar::selectionMode() const {
-	return !_selectedItems.list.empty();
+	return _selectedItems.stickerPacks
+		? (_selectedItems.stickerPacks->count > 0)
+		: !_selectedItems.list.empty();
 }
 
 bool TopBar::storiesTitle() const {
@@ -852,14 +905,6 @@ bool TopBar::storiesTitle() const {
 
 bool TopBar::searchMode() const {
 	return _searchModeAvailable && _searchModeEnabled;
-}
-
-void TopBar::performForward() {
-	_selectionActionRequests.fire(SelectionAction::Forward);
-}
-
-void TopBar::performDelete() {
-	_selectionActionRequests.fire(SelectionAction::Delete);
 }
 
 } // namespace Info

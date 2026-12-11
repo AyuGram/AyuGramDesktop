@@ -201,10 +201,14 @@ dialogsCommunityBadgeLine: 1px;
 
 dialogsTTLBadgeSize: 20px;
 dialogsTTLBadgeInnerMargins: margins(2px, 2px, 2px, 2px);
+dialogsTTLBadgeMinFont: font(7px semibold);
 // Relative to a photo place, not a whole userpic place.
 dialogsTTLBadgeSkip: point(1px, 1px);
 dialogsCommunityHiddenBadgeIcon: icon{{ "community/requests_hidden", premiumButtonFg }};
 dialogsCommunityHiddenBadgePadding: 4px;
+dialogsCommunityJoinedIcon: icon{{ "folders/folder_existing_chats", windowActiveTextFg }};
+dialogsCommunityViewableIcon: icon{{ "poll/filled/filled_poll_view-22x22", windowActiveTextFg }};
+dialogsCommunityRequestableIcon: icon{{ "community/requests_hidden-22x22", windowActiveTextFg }};
 
 dialogsSpeakingStrokeNumerator: 16px;
 dialogsSpeakingDenominator: 8.;
@@ -496,6 +500,119 @@ dialogsMiniPreviewRadius: 2px;
 dialogsMiniPreviewSkip: 2px;
 dialogsMiniPreviewRight: 3px;
 dialogsMiniPlay: icon{{ "dialogs/dialogs_mini_play", videoPlayIconFg }};
+
+newsRowPadding: margins(10px, 8px, 10px, 8px);
+newsRowHeaderSkip: 7px;
+newsRowTextSkip: 4px;
+newsRowThumbSkip: 22px;
+newsRowFadeWidth: 18px;
+newsRowSpoilerBlurBaseRadius: 3px;
+newsRowThumbBg: windowBgRipple;
+newsRowTextPalette: TextPalette(defaultTextPalette) {
+	linkFg: windowFg;
+	monoFg: windowFg;
+	spoilerFg: windowFg;
+}
+newsRowForwardIcon: IconEmoji {
+	icon: icon {{ "mini_forward", windowFg }};
+	padding: margins(0px, 2px, 2px, 0px);
+}
+newsRowTranslateIcon: icon {{ "menu/translate-16x16", dialogsDateFg }};
+newsRowTranslateIconSkip: 3px;
+newsInterestsHeadingFont: semiboldFont;
+newsInterestsPillHeight: 28px;
+newsInterestsPillPadding: margins(10px, 0px, 12px, 0px);
+newsInterestsPillEmojiSkip: 6px;
+newsInterestsPillSkip: 6px;
+newsInterestsPillFont: semiboldFont;
+newsInterestsPillBg: lightButtonBgOver;
+newsInterestsPillFg: lightButtonFg;
+newsInterestsPillBgActive: activeButtonBg;
+newsInterestsPillFgActive: activeButtonFg;
+newsInterestsPillRipple: RippleAnimation(defaultRippleAnimation) {
+	color: lightButtonBgRipple;
+}
+newsInterestsPillRippleActive: activeButtonBgRipple;
+newsInterestsSaveHeight: 34px;
+newsInterestsSavePadding: 17px;
+newsInterestsSaveFont: semiboldFont;
+newsInterestsSaveBg: activeButtonBg;
+newsInterestsSaveBgOver: activeButtonBgOver;
+newsInterestsSaveFg: activeButtonFg;
+newsInterestsSaveRipple: RippleAnimation(defaultRippleAnimation) {
+	color: activeButtonBgRipple;
+}
+newsInterestsSaveBadgeSize: 16px;
+newsInterestsSaveBadgePadding: 4px;
+newsInterestsSaveBadgeFont: font(12px semibold);
+newsInterestsSaveBadgeSkip: 7px;
+newsInterestsSaveBottom: 19px;
+newsTranslateOfferAccept: RoundButton(defaultActiveButton) {
+	width: -24px;
+	height: newsInterestsPillHeight;
+	textTop: 5px;
+	fullRadius: true;
+}
+newsTranslateOfferNotNow: RoundButton(newsTranslateOfferAccept) {
+	textFg: newsInterestsPillFg;
+	textFgOver: newsInterestsPillFg;
+	textBg: newsInterestsPillBg;
+	textBgOver: newsInterestsPillBg;
+	ripple: newsInterestsPillRipple;
+}
+newsTranslateOfferHeading: FlatLabel(defaultFlatLabel) {
+	minWidth: 32px;
+	align: align(top);
+	textFg: dialogsNameFg;
+	style: semiboldTextStyle;
+}
+newsSourcesYes: RoundButton(defaultActiveButton) {
+	width: 68px;
+	height: newsInterestsPillHeight;
+	textTop: 5px;
+	fullRadius: true;
+}
+newsSourcesNo: RoundButton(newsSourcesYes) {
+	textFg: newsInterestsPillFg;
+	textFgOver: newsInterestsPillFg;
+	textBg: newsInterestsPillBg;
+	textBgOver: newsInterestsPillBg;
+	ripple: newsInterestsPillRipple;
+}
+newsSourcesButtonSkip: 9px;
+newsHiddenCardPadding: margins(10px, 10px, 10px, 10px);
+newsHiddenCardRadius: 16px;
+newsHiddenCardBg: windowBgOver;
+newsHiddenCardIcon: icon {{ "menu/stealth", windowSubTextFg }};
+newsHiddenCardIconSkip: newsRowHeaderSkip;
+newsHiddenCardUndo: RoundButton(stickersUndoRemove) {
+	textBg: newsHiddenCardBg;
+	textBgOver: windowBg;
+	radius: roundRadiusLarge;
+}
+newsHiddenCardSkip: 6px;
+newsHiddenCardOptionPadding: margins(10px, 5px, 10px, 5px);
+newsHiddenCardOptionRadius: roundRadiusLarge;
+newsHiddenCardOptionSkip: newsRowHeaderSkip;
+newsHiddenCardOptionBg: windowBg;
+newsHiddenCardOptionBgOver: lightButtonBgOver;
+newsHiddenCardOptionRipple: RippleAnimation(defaultRippleAnimation) {
+	color: lightButtonBgRipple;
+}
+newsHiddenCardCheck: icon {{ "toast/check-36x36", historyPeer2UserpicBg2 }};
+newsHiddenCardCheckSkip: newsRowTextSkip;
+newsSwipeActionWidth: 100px;
+newsSwipeInterestingBg: windowSubTextFgOver;
+newsSwipeInterestingIcon: icon {{ "menu/affiliate_simple", premiumButtonFg }};
+newsSwipeNotInterestedBg: attentionButtonFg;
+newsSwipeNotInterestedIcon: icon {{ "menu/affiliate_simple-flip_vertical-flip_horizontal", premiumButtonFg }};
+newsExpandIcon: icon {{ "top_bar_news_expand-32x32", menuIconFg }};
+newsExpandIconOver: icon {{ "top_bar_news_expand-32x32", menuIconFgOver }};
+newsCollapseIcon: icon {{ "top_bar_news_collapse-32x32", menuIconFg }};
+newsCollapseIconOver: icon {{ "top_bar_news_collapse-32x32", menuIconFgOver }};
+newsSettingsSavedTooltip: ImportantTooltip(defaultImportantTooltip) {
+	arrowSkipMin: 11px;
+}
 
 dialogsUnreadMediaDotEmoji: IconEmoji {
 	icon: icon{{ "dialogs/dialogs_unread_media_dot", dialogsTextFgService }};
@@ -797,6 +914,10 @@ dialogsStoriesListInfo: DialogsStoriesList(dialogsStoriesList) {
 dialogsStoriesListMine: DialogsStoriesList(dialogsStoriesListInfo) {
 	readOpacity: 1.;
 }
+dialogsStoriesAddSize: 18px;
+dialogsStoriesAddLine: 2px;
+dialogsStoriesAddStroke: 2px;
+dialogsStoriesAddHalf: 4px;
 dialogsStoriesTooltip: ImportantTooltip(defaultImportantTooltip) {
 	padding: margins(0px, 0px, 0px, 0px);
 }

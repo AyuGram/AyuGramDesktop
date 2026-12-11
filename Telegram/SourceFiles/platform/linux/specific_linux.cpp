@@ -22,6 +22,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/update_checker.h"
 #include "core/version.h"
 #include "data/data_location.h"
+#include "platform/linux/widget_helper_linux.h"
 #include "window/window_controller.h"
 #include "webview/platform/linux/webview_linux_webkitgtk.h"
 
@@ -39,6 +40,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <xdpopenuri/xdpopenuri.hpp>
 #include <xdprequest/xdprequest.hpp>
 
+#include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <sys/un.h>
@@ -167,55 +169,66 @@ void PortalAutostart(bool enabled, Fn<void(bool)> done) {
 					}
 					commandline.push_back("-autostart");
 
-					interface.call_request_background(
-						base::Platform::XDP::ParentWindowID(parent
-							? parent->windowHandle()
-							: nullptr),
-						GLib::Variant::new_array({
-							GLib::Variant::new_dict_entry(
-								GLib::Variant::new_string("handle_token"),
-								GLib::Variant::new_variant(
-									GLib::Variant::new_string(handleToken))),
-							GLib::Variant::new_dict_entry(
-								GLib::Variant::new_string("reason"),
-								GLib::Variant::new_variant(
-									GLib::Variant::new_string(
-										tr::lng_settings_auto_start(tr::now)
-											.toStdString()))),
-							GLib::Variant::new_dict_entry(
-								GLib::Variant::new_string("autostart"),
-								GLib::Variant::new_variant(
-									GLib::Variant::new_boolean(enabled))),
-							GLib::Variant::new_dict_entry(
-								GLib::Variant::new_string("commandline"),
-								GLib::Variant::new_variant(
-									GLib::Variant::new_strv(commandline))),
-							GLib::Variant::new_dict_entry(
-								GLib::Variant::new_string("dbus-activatable"),
-								GLib::Variant::new_variant(
-									GLib::Variant::new_boolean(false))),
-						}),
-						[=](GObject::Object, Gio::AsyncResult res) mutable {
-							auto &sandbox = Core::Sandbox::Instance();
-							sandbox.customEnterFromEventLoop([&] {
-								const auto result =
-									interface.call_request_background_finish(
-										res);
+					const auto finish = [=](
+							GObject::Object,
+							Gio::AsyncResult res) mutable {
+						auto &sandbox = Core::Sandbox::Instance();
+						sandbox.customEnterFromEventLoop([&] {
+							const auto result =
+								interface.call_request_background_finish(res);
 
-								if (!result) {
-									if (done) {
-										const auto &error = result.error();
-										Gio::DBusErrorNS_::strip_remote_error(
-											error);
-										LOG(("Portal Autostart Error: %1").arg(
-											error.message_().c_str()));
-										done(false);
-									}
-
-									request.disconnect(*signalId);
+							if (!result) {
+								if (done) {
+									const auto &error = result.error();
+									Gio::DBusErrorNS_::strip_remote_error(
+										error);
+									LOG(("Portal Autostart Error: %1").arg(
+										error.message_().c_str()));
+									done(false);
 								}
-							});
+
+								request.disconnect(*signalId);
+							}
 						});
+					};
+
+					const auto parentWindow = parent
+						? parent->windowHandle()
+						: nullptr;
+
+					base::Platform::XDP::ParentWindowID(parentWindow, [=](
+							std::string parentWindowId) mutable {
+						interface.call_request_background(
+							parentWindowId,
+							GLib::Variant::new_array({
+								GLib::Variant::new_dict_entry(
+									GLib::Variant::new_string("handle_token"),
+									GLib::Variant::new_variant(
+										GLib::Variant::new_string(
+											handleToken))),
+								GLib::Variant::new_dict_entry(
+									GLib::Variant::new_string("reason"),
+									GLib::Variant::new_variant(
+										GLib::Variant::new_string(
+											tr::lng_settings_auto_start(
+												tr::now).toStdString()))),
+								GLib::Variant::new_dict_entry(
+									GLib::Variant::new_string("autostart"),
+									GLib::Variant::new_variant(
+										GLib::Variant::new_boolean(enabled))),
+								GLib::Variant::new_dict_entry(
+									GLib::Variant::new_string("commandline"),
+									GLib::Variant::new_variant(
+										GLib::Variant::new_strv(
+											commandline))),
+								GLib::Variant::new_dict_entry(
+									GLib::Variant::new_string(
+										"dbus-activatable"),
+									GLib::Variant::new_variant(
+										GLib::Variant::new_boolean(false))),
+							}),
+							finish);
+					});
 				});
 		});
 }
@@ -505,13 +518,15 @@ void InstallLauncher() {
 	};
 
 	for (const auto &icon : monochromeIcons) {
+		const auto target = symbolicIcons
+			+ ApplicationIconName()
+			+ (!icon.isEmpty() ? u"-"_q + icon : QString())
+			+ u"-symbolic.svg"_q;
+		QFile::remove(target);
 		QFile::copy(
 			u":/gui/icons/tray/monochrome%1.svg"_q.arg(
 				!icon.isEmpty() ? u"_"_q + icon : QString()),
-			symbolicIcons
-				+ ApplicationIconName()
-				+ (!icon.isEmpty() ? u"-"_q + icon : QString())
-				+ u"-symbolic.svg"_q);
+			target);
 	}
 
 	QProcess::execute("update-desktop-database", {
@@ -579,6 +594,13 @@ void PortalCheckScheme(
 		});
 }
 
+[[nodiscard]] QByteArray ReadCpuFile(const QString &path) {
+	auto file = QFile(path);
+	return file.open(QIODevice::ReadOnly)
+		? file.readAll().trimmed()
+		: QByteArray();
+}
+
 } // namespace
 
 namespace Platform {
@@ -603,6 +625,31 @@ QString SingleInstanceLocalServerName(const QString &hash) {
 		+ '-'
 		+ QCoreApplication::applicationName();
 #endif // !Q_OS_LINUX || Qt < 6.2.0
+}
+
+// WHY: abstract sockets have no file permissions, and another user can
+// bind a predictable socket path first, so both endpoints must verify
+// their peer before exchanging single-instance records.
+bool LocalSocketPeerAllowed(qintptr descriptor) {
+#ifdef Q_OS_LINUX
+	auto credentials = ucred();
+	auto size = socklen_t(sizeof(credentials));
+	return (descriptor >= 0)
+		&& !getsockopt(
+			int(descriptor),
+			SOL_SOCKET,
+			SO_PEERCRED,
+			&credentials,
+			&size)
+		&& (size == sizeof(credentials))
+		&& (credentials.uid == geteuid());
+#else // Q_OS_LINUX
+	auto uid = uid_t();
+	auto gid = gid_t();
+	return (descriptor >= 0)
+		&& !getpeereid(int(descriptor), &uid, &gid)
+		&& (uid == geteuid());
+#endif // !Q_OS_LINUX
 }
 
 #if QT_VERSION < QT_VERSION_CHECK(6, 5, 0)
@@ -726,6 +773,8 @@ int psFixPrevious() {
 namespace Platform {
 
 void start() {
+	WidgetHelper::Hold();
+
 	QGuiApplication::setDesktopFileName([&] {
 		if (KSandbox::isFlatpak()) {
 			return qEnvironmentVariable("FLATPAK_ID");
@@ -857,6 +906,65 @@ QString ApplicationIconName() {
 	return Result;
 }
 
+QString LocalizedCurrencyName(
+		const QString &currency,
+		const QString &languageId) {
+	return QString();
+}
+
+CoreCounts CountCores() {
+	struct Speed {
+		int64 capacity = 0;
+		int64 frequency = 0;
+	};
+	const auto root = u"/sys/devices/system/cpu/"_q;
+	const auto cpus = QDir(root).entryList(
+		{ u"cpu[0-9]*"_q },
+		QDir::Dirs | QDir::NoDotAndDotDot);
+	auto cores = base::flat_map<QByteArray, Speed>();
+	for (const auto &cpu : cpus) {
+		const auto path = root + cpu + u'/';
+		if (ReadCpuFile(path + u"online"_q) == "0") {
+			continue;
+		}
+		auto core = ReadCpuFile(path + u"topology/core_cpus_list"_q);
+		if (core.isEmpty()) {
+			core = ReadCpuFile(path + u"topology/thread_siblings_list"_q);
+		}
+		if (core.isEmpty()) {
+			return {};
+		}
+		auto &known = cores[core];
+		known.capacity = std::max(
+			known.capacity,
+			ReadCpuFile(path + u"cpu_capacity"_q).toLongLong());
+		known.frequency = std::max(
+			known.frequency,
+			ReadCpuFile(path + u"cpufreq/cpuinfo_max_freq"_q).toLongLong());
+	}
+	const auto count = [&](int64 Speed::*field) {
+		auto fastest = int64();
+		for (const auto &[core, speed] : cores) {
+			if (speed.*field <= 0) {
+				return 0;
+			}
+			fastest = std::max(fastest, speed.*field);
+		}
+		return int(ranges::count_if(cores, [&](const auto &entry) {
+			return (entry.second.*field * 10 >= fastest * 9);
+		}));
+	};
+	const auto capacity = count(&Speed::capacity);
+	return {
+		.physical = int(cores.size()),
+		.performance = capacity ? capacity : count(&Speed::frequency),
+	};
+}
+
+std::vector<QString> KeyboardLanguages() {
+	return {};
+}
+
 void LaunchMaps(const Data::LocationPoint &point, Fn<void()> fail) {
 	const auto url = QUrl(
 		u"geo:%1,%2"_q.arg(point.latAsString(), point.lonAsString()));
@@ -893,43 +1001,49 @@ void psSendToMenu(bool send, bool silent) {
 }
 
 bool linuxMoveFile(const char *from, const char *to) {
-	FILE *ffrom = fopen(from, "rb"), *fto = fopen(to, "wb");
+	auto ffrom = std::unique_ptr<FILE, int(*)(FILE*)>(
+		fopen(from, "rb"),
+		fclose);
 	if (!ffrom) {
-		if (fto) fclose(fto);
 		return false;
 	}
+	auto fto = std::unique_ptr<FILE, int(*)(FILE*)>(
+		fopen(to, "wb"),
+		fclose);
 	if (!fto) {
-		fclose(ffrom);
 		return false;
 	}
 	static const int BufSize = 65536;
 	char buf[BufSize];
-	while (size_t size = fread(buf, 1, BufSize, ffrom)) {
-		fwrite(buf, 1, size, fto);
+	while (const auto size = fread(buf, 1, BufSize, ffrom.get())) {
+		if (fwrite(buf, 1, size, fto.get()) != size) {
+			return false;
+		}
+	}
+	if (ferror(ffrom.get())
+		|| ferror(fto.get())
+		|| fflush(fto.get()) != 0) {
+		return false;
 	}
 
-	struct stat fst; // from http://stackoverflow.com/questions/5486774/keeping-fileowner-and-permissions-after-copying-file-in-c
-	//let's say this wont fail since you already worked OK on that fp
-	if (fstat(fileno(ffrom), &fst) != 0) {
-		fclose(ffrom);
-		fclose(fto);
+	struct stat fst = {}; // from http://stackoverflow.com/questions/5486774/keeping-fileowner-and-permissions-after-copying-file-in-c
+	if (fstat(fileno(ffrom.get()), &fst) != 0) {
 		return false;
 	}
 	//update to the same uid/gid
-	if (fchown(fileno(fto), fst.st_uid, fst.st_gid) != 0) {
-		fclose(ffrom);
-		fclose(fto);
+	if (fchown(fileno(fto.get()), fst.st_uid, fst.st_gid) != 0) {
 		return false;
 	}
 	//update the permissions
-	if (fchmod(fileno(fto), fst.st_mode) != 0) {
-		fclose(ffrom);
-		fclose(fto);
+	if (fchmod(fileno(fto.get()), fst.st_mode) != 0) {
 		return false;
 	}
 
-	fclose(ffrom);
-	fclose(fto);
+	const auto fromClosed = (fclose(ffrom.release()) == 0);
+	const auto toClosed = (fclose(fto.release()) == 0);
+	if (!fromClosed || !toClosed) {
+		return false;
+	}
 
 	if (unlink(from)) {
 		return false;

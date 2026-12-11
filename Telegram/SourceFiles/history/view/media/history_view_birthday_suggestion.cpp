@@ -17,7 +17,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_session.h"
 #include "data/data_star_gift.h"
 #include "history/view/media/history_view_media_generic.h"
-#include "history/view/media/history_view_premium_gift.h"
 #include "history/view/media/history_view_unique_gift.h"
 #include "history/view/history_view_cursor_state.h"
 #include "history/view/history_view_element.h"
@@ -28,15 +27,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_session.h"
 #include "settings/settings_credits_graphics.h"
 #include "ui/chat/chat_style.h"
-#include "ui/effects/premium_stars_colored.h"
-#include "ui/effects/ripple_animation.h"
-#include "ui/layers/generic_box.h"
-#include "ui/text/text_utilities.h"
-#include "ui/painter.h"
 #include "ui/power_saving.h"
-#include "ui/rect.h"
 #include "window/window_session_controller.h"
+
 #include "styles/style_chat.h"
+
+#include <QtGui/QPainter>
 
 namespace HistoryView {
 
@@ -87,7 +83,7 @@ namespace HistoryView {
 			(isSelf
 				? st::birthdaySuggestTableLastPadding
 				: st::birthdaySuggestTablePadding)));
-		if (!isSelf) {
+		if (!isSelf && (parent->context() != Context::MediaEditor)) {
 			auto link = std::make_shared<LambdaClickHandler>([=](
 					ClickContext context) {
 				Core::App().openInternalUrl(
@@ -124,7 +120,7 @@ BirthdayTable::BirthdayTable(Data::Birthday birthday, QMargins margins)
 }
 
 void BirthdayTable::draw(
-		Painter &p,
+		QPainter &p,
 		not_null<const MediaGeneric*> owner,
 		const PaintContext &context,
 		int outerWidth) const {

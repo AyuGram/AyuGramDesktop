@@ -11,6 +11,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/view/media/history_view_service_box.h"
 #include "history/view/media/history_view_sticker.h"
 
+class QPainter;
 class Image;
 struct HistoryMessageSuggestion;
 
@@ -33,7 +34,7 @@ public:
 		int serviceWidth = 0);
 	~ThemeDocument();
 
-	void draw(Painter &p, const PaintContext &context) const override;
+	void draw(QPainter &p, const PaintContext &context) const override;
 	TextState textState(QPoint point, StateRequest request) const override;
 
 	DocumentData *getDocument() const override {
@@ -105,7 +106,7 @@ public:
 	TextWithEntities subtitle() override;
 	rpl::producer<QString> button() override;
 	void draw(
-		Painter &p,
+		QPainter &p,
 		const PaintContext &context,
 		const QRect &geometry) override;
 	ClickHandlerPtr createViewLink() override;
@@ -148,11 +149,13 @@ public:
 	TextWithEntities subtitle() override;
 	rpl::producer<QString> button() override;
 	int buttonSkip() override;
+	std::optional<Ui::Premium::MiniStarsType> buttonMinistars() override;
 	void draw(
-		Painter &p,
+		QPainter &p,
 		const PaintContext &context,
 		const QRect &geometry) override;
 	ClickHandlerPtr createViewLink() override;
+	ClickHandlerPtr createButtonLink() override;
 
 	rpl::producer<> changes() override;
 
@@ -172,13 +175,21 @@ private:
 		not_null<const HistoryMessageSuggestion*> suggestion,
 		bool expired);
 	void clearKeyboard();
+	void paintOnchainOfferRibbon(QPainter &p, const QRect &geometry);
+	void armOnchainOfferTick();
+	void removeButton();
 
 	const not_null<Element*> _parent;
 	const Data::GiftCode &_data;
 	std::unique_ptr<Ui::Text::CustomEmoji> _patternEmoji;
 	QImage _backgroundCache;
 	base::flat_map<float64, QImage> _patternCache;
+	QImage _ribbonCache;
+	QString _ribbonText;
 	bool _backroundPatterned = false;
+	bool _review = false;
+	bool _withdraw = false;
+	TimeId _shownLeft = 0;
 	mutable std::optional<Sticker> _sticker;
 	rpl::event_stream<> _changes;
 	base::Timer _changeTimer;

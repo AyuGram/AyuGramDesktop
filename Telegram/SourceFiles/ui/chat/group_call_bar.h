@@ -7,12 +7,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
-#include "ui/wrap/slide_wrap.h"
-#include "ui/effects/animations.h"
 #include "base/object_ptr.h"
 #include "base/timer.h"
+#include "ui/effects/animations.h"
+#include "ui/wrap/slide_wrap.h"
 
-class Painter;
+class QPainter;
 
 namespace Ui {
 
@@ -94,9 +94,9 @@ private:
 	void updateUserpics();
 	void setupInner();
 	void setupRightButton(not_null<RoundButton*> button);
-	void paint(Painter &p);
-	void paintTitleAndStatus(Painter &p);
-	void paintUserpics(Painter &p);
+	void paint(QPainter &p);
+	void paintTitleAndStatus(QPainter &p);
+	void paintUserpics(QPainter &p);
 
 	SlideWrap<> _wrap;
 	not_null<RpWidget*> _inner;

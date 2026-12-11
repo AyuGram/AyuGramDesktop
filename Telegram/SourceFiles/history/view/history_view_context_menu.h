@@ -59,11 +59,25 @@ base::unique_qptr<Ui::PopupMenu> FillContextMenu(
 	not_null<ListWidget*> list,
 	const ContextMenuRequest &request);
 
+void PopupAtHighlightedMessage(
+	not_null<Ui::PopupMenu*> menu,
+	not_null<QWidget*> list,
+	QRect messageBounds,
+	bool rightAligned,
+	std::optional<int> reactionTop = std::nullopt);
+
 void InsertPollHiddenResultsLabel(not_null<Ui::PopupMenu*> menu);
 void InsertPollVoteRestrictionsLabel(
 	not_null<Ui::PopupMenu*> menu,
 	not_null<HistoryItem*> item,
 	not_null<PollData*> poll);
+
+void AddPostLinkAction(
+	not_null<Ui::PopupMenu*> menu,
+	not_null<Window::SessionController*> controller,
+	not_null<HistoryItem*> item,
+	Context context,
+	Fn<void()> copied = nullptr);
 
 void CopyPostLink(
 	not_null<Window::SessionController*> controller,
@@ -101,6 +115,10 @@ void AddPollActions(
 	not_null<Window::SessionController*> controller,
 	bool skipRetractVote = false,
 	bool skipViewStats = false);
+void AddGiftMessageAction(
+	not_null<Ui::PopupMenu*> menu,
+	not_null<HistoryItem*> item,
+	not_null<Window::SessionController*> controller);
 void AddSaveSoundForNotifications(
 	not_null<Ui::PopupMenu*> menu,
 	not_null<HistoryItem*> item,
@@ -137,7 +155,6 @@ void AddCopyFilename(
 enum class EmojiPacksSource {
 	Message,
 	Reaction,
-	Reactions,
 	Tag,
 	PollOption,
 };

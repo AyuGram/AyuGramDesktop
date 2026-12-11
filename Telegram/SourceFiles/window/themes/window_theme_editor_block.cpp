@@ -12,9 +12,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "lang/lang_keys.h"
 #include "ui/effects/ripple_animation.h"
 #include "ui/layers/generic_box.h"
-#include "ui/painter.h"
 #include "ui/widgets/color_editor.h"
 #include "ui/widgets/shadow.h"
+#include "ui/painter.h"
+
 #include "styles/style_widgets.h"
 #include "styles/style_window.h"
 
@@ -689,7 +690,7 @@ void EditorBlock::leaveEventHook(QEvent *e) {
 }
 
 void EditorBlock::paintEvent(QPaintEvent *e) {
-	Painter p(this);
+	auto p = QPainter(this);
 
 	auto clip = e->rect();
 	if (_data.empty()) {
@@ -710,7 +711,7 @@ void EditorBlock::paintEvent(QPaintEvent *e) {
 	});
 }
 
-void EditorBlock::paintRow(Painter &p, int index, const Row &row) {
+void EditorBlock::paintRow(QPainter &p, int index, const Row &row) {
 	auto rowTop = row.top() + st::themeEditorMargin.top();
 
 	auto rect = QRect(0, row.top(), width(), row.height());
@@ -736,12 +737,25 @@ void EditorBlock::paintRow(Painter &p, int index, const Row &row) {
 
 	p.setFont(st::themeEditorNameFont);
 	p.setPen(active ? st::dialogsNameFgActive : selected ? st::dialogsNameFgOver : st::dialogsNameFg);
-	p.drawTextLeft(st::themeEditorMargin.left(), rowTop, width(), st::themeEditorNameFont->elided(row.name(), nameWidth));
+	Ui::DrawTextLeft(
+		p,
+		st::themeEditorMargin.left(),
+		rowTop,
+		width(),
+		st::themeEditorNameFont->elided(row.name(), nameWidth));
 
 	if (!row.copyOf().isEmpty()) {
 		auto copyTop = rowTop + st::themeEditorNameFont->height;
 		p.setFont(st::themeEditorCopyNameFont);
-		p.drawTextLeft(st::themeEditorMargin.left(), copyTop, width(), st::themeEditorCopyNameFont->elided("= " + row.copyOf(), nameWidth));
+		const auto copyName = st::themeEditorCopyNameFont->elided(
+			"= " + row.copyOf(),
+			nameWidth);
+		Ui::DrawTextLeft(
+			p,
+			st::themeEditorMargin.left(),
+			copyTop,
+			width(),
+			copyName);
 	}
 
 	if (!row.descriptionText().isEmpty()) {

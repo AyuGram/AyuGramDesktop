@@ -7,21 +7,23 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "core/external_control.h"
 
+#include "base/random.h"
+#include "boxes/connection_box.h"
+#include "boxes/stacked_box_actions.h"
 #include "core/application.h"
 #include "core/core_settings.h"
-#include "boxes/connection_box.h"
 #include "main/main_domain.h"
 #include "storage/localstorage.h"
 #include "storage/storage_domain.h"
-#include "window/themes/window_theme.h"
-#include "window/window_controller.h"
 #include "ui/layers/generic_box.h"
 #include "ui/text/text_utilities.h"
 #include "ui/toast/toast.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/labels.h"
 #include "ui/vertical_list.h"
-#include "base/random.h"
+#include "window/themes/window_theme.h"
+#include "window/window_controller.h"
+
 #include "styles/style_boxes.h"
 #include "styles/style_layers.h"
 #include "styles/style_widgets.h"
@@ -76,19 +78,12 @@ void FillAutomationConfirmBox(
 	}
 
 	const auto content = box->verticalLayout();
+	Ui::AddSkip(content);
+	auto actions = Ui::StackedBoxActions(box, st::localAutomationBox);
 	for (const auto &entry : entries) {
-		Ui::AddSkip(content);
-		const auto button = content->add(
-			object_ptr<Ui::RoundButton>(
-				content,
-				rpl::single(entry.text),
-				st::defaultLightButton),
-			st::boxRowPadding,
-			style::al_justify);
-		button->setFullRadius(true);
+		const auto button = actions.add(rpl::single(entry.text));
 		button->setClickedCallback(entry.callback);
 	}
-	box->setStyle(st::localAutomationBox);
 }
 
 void RequestEnableAutomation() {
@@ -109,9 +104,11 @@ void RequestEnableAutomation() {
 			u"Just to be sure — confirm once more to enable local "
 			u"automation."_q,
 			[=] {
-				Core::App().settings().writePref<bool>(
-					kAutomationKey,
-					true);
+				if (!Core::App().passcodeLocked()) {
+					Core::App().settings().writePref<bool>(
+						kAutomationKey,
+						true);
+				}
 				box->closeBox();
 			});
 	};
@@ -127,7 +124,9 @@ void RequestEnableAutomation() {
 			u"user account can control the app."_q,
 			[=] {
 				box->closeBox();
-				show->showBox(Box(second));
+				if (!Core::App().passcodeLocked()) {
+					show->showBox(Box(second));
+				}
 			});
 	};
 	show->show(Box(first));
@@ -223,6 +222,7 @@ void RequestEnableAutomation() {
 }
 
 [[nodiscard]] QByteArray HandleLock() {
+	// Match the shortcut's verified lock availability.
 	if (!App().domain().local().hasLocalPasscode()) {
 		return Error(u"no local passcode set"_q);
 	}
@@ -591,6 +591,9 @@ QByteArray HandleExternalControl(const QString &command) {
 	if (!IsAppLaunched()) {
 		return Error(u"application is not launched"_q);
 	} else if (!AutomationEnabled()) {
+		if (App().passcodeLocked()) {
+			return Error(u"application is locked"_q);
+		}
 		RequestEnableAutomation();
 		return Error(u"local automation is disabled — confirm in the "
 			u"Telegram window to enable"_q);

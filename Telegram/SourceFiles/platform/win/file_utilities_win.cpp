@@ -18,6 +18,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include <QtWidgets/QFileDialog>
 #include <QtGui/QDesktopServices>
+#include <QtGui/QWindow>
 #include <QtCore/QSettings>
 #include <QtCore/QStandardPaths>
 
@@ -182,13 +183,13 @@ bool UnsafeShowOpenWithDropdown(const QString &filepath) {
 
 	auto result = false;
 	std::vector<OpenWithApp> handlers;
-	IShellItem* pItem = nullptr;
+	auto pItem = (IShellItem*)nullptr;
 	if (SUCCEEDED(Dlls::SHCreateItemFromParsingName(wstringPath.c_str(), nullptr, IID_PPV_ARGS(&pItem)))) {
-		IEnumAssocHandlers *assocHandlers = nullptr;
+		auto assocHandlers = (IEnumAssocHandlers*)nullptr;
 		if (SUCCEEDED(pItem->BindToHandler(nullptr, BHID_EnumAssocHandlers, IID_PPV_ARGS(&assocHandlers)))) {
 			HRESULT hr = S_FALSE;
 			do {
-				IAssocHandler *handler = nullptr;
+				auto handler = (IAssocHandler*)nullptr;
 				ULONG ulFetched = 0;
 				hr = assocHandlers->Next(1, &handler, &ulFetched);
 				if (FAILED(hr) || hr == S_FALSE || !ulFetched) break;
@@ -392,7 +393,13 @@ bool Get(
 	// that forced file icon and maybe other properties being resolved and this was
 	// a blocking operation.
 	auto helperPath = cDialogHelperPathFinal();
-	QFileDialog dialog(parent, caption, helperPath, filter);
+	// A child of parent would be deleted if that window closes in exec().
+	QFileDialog dialog(nullptr, caption, helperPath, filter);
+	if (parent) {
+		dialog.createWinId();
+		dialog.windowHandle()->setTransientParent(
+			parent->window()->windowHandle());
+	}
 
 	dialog.setModal(true);
 	if (type == Type::ReadFile || type == Type::ReadFiles) {

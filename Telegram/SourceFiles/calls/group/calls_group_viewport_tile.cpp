@@ -8,11 +8,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "calls/group/calls_group_viewport_tile.h"
 
 #include "calls/group/calls_group_members_row.h"
-#include "webrtc/webrtc_video_track.h"
 #include "lang/lang_keys.h"
-#include "ui/round_rect.h"
-#include "ui/painter.h"
 #include "ui/effects/cross_line.h"
+#include "ui/painter.h"
+#include "ui/round_rect.h"
+#include "webrtc/webrtc_video_track.h"
+
 #include "styles/style_calls.h"
 
 #include <QtGui/QOpenGLFunctions>
@@ -30,12 +31,14 @@ Viewport::VideoTile::VideoTile(
 	rpl::producer<QSize> trackSize,
 	rpl::producer<bool> pinned,
 	Fn<void()> update,
-	bool self)
+	bool self,
+	bool shown)
 : _endpoint(endpoint)
 , _update(std::move(update))
 , _track(std::move(track))
 , _peer(_track.row->peer())
 , _trackSize(std::move(trackSize))
+, _hasPlaceholder(shown)
 , _rtmp(endpoint.rtmp())
 , _self(self) {
 	Expects(_track.track != nullptr);
@@ -45,7 +48,7 @@ Viewport::VideoTile::VideoTile(
 	) | rpl::filter(
 		_1 == Webrtc::VideoState::Paused
 	) | rpl::take(1) | rpl::on_next([=] {
-		_wasPaused = true;
+		_hasPlaceholder = true;
 	}, _lifetime);
 
 	setup(std::move(pinned));
@@ -86,7 +89,7 @@ QSize Viewport::VideoTile::trackOrUserpicSize() const {
 	if (const auto size = trackSize(); !size.isEmpty()) {
 		return size;
 	}
-	return _wasPaused ? PausedVideoSize() : QSize();
+	return _hasPlaceholder ? PausedVideoSize() : QSize();
 }
 
 bool Viewport::VideoTile::screencast() const {
@@ -149,7 +152,7 @@ QSize Viewport::VideoTile::PinInnerSize(bool pinned) {
 }
 
 void Viewport::VideoTile::PaintPinButton(
-		Painter &p,
+		QPainter &p,
 		bool pinned,
 		int x,
 		int y,
@@ -165,7 +168,8 @@ void Viewport::VideoTile::PaintPinButton(
 		pinned ? 1. : 0.);
 	p.setPen(st::groupCallVideoTextFg);
 	p.setFont(st::semiboldFont);
-	p.drawTextLeft(
+	Ui::DrawTextLeft(
+		p,
 		(x
 			+ st.pinPadding.left()
 			+ st::groupCallVideoTile.pin.icon.width()
@@ -197,7 +201,7 @@ QSize Viewport::VideoTile::BackInnerSize() {
 }
 
 void Viewport::VideoTile::PaintBackButton(
-		Painter &p,
+		QPainter &p,
 		int x,
 		int y,
 		int outerWidth,
@@ -211,7 +215,8 @@ void Viewport::VideoTile::PaintBackButton(
 		outerWidth);
 	p.setPen(st::groupCallVideoTextFg);
 	p.setFont(st::semiboldFont);
-	p.drawTextLeft(
+	Ui::DrawTextLeft(
+		p,
 		(x
 			+ st.pinPadding.left()
 			+ st::groupCallVideoTile.pin.icon.width()

@@ -122,6 +122,8 @@ channelEarnCurrencyLearnMargins: margins(0px, 2px, 0px, 0px);
 
 sponsoredAboutTitleIcon: icon {{ "sponsored/large_about", activeButtonFg }};
 sponsoredAboutPrivacyIcon: icon {{ "sponsored/privacy_about", boxTextFg }};
+sponsoredAboutTargetIcon: icon {{ "sponsored/ads_target-24x24", boxTextFg }};
+sponsoredAboutLaunchIcon: icon {{ "sponsored/ads_launch-24x24", boxTextFg }};
 sponsoredAboutRemoveIcon: icon {{ "sponsored/remove_about", boxTextFg }};
 sponsoredAboutSplitIcon: icon {{ "sponsored/revenue_split", boxTextFg }};
 
@@ -136,7 +138,7 @@ sponsoredReportLabel: FlatLabel(defaultFlatLabel) {
 
 botEarnInputField: InputField(defaultInputField) {
 	textMargins: margins(23px, 28px, 0px, 4px);
-	placeholderMargins: margins(-23px, 0px, 0px, 0px);
+	placeholderShiftLeft: -23px;
 	width: 100px;
 	heightMax: 55px;
 }

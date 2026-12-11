@@ -1,0 +1,43 @@
+/*
+This file is part of Telegram Desktop,
+the official desktop application for the Telegram messaging service.
+
+For license and copyright information please follow this link:
+https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
+*/
+using "ui/layers/layers.style";
+
+historySettingsPreviewOpen: icon {{ "menu/settings_preview", boxTitleCloseFg }};
+historySettingsPreviewOpenOver: icon {{ "menu/settings_preview", boxTitleCloseFgOver }};
+
+historySettingsPreviewShadow: BoxShadow(defaultBoxShadow) {
+	blurRadius: 14px;
+	offset: point(0px, 1px);
+}
+
+historyPreviewTooltipPaddingY: 5px;
+historyPreviewTooltipArrowSize: 7px;
+historyPreviewRevealShift: 5px;
+historySettingsPreviewButton: IconButton(boxTitleClose) {
+	width: 24px;
+	height: 24px;
+	rippleAreaPosition: point(0px, 0px);
+	rippleAreaSize: 24px;
+}
+historySettingsPreviewTitle: FlatLabel(defaultSubsectionTitle) {
+	minWidth: 0px;
+	maxHeight: 20px;
+}
+historySettingsPreviewMaxWidth: 248px;
+historySettingsPreviewRowTopSkip: 4px;
+historySettingsPreviewInset: 8px;
+historySettingsPreviewActionsGap: 4px;
+historySettingsPreviewTitleOffset: 2px;
+historySettingsPreviewAnchorGap: 7px;
+
+historyVersionPreviewButton: IconButton(boxTitleClose) {
+	width: 36px;
+	height: 36px;
+	rippleAreaPosition: point(0px, 0px);
+	rippleAreaSize: 36px;
+}

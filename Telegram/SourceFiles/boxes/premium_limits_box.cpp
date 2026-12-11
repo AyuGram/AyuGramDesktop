@@ -7,36 +7,35 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "boxes/premium_limits_box.h"
 
-#include "ui/boxes/confirm_box.h"
-#include "ui/controls/peer_list_dummy.h"
-#include "ui/effects/premium_bubble.h"
-#include "ui/effects/premium_graphics.h"
-#include "ui/widgets/checkbox.h"
-#include "ui/wrap/padding_wrap.h"
-#include "ui/text/text_utilities.h"
-#include "ui/vertical_list.h"
-#include "main/main_session.h"
-#include "main/main_account.h"
-#include "main/main_domain.h"
-#include "boxes/peer_list_controllers.h"
+#include "apiwrap.h"
+#include "base/unixtime.h"
 #include "boxes/peers/prepare_short_info_box.h" // PrepareShortInfoBox
-#include "window/window_session_controller.h"
-#include "data/data_chat_filters.h"
-#include "data/data_user.h"
+#include "boxes/peer_list_controllers.h"
 #include "data/data_channel.h"
+#include "data/data_chat_filters.h"
+#include "data/data_folder.h"
 #include "data/data_forum.h"
+#include "data/data_premium_limits.h"
 #include "data/data_saved_messages.h"
 #include "data/data_session.h"
-#include "data/data_folder.h"
-#include "data/data_premium_limits.h"
+#include "data/data_user.h"
 #include "lang/lang_keys.h"
+#include "main/main_account.h"
+#include "main/main_domain.h"
+#include "main/main_session.h"
 #include "settings/sections/settings_premium.h" // ShowPremium.
-#include "base/unixtime.h"
-#include "apiwrap.h"
-#include "styles/style_premium.h"
-#include "styles/style_premium_limits.h"
+#include "ui/boxes/confirm_box.h"
+#include "ui/effects/premium_bubble.h"
+#include "ui/effects/premium_graphics.h"
+#include "ui/effects/skeleton_rows.h"
+#include "ui/widgets/checkbox.h"
+#include "ui/vertical_list.h"
+#include "window/window_session_controller.h"
+
 #include "styles/style_boxes.h"
 #include "styles/style_layers.h"
+#include "styles/style_premium.h"
+#include "styles/style_premium_limits.h"
 #include "styles/style_settings.h"
 
 namespace {
@@ -45,7 +44,7 @@ struct InfographicDescriptor {
 	float64 defaultLimit = 0;
 	float64 current = 0;
 	float64 premiumLimit = 0;
-	const style::icon *icon;
+	const style::icon *icon = nullptr;
 	std::optional<tr::phrase<lngtag_count>> phrase;
 	bool complexRatio = false;
 };
@@ -591,7 +590,10 @@ void ChannelsLimitBox(
 
 	const auto count = 100;
 	const auto placeholder = box->addRow(
-		object_ptr<PeerListDummy>(box, count, st::defaultPeerList),
+		Ui::Skeleton::CreateStaticPeerRows(
+			box,
+			st::defaultPeerList.item,
+			count),
 		style::margins());
 
 	using namespace rpl::mappers;
@@ -682,7 +684,10 @@ void PublicLinksLimitBox(
 
 	const auto count = defaultLimit;
 	const auto placeholder = box->addRow(
-		object_ptr<PeerListDummy>(box, count, st::defaultPeerList),
+		Ui::Skeleton::CreateStaticPeerRows(
+			box,
+			st::defaultPeerList.item,
+			count),
 		style::margins());
 
 	using namespace rpl::mappers;

@@ -70,13 +70,23 @@ struct SharedContact final {
 		Note,
 		Birthday,
 		Organization,
+		Nickname,
+		JobTitle,
+		Role,
+		Messenger,
+		Social,
 		Name,
 	};
 
-	using VcardItems = base::flat_map<VcardItemType, QString>;
+	struct VcardItem {
+		VcardItemType type;
+		QString value;
+	};
+
+	using VcardItems = std::vector<VcardItem>;
 	static VcardItems ParseVcard(const QString &);
 
-	VcardItems vcardItems;
+	QString vcard;
 };
 
 struct Call {
@@ -164,6 +174,7 @@ enum class GiftType : uchar {
 	ChatTheme,
 	BirthdaySuggest,
 	GiftOffer,
+	OnchainOffer,
 };
 
 struct GiftCode {
@@ -209,6 +220,8 @@ struct GiftCode {
 };
 
 inline constexpr auto kTimeToLiveSingleView = crl::time(0x7FFFFFFF);
+
+class MediaDice;
 
 class Media {
 public:
@@ -428,7 +441,7 @@ public:
 		const QString &firstName,
 		const QString &lastName,
 		const QString &phoneNumber,
-		const SharedContact::VcardItems &vcardItems);
+		const QString &vcard);
 	~MediaContact();
 
 	std::unique_ptr<Media> clone(not_null<HistoryItem*> parent) override;

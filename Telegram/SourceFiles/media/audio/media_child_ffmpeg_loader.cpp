@@ -7,7 +7,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "media/audio/media_child_ffmpeg_loader.h"
 
-#include "core/crash_reports.h"
 #include "core/file_location.h"
 
 namespace Media {
@@ -18,11 +17,13 @@ using FFmpeg::AvErrorWrap;
 } // namespace
 
 ChildFFMpegLoader::ChildFFMpegLoader(
-	std::unique_ptr<ExternalSoundData> &&data)
+	std::unique_ptr<ExternalSoundData> &&data,
+	int frequency)
 : AbstractAudioFFMpegLoader(
 	Core::FileLocation(),
 	QByteArray(),
-	bytes::vector())
+	bytes::vector(),
+	frequency)
 , _parentData(std::move(data)) {
 	Expects(_parentData->codec != nullptr);
 }

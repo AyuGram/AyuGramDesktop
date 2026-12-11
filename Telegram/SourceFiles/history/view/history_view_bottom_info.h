@@ -7,9 +7,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
+#include "base/flags.h"
 #include "history/view/history_view_object.h"
 #include "ui/text/text.h"
-#include "base/flags.h"
+
+class QPainter;
 
 namespace Ui {
 struct ChatPaintContext;
@@ -32,7 +34,7 @@ struct TextState;
 class BottomInfo final : public Object {
 public:
 	struct Data {
-		enum class Flag : uint16 {
+		enum class Flag : uint32 {
 			Edited         = 0x001,
 			OutLayout      = 0x002,
 			Sending        = 0x004,
@@ -47,8 +49,9 @@ public:
 			EditedPrimary  = 0x800,
 			Ephemeral      = 0x1000,
 			Updated        = 0x2000,
-			AyuDeleted     = 0x4000,
-			AyuBurnt       = 0x8000,
+			FullDate       = 0x4000,
+			AyuDeleted     = 0x8000,
+			AyuBurnt       = 0x10000,
 			//Unread, // We don't want to pass and update it in Date for now.
 		};
 		friend inline constexpr bool is_flag_type(Flag) { return true; };
@@ -79,11 +82,12 @@ public:
 	[[nodiscard]] bool isSignedAuthorElided() const;
 
 	void paint(
-		Painter &p,
+		QPainter &p,
 		QPoint position,
 		int outerWidth,
 		bool unread,
 		bool inverted,
+		bool leftToRight,
 		const PaintContext &context) const;
 
 	[[nodiscard]] auto takeEffectAnimation()
@@ -105,7 +109,7 @@ private:
 	[[nodiscard]] int countEffectMaxWidth() const;
 	[[nodiscard]] int countEffectHeight(int newWidth) const;
 	void paintEffect(
-		Painter &p,
+		QPainter &p,
 		QPoint origin,
 		int left,
 		int top,

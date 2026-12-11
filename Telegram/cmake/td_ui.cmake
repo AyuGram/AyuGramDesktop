@@ -30,6 +30,7 @@ set(style_files
     ui/effects/premium.style
     ui/effects/premium_limits.style
     ui/color_indices.style
+    ui/controls/audio_disc_button.style
     ui/controls/ttl_media.style
     ui/controls/userpic_button.style
     boxes/boxes.style
@@ -41,8 +42,10 @@ set(style_files
     boxes/peer_list_section_index.style
     boxes/peers/edit_peer_members.style
     boxes/share_box.style
+    boxes/sticker_pack_creator_box.style
     boxes/stickers_box.style
     boxes/url_auth_box_content.style
+    boxes/keys_legend.style
     info/community_requests/info_community_requests_widget.style
     settings/sections/settings_notifications.style
     ui/boxes/calendar_box.style
@@ -51,7 +54,9 @@ set(style_files
     ui/boxes/country_select_box.style
     ui/controls/labeled_emoji_tabs.style
     ui/widgets/color_editor.style
+    ui/widgets/peer_picker_cell.style
     ui/widgets/marquee_label.style
+    ui/widgets/passcode_strength_meter.style
     window/window_lock_widgets.style
     boxes/compose_ai_box.style
     boxes/connection_box.style
@@ -61,12 +66,14 @@ set(style_files
     dialogs/ui/dialogs_layout.style
     chat_helpers/chat_helpers.style
     chat_helpers/emoji_picker_overlay.style
+    history/view/history_view_settings_preview.style
     history/view/controls/history_view_voice_record_bar.style
     ui/controls/location_picker.style
     calls/calls.style
     export/view/export.style
     info/info.style
     info/profile/info_profile_actions.style
+    info/profile/info_profile_bot_media_previews.style
     info/profile/info_profile_top_bar.style
     info/channel_statistics/boosts/giveaway/giveaway.style
     info/channel_statistics/earn/channel_earn.style
@@ -86,6 +93,8 @@ set(style_files
     ui/controls/filter_link_header.style
     media/view/media_view.style
     overview/overview.style
+    wallet/wallet.style
+    tgw/tgw.style
     window/window.style
     window/window_main_menu.style
     editor/editor.style
@@ -106,11 +115,25 @@ nice_target_sources(td_ui ${src_loc}
 PRIVATE
     ${style_files}
 
+    boxes/peers/bot_info_field.cpp
+    boxes/peers/bot_info_field.h
+    boxes/peers/bot_info_file.cpp
+    boxes/peers/bot_info_file.h
+    boxes/peers/bot_info_language_button.cpp
+    boxes/peers/bot_info_language_button.h
+    boxes/peers/bot_info_transfer.cpp
+    boxes/peers/bot_info_transfer.h
+    boxes/peers/edit_bot_info_box_content.cpp
+    boxes/peers/edit_bot_info_box_content.h
     boxes/peers/edit_peer_history_visibility_box.cpp
     boxes/peers/edit_peer_history_visibility_box.h
     boxes/peers/toggle_topics_box.cpp
     boxes/peers/toggle_topics_box.h
+    boxes/peers/translate_bot_info_box.cpp
+    boxes/peers/translate_bot_info_box.h
 
+    boxes/stacked_box_actions.cpp
+    boxes/stacked_box_actions.h
     boxes/url_auth_box_content.cpp
     boxes/url_auth_box_content.h
     boxes/translate_box_content.cpp
@@ -147,6 +170,10 @@ PRIVATE
     data/data_authorization.h
     data/data_birthday.cpp
     data/data_birthday.h
+    data/data_bot_info_draft.cpp
+    data/data_bot_info_draft.h
+    data/data_bot_info_localization.cpp
+    data/data_bot_info_localization.h
     data/data_channel_earn.h
     data/data_credits.h
     data/data_credits_earn.h
@@ -165,12 +192,16 @@ PRIVATE
     dialogs/ui/chat_search_empty.h
     dialogs/ui/chat_search_in.cpp
     dialogs/ui/chat_search_in.h
+    dialogs/ui/dialogs_bottom_button.cpp
+    dialogs/ui/dialogs_bottom_button.h
     dialogs/ui/dialogs_pill.cpp
     dialogs/ui/dialogs_pill.h
     dialogs/ui/dialogs_quick_action_context.h
     dialogs/ui/dialogs_quick_action.h
     dialogs/ui/dialogs_stories_list.cpp
     dialogs/ui/dialogs_stories_list.h
+    dialogs/ui/dialogs_story_upload_cancel.cpp
+    dialogs/ui/dialogs_story_upload_cancel.h
     dialogs/ui/dialogs_top_bar_suggestion_content.cpp
     dialogs/ui/dialogs_top_bar_suggestion_content.h
     dialogs/ui/posts_search_intro.cpp
@@ -182,13 +213,31 @@ PRIVATE
 
     editor/controllers/undo_controller.cpp
     editor/controllers/undo_controller.h
+    editor/editor_audio_disc_button.cpp
+    editor/editor_audio_disc_button.h
+    editor/editor_video_layer_button.cpp
+    editor/editor_video_layer_button.h
+    editor/editor_audio_menu.cpp
+    editor/editor_audio_menu.h
     editor/editor_crop.cpp
     editor/editor_crop.h
+    editor/editor_enhance.cpp
+    editor/editor_enhance.h
+    editor/editor_enhance_indicator.cpp
+    editor/editor_enhance_indicator.h
+    editor/editor_keys_legend.cpp
+    editor/editor_keys_legend.h
+    editor/editor_link_pill.cpp
+    editor/editor_link_pill.h
     editor/editor_layer_widget.cpp
     editor/editor_layer_widget.h
+    editor/editor_trim_timeline.cpp
+    editor/editor_trim_timeline.h
     editor/photo_editor_common.cpp
     editor/photo_editor_common.h
     editor/photo_editor_inner_common.h
+    editor/editor_round_record_button.cpp
+    editor/editor_round_record_button.h
     editor/scene/scene.cpp
     editor/scene/scene.h
     editor/scene/scene_item_animated.cpp
@@ -201,16 +250,27 @@ PRIVATE
     editor/scene/scene_item_image.h
     editor/scene/scene_item_line.cpp
     editor/scene/scene_item_line.h
+    editor/scene/scene_item_link.cpp
+    editor/scene/scene_item_link.h
+    editor/scene/scene_item_location.cpp
+    editor/scene/scene_item_location.h
     editor/scene/scene_item_shape.cpp
     editor/scene/scene_item_shape.h
     editor/scene/scene_item_text.cpp
     editor/scene/scene_item_text.h
     editor/scene/scene_item_video.cpp
     editor/scene/scene_item_video.h
+    editor/scene/scene_item_weather.cpp
+    editor/scene/scene_item_weather.h
     editor/scene/scene_emoji_document.cpp
     editor/scene/scene_emoji_document.h
     editor/scene/scene_text_editing.cpp
     editor/scene/scene_text_editing.h
+
+    editor/video/video_clip.cpp
+    editor/video/video_clip.h
+    editor/video/video_editor_common.cpp
+    editor/video/video_editor_common.h
 
     ui/boxes/about_cocoon_box.h
     ui/boxes/about_cocoon_box.cpp
@@ -220,6 +280,9 @@ PRIVATE
     history/history_view_top_toast.h
     history/view/controls/history_view_characters_limit.cpp
     history/view/controls/history_view_characters_limit.h
+    history/view/controls/voice_record/bubble.h
+    history/view/controls/voice_record/bubble_raster.cpp
+    history/view/controls/voice_record/bubble_rhi.cpp
     history/view/controls/history_view_voice_record_button.cpp
     history/view/controls/history_view_voice_record_button.h
 
@@ -277,7 +340,16 @@ PRIVATE
     media/player/media_player_dropdown.cpp
     media/player/media_player_dropdown.h
 
+    media/media_audio_waveform.cpp
+    media/media_audio_waveform.h
     media/media_common.h
+    media/media_video_canvas.cpp
+    media/media_video_canvas.h
+    media/media_video_encode.cpp
+    media/media_video_encode.h
+
+    media/stories/media_stories_discard_prompt.cpp
+    media/stories/media_stories_discard_prompt.h
 
     menu/gift_resale_filter.cpp
     menu/gift_resale_filter.h
@@ -334,6 +406,8 @@ PRIVATE
     profile/profile_back_button.cpp
     profile/profile_back_button.h
 
+    settings/sections/settings_silent_send.cpp
+    settings/sections/settings_silent_send.h
     settings/settings_common.cpp
     settings/settings_common.h
     settings/settings_key_navigation.cpp
@@ -384,8 +458,6 @@ PRIVATE
     statistics/widgets/point_details_widget.cpp
     statistics/widgets/point_details_widget.h
 
-    ui/boxes/auto_delete_settings.cpp
-    ui/boxes/auto_delete_settings.h
     ui/boxes/boost_box.cpp
     ui/boxes/boost_box.h
     ui/boxes/calendar_box.cpp
@@ -452,12 +524,16 @@ PRIVATE
     ui/chat/attach/attach_single_file_preview.h
     ui/chat/attach/attach_single_media_preview.cpp
     ui/chat/attach/attach_single_media_preview.h
+    ui/chat/chat_reaction_background.cpp
+    ui/chat/chat_reaction_background.h
     ui/chat/chat_style.cpp
     ui/chat/chat_style.h
     ui/chat/chat_style_radius.cpp
     ui/chat/chat_style_radius.h
     ui/chat/chat_theme.cpp
     ui/chat/chat_theme.h
+    ui/chat/chat_theme_readability.cpp
+    ui/chat/chat_theme_readability.h
     ui/chat/chats_filter_tag.cpp
     ui/chat/chats_filter_tag.h
     ui/chat/forward_options_box.cpp
@@ -480,8 +556,14 @@ PRIVATE
     ui/chat/torn_edge.h
     ui/chat/unsupported_notice.cpp
     ui/chat/unsupported_notice.h
+    ui/controls/menu_volume_item.cpp
+    ui/controls/menu_volume_item.h
+    ui/controls/button_busy.cpp
+    ui/controls/button_busy.h
     ui/controls/button_context_menu.cpp
     ui/controls/button_context_menu.h
+    ui/controls/audio_disc_button.cpp
+    ui/controls/audio_disc_button.h
     ui/controls/button_labels.cpp
     ui/controls/button_labels.h
     ui/controls/call_button.cpp
@@ -510,8 +592,8 @@ PRIVATE
     ui/controls/invite_link_label.h
     ui/controls/labeled_emoji_tabs.cpp
     ui/controls/labeled_emoji_tabs.h
-    ui/controls/peer_list_dummy.cpp
-    ui/controls/peer_list_dummy.h
+    ui/controls/notify_toggle_button.cpp
+    ui/controls/notify_toggle_button.h
     ui/controls/popup_selector.cpp
     ui/controls/popup_selector.h
     ui/controls/round_video_recorder_data.h
@@ -521,6 +603,8 @@ PRIVATE
     ui/controls/send_as_button.h
     ui/controls/send_button.cpp
     ui/controls/send_button.h
+    ui/controls/slider_tick_labels.cpp
+    ui/controls/slider_tick_labels.h
     ui/controls/stars_rating.cpp
     ui/controls/stars_rating.h
     ui/controls/subsection_tabs_slider.cpp
@@ -534,12 +618,16 @@ PRIVATE
     ui/controls/swipe_handler_data.h
     ui/controls/tabbed_search.cpp
     ui/controls/tabbed_search.h
+    ui/controls/text_copied_toast.cpp
+    ui/controls/text_copied_toast.h
     ui/controls/title_sub_widget.cpp
     ui/controls/title_sub_widget.h
     ui/controls/ton_common.cpp
     ui/controls/ton_common.h
     ui/controls/ttl_media.cpp
     ui/controls/ttl_media.h
+    ui/controls/warning_tooltip.cpp
+    ui/controls/warning_tooltip.h
     ui/controls/who_reacted_context_action.cpp
     ui/controls/who_reacted_context_action.h
     ui/controls/window_outdated_bar.cpp
@@ -553,8 +641,10 @@ PRIVATE
     ui/effects/fireworks_animation.h
     ui/effects/glare.cpp
     ui/effects/glare.h
-    ui/effects/loading_element.cpp
-    ui/effects/loading_element.h
+    ui/effects/layer_backdrop.cpp
+    ui/effects/layer_backdrop.h
+    ui/effects/skeleton_rows.cpp
+    ui/effects/skeleton_rows.h
     ui/effects/ministar_particles.cpp
     ui/effects/ministar_particles.h
     ui/effects/outline_segments.cpp
@@ -597,12 +687,18 @@ PRIVATE
     ui/effects/round_checkbox.h
     ui/effects/scroll_content_shadow.cpp
     ui/effects/scroll_content_shadow.h
-    ui/effects/skeleton_animation.cpp
-    ui/effects/skeleton_animation.h
+    ui/effects/send_ai_style_effect.cpp
+    ui/effects/send_ai_style_effect.h
+    ui/effects/skeleton_label.cpp
+    ui/effects/skeleton_label.h
+    ui/effects/skeleton_glare.cpp
+    ui/effects/skeleton_glare.h
     ui/effects/shake_animation.cpp
     ui/effects/shake_animation.h
     ui/effects/snowflakes.cpp
     ui/effects/snowflakes.h
+    ui/effects/star_burst.cpp
+    ui/effects/star_burst.h
     ui/effects/toggle_arrow.cpp
     ui/effects/toggle_arrow.h
     ui/effects/ttl_icon.cpp
@@ -622,14 +718,15 @@ PRIVATE
     ui/text/text_options.cpp
     ui/text/text_options.h
 
-    ui/image/svg_preview.cpp
-    ui/image/svg_preview.h
-
     ui/widgets/fields/special_fields.cpp
     ui/widgets/fields/special_fields.h
     ui/widgets/fields/time_part_input_with_placeholder.cpp
     ui/widgets/fields/time_part_input_with_placeholder.h
 
+    ui/widgets/peer_picker_cell.cpp
+    ui/widgets/peer_picker_cell.h
+    ui/widgets/animated_grid.cpp
+    ui/widgets/animated_grid.h
     ui/widgets/chat_filters_tabs_mode.h
     ui/widgets/chat_filters_tabs_slider.cpp
     ui/widgets/chat_filters_tabs_slider.h
@@ -643,6 +740,8 @@ PRIVATE
     ui/widgets/continuous_sliders.h
     ui/widgets/discrete_sliders.cpp
     ui/widgets/discrete_sliders.h
+    ui/widgets/glare_tooltip.cpp
+    ui/widgets/glare_tooltip.h
     ui/widgets/gradient_round_button.cpp
     ui/widgets/gradient_round_button.h
     ui/widgets/horizontal_fit_container.cpp
@@ -655,6 +754,8 @@ PRIVATE
     ui/widgets/middle_click_autoscroll.h
     ui/widgets/multi_select.cpp
     ui/widgets/multi_select.h
+    ui/widgets/passcode_strength_meter.cpp
+    ui/widgets/passcode_strength_meter.h
     ui/widgets/selecting_scroll.cpp
     ui/widgets/selecting_scroll.h
     ui/widgets/sent_code_field.cpp
@@ -681,6 +782,10 @@ PRIVATE
     ui/grouped_layout_geometry.h
     ui/new_badges.cpp
     ui/new_badges.h
+    ui/passcode_strength.cpp
+    ui/passcode_strength.h
+    ui/passcode_strength_translit.cpp
+    ui/passcode_strength_translit.h
     ui/peer/color_sample.cpp
     ui/peer/color_sample.h
     ui/power_saving.cpp
@@ -695,6 +800,17 @@ PRIVATE
     ui/userpic_view.h
     ui/webview_helpers.cpp
     ui/webview_helpers.h
+    ui/window_palette.cpp
+    ui/window_palette.h
+
+    wallet/wallet_card_angle.cpp
+    wallet/wallet_card_angle.h
+    wallet/wallet_card_gradient.cpp
+    wallet/wallet_card_gradient.h
+    wallet/wallet_card_tint.cpp
+    wallet/wallet_card_tint.h
+    wallet/wallet_sending_effects.cpp
+    wallet/wallet_sending_effects.h
 
     window/window_slide_animation.cpp
     window/window_slide_animation.h
@@ -744,6 +860,7 @@ PRIVATE
     desktop-app::lib_webrtc
     desktop-app::lib_spellcheck
     desktop-app::lib_stripe
+    desktop-app::lib_zxcvbn
     desktop-app::external_kcoreaddons
     desktop-app::external_minizip
     desktop-app::external_webrtc

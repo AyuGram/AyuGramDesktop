@@ -11,15 +11,16 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/application.h"
 #include "core/click_handler_types.h"
 #include "data/data_session.h"
+#include "history/view/history_view_cursor_state.h"
 #include "history/history.h"
 #include "history/history_item_components.h"
-#include "history/view/history_view_cursor_state.h"
 #include "iv/iv_instance.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "ui/effects/ripple_animation.h"
 #include "ui/painter.h"
 #include "window/window_session_controller.h"
+
 #include "styles/style_chat.h"
 
 namespace HistoryView {
@@ -218,7 +219,7 @@ bool ViewButton::belowMessageInfo() const {
 }
 
 void ViewButton::draw(
-		Painter &p,
+		QPainter &p,
 		const QRect &r,
 		const Ui::ChatPaintContext &context) {
 	const auto st = context.st;
@@ -245,15 +246,20 @@ void ViewButton::draw(
 				? _inner->text.maxWidth()
 				: availableWidth;
 			p.setPen(cache->icon);
-			_inner->text.drawElided(
+			_inner->text.draw(
 				p,
-				r.left()
-					+ padding.left()
-					+ (availableWidth - textWidth) / 2,
-				r.top() + padding.top(),
-				textWidth,
-				1,
-				style::al_top);
+				{
+					.position = QPoint(
+						r.left()
+							+ padding.left()
+							+ (availableWidth - textWidth) / 2,
+						r.top() + padding.top()),
+					.availableWidth = textWidth,
+					.align = style::al_top,
+					.palette = context.textPalette,
+					.paused = context.paused,
+					.elisionLines = 1,
+				});
 		}
 	} else {
 		const auto radius = st::historyPagePreview.radius;
@@ -263,19 +269,24 @@ void ViewButton::draw(
 				_inner->ripple = nullptr;
 			}
 		}
-		PainterHighQualityEnabler hq(p);
+		auto hq = PainterHighQualityEnabler(p);
 		p.setPen(Qt::NoPen);
 		p.setBrush(cache->bg);
 		p.drawRoundedRect(r, radius, radius);
 
 		p.setPen(cache->icon);
-		_inner->text.drawElided(
+		_inner->text.draw(
 			p,
-			r.left(),
-			r.top() + (r.height() - _inner->text.minHeight()) / 2,
-			r.width(),
-			1,
-			style::al_top);
+			{
+				.position = QPoint(
+					r.left(),
+					r.top() + (r.height() - _inner->text.minHeight()) / 2),
+				.availableWidth = r.width(),
+				.align = style::al_top,
+				.palette = context.textPalette,
+				.paused = context.paused,
+				.elisionLines = 1,
+			});
 
 		if (_inner->externalLink) {
 			const auto &icon = st::msgBotKbUrlIcon;

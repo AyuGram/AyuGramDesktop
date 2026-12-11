@@ -7,37 +7,38 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/reactions/history_view_reactions_list.h"
 
-#include "history/view/reactions/history_view_reactions_tabs.h"
+#include "api/api_who_reacted.h"
+#include "boxes/peers/prepare_short_info_box.h"
 #include "boxes/moderate_messages_box.h"
 #include "boxes/peer_list_box.h"
-#include "boxes/peers/prepare_short_info_box.h"
-#include "info/info_memento.h"
-#include "info/profile/info_profile_widget.h"
-#include "window/window_session_controller.h"
-#include "history/history_item.h"
+#include "data/stickers/data_custom_emoji.h"
+#include "data/data_channel.h"
+#include "data/data_chat.h"
+#include "data/data_message_reaction_id.h"
+#include "data/data_peer.h"
+#include "data/data_session.h"
+#include "history/view/reactions/history_view_reactions_tabs.h"
 #include "history/history.h"
-#include "api/api_who_reacted.h"
+#include "history/history_item.h"
+#include "info/profile/info_profile_widget.h"
+#include "info/info_memento.h"
+#include "lang/lang_keys.h"
+#include "main/main_session.h"
 #include "ui/controls/who_reacted_context_action.h"
 #include "ui/layers/generic_box.h"
 #include "ui/text/text_custom_emoji.h"
 #include "ui/widgets/menu/menu_add_action_callback.h"
 #include "ui/widgets/menu/menu_add_action_callback_factory.h"
 #include "ui/widgets/popup_menu.h"
-#include "ui/painter.h"
-#include "data/stickers/data_custom_emoji.h"
-#include "data/data_message_reaction_id.h"
-#include "main/main_session.h"
-#include "data/data_session.h"
-#include "data/data_peer.h"
-#include "data/data_chat.h"
-#include "data/data_channel.h"
-#include "lang/lang_keys.h"
+#include "window/window_session_controller.h"
+
 #include "styles/style_menu_icons.h"
 #include "styles/style_widgets.h"
 
+#include <QtGui/QPainter>
+
 // AyuGram includes
 #include "ayu/features/filters/filters_controller.h"
-
 
 namespace HistoryView::Reactions {
 namespace {
@@ -65,7 +66,7 @@ public:
 	QMargins rightActionMargins() const override;
 	bool rightActionDisabled() const override;
 	void rightActionPaint(
-		Painter &p,
+		QPainter &p,
 		int x,
 		int y,
 		int outerWidth,
@@ -217,7 +218,7 @@ bool Row::rightActionDisabled() const {
 }
 
 void Row::rightActionPaint(
-		Painter &p,
+		QPainter &p,
 		int x,
 		int y,
 		int outerWidth,

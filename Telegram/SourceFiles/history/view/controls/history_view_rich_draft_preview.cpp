@@ -7,19 +7,18 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/controls/history_view_rich_draft_preview.h"
 
-#include "base/weak_ptr.h"
 #include "chat_helpers/spellchecker_common.h"
 #include "data/data_drafts.h"
-#include "iv/iv_cached_media.h"
 #include "iv/markdown/iv_markdown_article_layout_blocks.h"
 #include "iv/markdown/iv_markdown_prepare.h"
+#include "iv/iv_cached_media.h"
 #include "iv/iv_rich_page.h"
 #include "main/main_session.h"
 #include "ui/chat/chat_style.h"
 #include "ui/chat/chat_theme.h"
-#include "ui/painter.h"
 #include "window/themes/window_theme.h"
 
+#include <QtGui/QPainter>
 #include <QtGui/QLinearGradient>
 #include <QtGui/QMouseEvent>
 
@@ -27,7 +26,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <utility>
 
 #include "styles/style_chat.h"
-#include "styles/style_chat_helpers.h"
 
 namespace HistoryView::Controls {
 namespace {
@@ -170,9 +168,8 @@ int RichDraftPreview::resizeGetHeight(
 }
 
 void RichDraftPreview::paint(QRect clip) {
-	Painter p(this);
+	auto p = QPainter(this);
 	const auto paused = _paused && _paused();
-	p.setInactive(paused);
 	p.fillRect(rect(), st::historyComposeAreaBg);
 
 	if (_style && (_paletteVersion != _style->paletteVersion())) {

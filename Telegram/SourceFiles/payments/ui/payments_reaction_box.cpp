@@ -12,20 +12,21 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "lang/lang_keys.h"
 #include "ui/boxes/boost_box.h" // MakeBoostFeaturesBadge.
 #include "ui/controls/who_reacted_context_action.h"
-#include "ui/effects/premium_bubble.h"
 #include "ui/effects/ministar_particles.h"
+#include "ui/effects/premium_bubble.h"
 #include "ui/layers/generic_box.h"
 #include "ui/text/text_utilities.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/checkbox.h"
-#include "ui/widgets/labels.h"
 #include "ui/widgets/continuous_sliders.h"
+#include "ui/widgets/labels.h"
 #include "ui/widgets/popup_menu.h"
 #include "ui/wrap/slide_wrap.h"
 #include "ui/color_int_conversion.h"
 #include "ui/dynamic_image.h"
 #include "ui/painter.h"
 #include "ui/vertical_list.h"
+
 #include "styles/style_calls.h"
 #include "styles/style_chat.h"
 #include "styles/style_chat_helpers.h"
@@ -88,7 +89,7 @@ void AddArrowDown(not_null<RpWidget*> widget) {
 		arrow->moveToRight(left - skip, -st::lineWidth, width);
 	}, widget->lifetime());
 	arrow->paintRequest() | rpl::on_next([=] {
-		Painter p(arrow);
+		auto p = QPainter(arrow);
 		auto hq = PainterHighQualityEnabler(p);
 		p.setBrush(st::activeButtonBg);
 		p.setPen(st::activeButtonFg);
@@ -144,7 +145,7 @@ void AddArrowDown(not_null<RpWidget*> widget) {
 		state->badge = QImage();
 	}, result->lifetime());
 	result->paintRequest() | rpl::on_next([=] {
-		auto p = Painter(result);
+		auto p = QPainter(result);
 		const auto left = (result->width() - st::paidReactTopUserpic) / 2;
 		p.drawImage(left, top, photo->image(st::paidReactTopUserpic));
 

@@ -7,10 +7,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/media/history_view_video_message_seek.h"
 
-#include "ui/arc_angles.h"
 #include "ui/chat/chat_style.h"
+#include "ui/arc_angles.h"
 #include "ui/painter.h"
 #include "ui/rect.h"
+
 #include "styles/style_chat.h"
 
 namespace HistoryView {
@@ -66,7 +67,7 @@ bool VideoMessageSeek::grabPoint(QRect rthumb, QPoint point) const {
 }
 
 void VideoMessageSeek::paint(
-		Painter &p,
+		QPainter &p,
 		const Ui::ChatPaintContext &context,
 		QRect rthumb,
 		bool shown,
@@ -176,7 +177,7 @@ void VideoMessageSeek::validateShadow(QSize size) const {
 }
 
 void VideoMessageSeek::paintShadow(
-		Painter &p,
+		QPainter &p,
 		QRect rthumb,
 		float64 shown) const {
 	validateShadow(rthumb.size());

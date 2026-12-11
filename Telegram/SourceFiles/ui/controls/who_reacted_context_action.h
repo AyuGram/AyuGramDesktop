@@ -8,9 +8,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #pragma once
 
 #include "base/unique_qptr.h"
-#include "ui/widgets/menu/menu_item_base.h"
-#include "ui/text/text_custom_emoji.h"
 #include "data/data_message_reaction_id.h"
+#include "ui/text/text_custom_emoji.h"
+#include "ui/widgets/menu/menu_item_base.h"
+
+class QPainter;
 
 namespace Ui {
 
@@ -107,9 +109,6 @@ public:
 
 	void setScrollBarSkip(int skip);
 
-	not_null<QAction*> action() const override;
-	bool isEnabled() const override;
-
 private:
 	int contentHeight() const override;
 	void mousePressEvent(QMouseEvent *e) override;
@@ -119,7 +118,7 @@ private:
 	QPoint prepareRippleStartPosition() const override;
 	QImage prepareRippleMask() const override;
 
-	void paint(Painter &&p);
+	void paint(QPainter &&p);
 	void refreshDimensions();
 	[[nodiscard]] bool closeAffordanceActive() const;
 	void refreshCloseMouseTracking();
@@ -128,7 +127,6 @@ private:
 	void clearCloseState();
 	void invalidateCloseCache();
 
-	const not_null<QAction*> _dummyAction;
 	const Text::CustomEmojiFactory _customEmojiFactory;
 	const style::Menu &_st;
 	const int _height = 0;

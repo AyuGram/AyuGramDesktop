@@ -7,17 +7,17 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "calls/group/calls_group_viewport_raster.h"
 
-#include "calls/group/calls_group_common.h"
-#include "calls/group/calls_group_viewport_tile.h"
 #include "calls/group/calls_group_members_row.h"
+#include "calls/group/calls_group_viewport_tile.h"
 #include "data/data_peer.h"
+#include "lang/lang_keys.h"
 #include "media/view/media_view_pip.h"
-#include "webrtc/webrtc_video_track.h"
+#include "styles/palette.h"
 #include "ui/image/image_prepare.h"
 #include "ui/painter.h"
-#include "lang/lang_keys.h"
+#include "webrtc/webrtc_video_track.h"
+
 #include "styles/style_calls.h"
-#include "styles/palette.h"
 
 namespace Calls::Group {
 namespace {
@@ -37,7 +37,7 @@ Viewport::RendererSW::RendererSW(not_null<Viewport*> owner)
 }
 
 void Viewport::RendererSW::paintFallback(
-		Painter &p,
+		QPainter &p,
 		const QRegion &clip,
 		Ui::GL::Backend backend) {
 	auto bg = clip;
@@ -90,7 +90,7 @@ void Viewport::RendererSW::validateUserpicFrame(
 }
 
 void Viewport::RendererSW::paintTile(
-		Painter &p,
+		QPainter &p,
 		not_null<VideoTile*> tile,
 		const QRect &clip,
 		QRegion &bg) {
@@ -180,7 +180,7 @@ void Viewport::RendererSW::paintTile(
 }
 
 void Viewport::RendererSW::paintTileOutline(
-		Painter &p,
+		QPainter &p,
 		int x,
 		int y,
 		int width,
@@ -204,7 +204,7 @@ void Viewport::RendererSW::paintTileOutline(
 }
 
 void Viewport::RendererSW::paintTileControls(
-		Painter &p,
+		QPainter &p,
 		int x,
 		int y,
 		int width,
@@ -255,7 +255,7 @@ void Viewport::RendererSW::paintTileControls(
 		const auto pauseIconTop = !_owner->wide()
 			? (y + (height - st::groupCallPaused.height()) / 2)
 			: (pausedSpace < 3 * st::semiboldFont->height)
-			? (pausedSpace / 3)
+			? (y + (pausedSpace / 3))
 			: std::min(
 				y + (height / 2) - pauseIconSkip,
 				(nameTop

@@ -7,11 +7,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
-#include "base/weak_ptr.h"
-#include "base/timer.h"
 #include "base/bytes.h"
-#include "mtproto/sender.h"
+#include "base/timer.h"
+#include "base/weak_ptr.h"
 #include "mtproto/mtproto_auth_key.h"
+#include "mtproto/sender.h"
 #include "webrtc/webrtc_device_resolver.h"
 #include "webrtc/webrtc_system_audio_capture.h"
 
@@ -215,6 +215,8 @@ public:
 	}
 
 	void setMuted(bool mute);
+	void setPlaybackVolume(int percent);
+	[[nodiscard]] int playbackVolume() const;
 	[[nodiscard]] bool muted() const {
 		return _muted.current();
 	}
@@ -254,7 +256,6 @@ public:
 	QString getDebugLog() const;
 
 	//void setAudioVolume(bool input, float level);
-	void setAudioDuckingEnabled(bool enabled);
 
 	[[nodiscard]] QString videoDeviceId() const {
 		return _videoCaptureDeviceId;
@@ -263,7 +264,6 @@ public:
 	[[nodiscard]] bool isSharingVideo() const;
 	[[nodiscard]] bool isSharingCamera() const;
 	[[nodiscard]] bool isSharingScreen() const;
-	[[nodiscard]] QString cameraSharingDeviceId() const;
 	[[nodiscard]] QString screenSharingDeviceId() const;
 	void toggleCameraSharing(bool enabled);
 	void toggleScreenSharing(
@@ -324,8 +324,6 @@ private:
 	void confirmAcceptedCall(const MTPDphoneCallAccepted &call);
 	void startConfirmedCall(const MTPDphoneCall &call);
 	void setState(State state);
-	void setStateQueued(State state);
-	void setFailedQueued(const QString &error);
 	void setSignalBarCount(int count);
 	void destroyController();
 
@@ -334,6 +332,8 @@ private:
 
 	void setupMediaDevices();
 	void setupOutgoingVideo();
+	void startScreenAudio();
+	void stopScreenAudio();
 	void updateRemoteMediaState(
 		tgcalls::AudioState audio,
 		tgcalls::VideoState video);
@@ -391,11 +391,15 @@ private:
 	QString _videoCaptureDeviceId;
 	bool _videoCaptureIsScreencast = false;
 	bool _screenWithAudio = false;
+	uint32 _screenGeneration = 0;
+	uint32 _screenToggleGeneration = 0;
 	std::unique_ptr<Webrtc::SystemAudioCapture> _systemAudioCapture;
 	const std::unique_ptr<Webrtc::VideoTrack> _videoIncoming;
 	const std::unique_ptr<Webrtc::VideoTrack> _videoOutgoing;
 
 	std::unique_ptr<Media::Audio::Track> _waitingTrack;
+
+	int _playbackVolume = 100;
 
 	rpl::lifetime _instanceLifetime;
 	rpl::lifetime _lifetime;

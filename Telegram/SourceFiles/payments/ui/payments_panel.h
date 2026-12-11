@@ -50,6 +50,8 @@ public:
 	explicit Panel(not_null<PanelDelegate*> delegate);
 	~Panel();
 
+	[[nodiscard]] not_null<QWidget*> widget() const;
+
 	void requestActivate();
 	void toggleProgress(bool shown);
 
@@ -97,6 +99,7 @@ public:
 
 	[[nodiscard]] rpl::producer<> backRequests() const;
 	[[nodiscard]] rpl::producer<QString> savedMethodChosen() const;
+	[[nodiscard]] rpl::producer<bool> screenshotProtectionValue() const;
 
 	void showBox(object_ptr<Ui::BoxContent> box);
 	void showToast(TextWithEntities &&text);
@@ -120,7 +123,6 @@ private:
 	[[nodiscard]] bool progressWithBackground() const;
 	[[nodiscard]] QRect progressRect() const;
 	void setupProgressGeometry();
-	void updateFooterHeight();
 
 	const not_null<PanelDelegate*> _delegate;
 	std::unique_ptr<SeparatePanel> _widget;
@@ -131,6 +133,7 @@ private:
 	QPointer<Checkbox> _saveWebviewInformation;
 	QPointer<FormSummary> _weakFormSummary;
 	rpl::variable<int> _formScrollTop;
+	rpl::variable<bool> _screenshotProtection;
 	QPointer<EditInformation> _weakEditInformation;
 	QPointer<EditCard> _weakEditCard;
 	rpl::event_stream<QString> _savedMethodChosen;

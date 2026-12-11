@@ -7,8 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "data/data_ai_compose_tones.h"
 
-#include "apiwrap.h"
 #include "api/api_text_entities.h"
+#include "apiwrap.h"
 #include "data/data_session.h"
 #include "main/main_session.h"
 
@@ -234,8 +234,18 @@ void AiComposeTones::resolve(
 		const QString &slug,
 		Fn<void(AiComposeTone)> done,
 		Fn<void(const MTP::Error &)> fail) {
+	resolve(
+		MTP_inputAiComposeToneSlug(MTP_string(slug)),
+		std::move(done),
+		std::move(fail));
+}
+
+void AiComposeTones::resolve(
+		const MTPInputAiComposeTone &tone,
+		Fn<void(AiComposeTone)> done,
+		Fn<void(const MTP::Error &)> fail) {
 	_session->api().request(MTPaicompose_GetTone(
-		MTP_inputAiComposeToneSlug(MTP_string(slug))
+		tone
 	)).done([=](const MTPaicompose_Tones &result) {
 		result.match([&](const MTPDaicompose_tones &data) {
 			_session->data().processUsers(data.vusers());

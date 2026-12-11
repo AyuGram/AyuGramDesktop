@@ -20,20 +20,28 @@ struct Details;
 struct Action;
 } // namespace SendMenu
 
+namespace Ui::Menu {
+class Menu;
+} // namespace Ui::Menu
+
 namespace Ui {
 class RpWidget;
 class PopupMenu;
+class DropdownMenu;
 } // namespace Ui
 
 class Image;
 class HistoryItem;
-class Painter;
+class QPainter;
 
 namespace HistoryView {
+
+class Element;
 
 class MediaEditManager final {
 public:
 	MediaEditManager();
+	void setViewLookup(Fn<Element*(const HistoryItem*)> lookup);
 
 	void start(
 		not_null<HistoryItem*> item,
@@ -46,13 +54,23 @@ public:
 
 	void showMenu(
 		not_null<Ui::RpWidget*> parent,
-		Fn<void()> finished,
 		bool hasCaptionText,
 		std::shared_ptr<ChatHelpers::Show> show = nullptr);
 
-	[[nodiscard]] Image *mediaPreview();
-	void paintCoverUpload(Painter &p, QRect to);
+	void setupReplaceHover(
+		not_null<Ui::RpWidget*> button,
+		not_null<QWidget*> panelsParent,
+		Fn<bool()> hasCaptionText,
+		std::shared_ptr<ChatHelpers::Show> show);
 
+	[[nodiscard]] Image *mediaPreview();
+	static void PaintPreviewHover(
+		QPainter &p,
+		QRect rect,
+		float64 opacity);
+	void paintCoverUpload(QPainter &p, QRect to);
+
+	[[nodiscard]] std::shared_ptr<Api::AlbumOrder> albumOrder() const;
 	[[nodiscard]] bool spoilered() const;
 	[[nodiscard]] bool invertCaption() const;
 	[[nodiscard]] Api::VideoCoverEdit videoCover();
@@ -71,11 +89,19 @@ public:
 	[[nodiscard]] static bool CanEditVideoCover(not_null<HistoryItem*> item);
 
 private:
+	void fillMenu(
+		not_null<Ui::Menu::Menu*> menu,
+		bool hasCaptionText,
+		std::shared_ptr<ChatHelpers::Show> show);
 	void editVideoCover(std::shared_ptr<ChatHelpers::Show> show);
 	void removeVideoCover();
 	void resetCover();
 
 	base::unique_qptr<Ui::PopupMenu> _menu;
+	base::unique_qptr<Ui::DropdownMenu> _hoverMenu;
+	rpl::lifetime _hoverLifetime;
+	std::shared_ptr<Api::AlbumOrder> _albumOrder;
+	Fn<Element*(const HistoryItem*)> _lookupView;
 	HistoryItem *_item = nullptr;
 	bool _spoilered = false;
 	bool _invertCaption = false;

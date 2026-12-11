@@ -9,15 +9,16 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "base/event_filter.h"
 #include "base/invoke_queued.h"
-#include "ui/inactive_press.h"
-#include "ui/integration.h"
-#include "ui/painter.h"
 #include "ui/text/text_entity.h"
 #include "ui/text/text_options.h"
 #include "ui/widgets/popup_menu.h"
+#include "ui/inactive_press.h"
+#include "ui/integration.h"
+
 #include "styles/style_marquee_label.h"
 #include "styles/style_widgets.h"
 
+#include <QtGui/QPainter>
 #include <QtWidgets/QApplication>
 #include <QtGui/QClipboard>
 #include <QtGui/QCursor>
@@ -249,7 +250,7 @@ void MarqueeLabel::paintEvent(QPaintEvent *e) {
 	if (_text.isEmpty()) {
 		return;
 	}
-	Painter p(this);
+	auto p = QPainter(this);
 	const auto selection = !_selection.empty()
 		? _selection
 		: _menu
@@ -264,7 +265,6 @@ void MarqueeLabel::paintEvent(QPaintEvent *e) {
 	} else {
 		p.setPen(_st.textFg);
 	}
-	p.setTextPalette(_st.palette);
 	_text.draw(p, {
 		.position = { 0, 0 },
 		.availableWidth = width(),
@@ -292,13 +292,12 @@ void MarqueeLabel::validateTape() {
 	_tape = QImage(size * ratio, QImage::Format_ARGB32_Premultiplied);
 	_tape.setDevicePixelRatio(ratio);
 	_tape.fill(Qt::transparent);
-	auto q = Painter(&_tape);
+	auto q = QPainter(&_tape);
 	if (_textColorOverride) {
 		q.setPen(*_textColorOverride);
 	} else {
 		q.setPen(_st.textFg);
 	}
-	q.setTextPalette(_st.palette);
 	_text.draw(q, {
 		.position = { 0, 0 },
 		.availableWidth = natural,
@@ -361,7 +360,7 @@ void MarqueeLabel::validateFrame(float64 offset, TextSelection selection) {
 	const auto hasNext = (offset + width() > total);
 	const auto hasPrevious = (offset < -gap);
 	_frame.fill(Qt::transparent);
-	auto q = Painter(&_frame);
+	auto q = QPainter(&_frame);
 	if (selection.empty()) {
 		q.drawImage(QPointF(-offset, 0), _tape);
 		if (hasNext) {
@@ -376,7 +375,6 @@ void MarqueeLabel::validateFrame(float64 offset, TextSelection selection) {
 		} else {
 			q.setPen(_st.textFg);
 		}
-		q.setTextPalette(_st.palette);
 		const auto drawText = [&](float64 left) {
 			q.translate(left, 0);
 			_text.draw(q, {
@@ -426,7 +424,7 @@ void MarqueeLabel::validateFrame(float64 offset, TextSelection selection) {
 	}
 }
 
-void MarqueeLabel::paintMarquee(Painter &p, TextSelection selection) {
+void MarqueeLabel::paintMarquee(QPainter &p, TextSelection selection) {
 	const auto ratio = style::DevicePixelRatio();
 	validateFrame(std::round(_offset * ratio) / ratio, selection);
 	p.drawImage(0, 0, _frame);
@@ -732,7 +730,7 @@ void MarqueeLabel::keyPressEvent(QKeyEvent *e) {
 			copySelectedText();
 			e->accept();
 		}
-#ifdef Q_OS_MAC
+#ifdef Q_OS_MACOS
 	} else if (e->key() == Qt::Key_E
 		&& e->modifiers().testFlag(Qt::ControlModifier)) {
 		if (!_selection.empty()) {
@@ -740,7 +738,7 @@ void MarqueeLabel::keyPressEvent(QKeyEvent *e) {
 				_text.toTextForMimeData(_selection),
 				QClipboard::FindBuffer);
 		}
-#endif // Q_OS_MAC
+#endif // Q_OS_MACOS
 	}
 }
 

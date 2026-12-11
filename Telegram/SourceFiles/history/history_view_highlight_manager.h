@@ -16,6 +16,10 @@ namespace Data {
 class Session;
 } // namespace Data
 
+namespace Iv {
+struct RichPage;
+} // namespace Iv
+
 namespace Ui {
 struct ChatPaintHighlight;
 } // namespace Ui
@@ -34,6 +38,12 @@ public:
 		ViewForItem viewForItem,
 		RepaintView repaintView);
 
+	[[nodiscard]] FullMsgId highlightedId() const {
+		return _highlighted.itemId;
+	}
+	[[nodiscard]] rpl::producer<bool> highlightingValue() const {
+		return _highlighting.value();
+	}
 	void enqueue(const SelectedQuote &quote);
 	void highlight(const SelectedQuote &quote);
 	void clear();
@@ -67,6 +77,9 @@ private:
 		TextSelection part;
 		int todoListId = 0;
 		QByteArray pollOption;
+		std::shared_ptr<const Iv::RichPage> richPage;
+		int richFrom = 0;
+		int richTill = 0;
 
 		explicit operator bool() const {
 			return itemId.operator bool();
@@ -84,6 +97,7 @@ private:
 	const ViewForItem _viewForItem;
 	const RepaintView _repaintView;
 
+	rpl::variable<bool> _highlighting = false;
 	Highlight _highlighted;
 	FullMsgId _lastHighlightedMessageId;
 	std::deque<Highlight> _queue;

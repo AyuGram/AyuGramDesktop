@@ -7,15 +7,16 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "ui/chat/message_bar.h"
 
-#include "ui/dynamic_image.h"
+#include "styles/palette.h"
 #include "ui/image/image_prepare.h"
+#include "ui/text/text_options.h"
+#include "ui/dynamic_image.h"
 #include "ui/painter.h"
 #include "ui/power_saving.h"
-#include "ui/text/text_options.h"
 #include "ui/ui_utility.h"
+
 #include "styles/style_chat.h"
 #include "styles/style_chat_helpers.h"
-#include "styles/palette.h"
 
 namespace Ui {
 namespace {
@@ -73,9 +74,11 @@ void MessageBar::setup() {
 	_widget.resize(0, st::historyReplyHeight);
 	_widget.paintRequest(
 	) | rpl::on_next([=](QRect rect) {
-		auto p = Painter(&_widget);
-		p.setInactive(_customEmojiPaused());
+		auto p = QPainter(&_widget);
 		_customEmojiRepaintScheduled = false;
+		if (_imageRefreshScheduled) {
+			refreshImage();
+		}
 		paint(p);
 	}, _widget.lifetime());
 }
@@ -216,7 +219,9 @@ void MessageBar::updateFromContent(MessageBarContent &&content) {
 		_content.context);
 	if (_content.preview) {
 		_content.preview->subscribeToUpdates(crl::guard(&_widget, [=] {
-			refreshImage();
+			// May be called from inside SpoilerAnimationManager's loop,
+			// refreshing here would re-enter it through index().
+			_imageRefreshScheduled = true;
 			_widget.update();
 		}));
 	}
@@ -224,6 +229,7 @@ void MessageBar::updateFromContent(MessageBarContent &&content) {
 }
 
 void MessageBar::refreshImage() {
+	_imageRefreshScheduled = false;
 	_image = _content.preview
 		? QPixmap::fromImage(
 			_content.preview->image(st::historyReplyPreview),
@@ -335,7 +341,7 @@ void MessageBar::finishAnimating() {
 	}
 }
 
-void MessageBar::paint(Painter &p) {
+void MessageBar::paint(QPainter &p) {
 	const auto progress = _animation ? _animation->bodyMoved.value(1.) : 1.;
 	const auto imageFinal = _image.isNull() ? 0. : 1.;
 	const auto imageShown = _animation
@@ -373,7 +379,7 @@ void MessageBar::paint(Painter &p) {
 		? (shiftTo - shiftFull)
 		: (shiftTo + shiftFull);
 	const auto now = crl::now();
-	const auto paused = p.inactive();
+	const auto paused = _customEmojiPaused();
 	const auto pausedSpoiler = paused || On(PowerSaving::kChatSpoiler);
 
 	paintLeftBar(p);
@@ -460,7 +466,14 @@ void MessageBar::paint(Painter &p) {
 			p.setOpacity(1.);
 		} else {
 			p.setPen(_st.titleFg);
-			_title.drawLeftElided(p, body.x(), body.y(), body.width(), width);
+			_title.draw(
+				p,
+				{
+					.position = style::rtlrect(body, width).topLeft(),
+					.availableWidth = body.width(),
+					.paused = paused,
+					.elisionLines = 1,
+				});
 		}
 	} else {
 		p.setOpacity(1. - progress);
@@ -529,7 +542,7 @@ void MessageBar::ensureGradientsCreated(int size) {
 	_topBarGradient = Images::PixmapFast(std::move(top));
 }
 
-void MessageBar::paintLeftBar(Painter &p) {
+void MessageBar::paintLeftBar(QPainter &p) {
 	const auto state = countBarState();
 	const auto gradientSize = int(std::ceil(state.size * 2.5));
 	if (_content.count > 4) {

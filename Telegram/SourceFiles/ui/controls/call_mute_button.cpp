@@ -8,18 +8,19 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/controls/call_mute_button.h"
 
 #include "base/flat_map.h"
-#include "ui/abstract_button.h"
-#include "ui/effects/shake_animation.h"
-#include "ui/paint/blobs.h"
-#include "ui/painter.h"
-#include "ui/power_saving.h"
-#include "ui/controls/call_button.h"
-#include "ui/widgets/labels.h"
-#include "ui/ui_utility.h"
 #include "base/random.h"
 #include "styles/palette.h"
-#include "styles/style_widgets.h"
+#include "ui/controls/call_button.h"
+#include "ui/effects/shake_animation.h"
+#include "ui/paint/blobs.h"
+#include "ui/widgets/labels.h"
+#include "ui/abstract_button.h"
+#include "ui/painter.h"
+#include "ui/power_saving.h"
+#include "ui/ui_utility.h"
+
 #include "styles/style_calls.h"
+#include "styles/style_widgets.h"
 
 #include <QtCore/QtMath>
 #include <QtCore/QCoreApplication>
@@ -238,37 +239,33 @@ AnimatedLabel::AnimatedLabel(
 
 	paintRequest(
 	) | rpl::on_next([=] {
-		Painter p(this);
+		auto p = QPainter(this);
 		const auto progress = _animation.value(1.);
 
 		p.setFont(_st.style.font);
 		p.setPen(_st.textFg);
-		p.setTextPalette(_st.palette);
 
 		const auto textHeight = contentHeight();
 		const auto diffHeight = height() - textHeight;
 		const auto center = diffHeight / 2;
 
+		auto context = Text::PaintContext{
+			.availableWidth = width(),
+			.align = style::al_center,
+			.palette = &_st.palette,
+			.elisionLines = 1,
+		};
 		p.setOpacity(1. - progress);
 		if (p.opacity()) {
-			_previousText.drawElided(
-				p,
-				0,
-				anim::interpolate(center, diffHeight, progress),
-				width(),
-				1,
-				style::al_center);
+			const auto top = anim::interpolate(center, diffHeight, progress);
+			context.position.setY(top);
+			_previousText.draw(p, context);
 		}
 
 		p.setOpacity(progress);
 		if (p.opacity()) {
-			_text.drawElided(
-				p,
-				0,
-				anim::interpolate(0, center, progress),
-				width(),
-				1,
-				style::al_center);
+			context.position.setY(anim::interpolate(0, center, progress));
+			_text.draw(p, context);
 		}
 	}, lifetime());
 }
@@ -411,7 +408,7 @@ void BlobsWidget::computeCircleRect() {
 void BlobsWidget::init(int diameter) {
 	setAttribute(Qt::WA_TransparentForMouseEvents);
 
-	const auto cutRect = [](Painter &p, const QRectF &r) {
+	const auto cutRect = [](QPainter &p, const QRectF &r) {
 		p.save();
 		p.setOpacity(1.);
 		p.setBrush(st::groupCallBg);
@@ -430,8 +427,8 @@ void BlobsWidget::init(int diameter) {
 
 	paintRequest(
 	) | rpl::on_next([=] {
-		Painter p(this);
-		PainterHighQualityEnabler hq(p);
+		auto p = QPainter(this);
+		auto hq = PainterHighQualityEnabler(p);
 
 		p.setPen(Qt::NoPen);
 
@@ -643,10 +640,22 @@ void CallMuteButton::refreshLabels() {
 		return size.width();
 	}) | rpl::distinct_until_changed(
 	) | rpl::on_next([=](int w) {
-		_centerLabel->setMaxWidth(w);
-		_label->setMaxWidth(w);
-		_sublabel->setMaxWidth(w);
+		const auto labels = std::max(w, _labelsMaxWidth);
+		_centerLabel->setMaxWidth(labels);
+		_label->setMaxWidth(labels);
+		_sublabel->setMaxWidth(labels);
 	}, _centerLabel->lifetime());
+}
+
+void CallMuteButton::setLabelsMaxWidth(int width) {
+	if (_labelsMaxWidth == width) {
+		return;
+	}
+	_labelsMaxWidth = width;
+	const auto labels = std::max(_content->width(), _labelsMaxWidth);
+	_centerLabel->setMaxWidth(labels);
+	_label->setMaxWidth(labels);
+	_sublabel->setMaxWidth(labels);
 }
 
 void CallMuteButton::refreshIcons() {
@@ -884,7 +893,7 @@ void CallMuteButton::init() {
 	// Paint.
 	_content->paintRequest(
 	) | rpl::on_next([=](QRect clip) {
-		Painter p(_content);
+		auto p = QPainter(_content);
 
 		const auto expand = _state.current().expandType;
 		if (expand == CallMuteButtonExpandType::Expanded) {

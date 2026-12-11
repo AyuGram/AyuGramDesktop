@@ -7,52 +7,107 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "calls/calls_instance.h"
 
-#include "calls/calls_call.h"
-#include "calls/group/calls_group_common.h"
+#include "apiwrap.h"
+#include "base/platform/base_platform_file_utilities.h"
+#include "base/unixtime.h"
+#include "boxes/abstract_box.h" // Ui::show().
 #include "calls/group/calls_choose_join_as.h"
 #include "calls/group/calls_group_call.h"
-#include "calls/group/calls_group_rtmp.h"
-#include "chat_helpers/compose/compose_show.h"
-#include "history/history.h"
-#include "history/history_item.h"
-#include "mtproto/mtproto_dh_utils.h"
-#include "core/application.h"
-#include "core/core_settings.h"
-#include "main/session/session_show.h"
-#include "main/main_app_config.h"
-#include "main/main_session.h"
-#include "main/main_account.h"
-#include "apiwrap.h"
-#include "lang/lang_keys.h"
-#include "ui/boxes/confirm_box.h"
 #include "calls/group/calls_group_call.h"
+#include "calls/group/calls_group_common.h"
 #include "calls/group/calls_group_panel.h"
+#include "calls/group/calls_group_rtmp.h"
+#include "calls/calls_call.h"
 #include "calls/calls_call.h"
 #include "calls/calls_panel.h"
-#include "data/data_user.h"
-#include "data/data_group_call.h"
+#include "chat_helpers/compose/compose_show.h"
+#include "core/application.h"
+#include "core/core_settings.h"
 #include "data/data_changes.h"
-#include "data/data_channel.h"
-#include "data/data_chat.h"
+#include "data/data_group_call.h"
 #include "data/data_histories.h"
 #include "data/data_session.h"
+#include "data/data_user.h"
+#include "history/history.h"
+#include "history/history_item.h"
+#include "lang/lang_keys.h"
+#include "main/session/session_show.h"
+#include "main/main_account.h"
+#include "main/main_app_config.h"
+#include "main/main_domain.h"
+#include "main/main_session.h"
 #include "media/audio/media_audio_track.h"
-#include "platform/platform_specific.h"
-#include "ui/toast/toast.h"
-#include "base/unixtime.h"
+#include "mtproto/dedicated_file_loader.h"
 #include "mtproto/mtproto_config.h"
-#include "boxes/abstract_box.h" // Ui::show().
+#include "mtproto/mtproto_dh_utils.h"
+#include "platform/platform_specific.h"
+#include "ui/boxes/confirm_box.h"
 
 #include <tgcalls/VideoCaptureInterface.h>
 #include <tgcalls/StaticThreads.h>
 
+#include <QtCore/QVersionNumber>
+
+#include <opus.h>
+
 namespace Calls {
 namespace {
 
-constexpr auto kServerConfigUpdateTimeoutMs = 24 * 3600 * crl::time(1000);
+constexpr auto kDailyRefreshTimeout = 24 * 3600 * crl::time(1000);
+constexpr auto kVoipModelsVersion = 1;
+constexpr auto kVoipModelSize = 1'998'208;
+constexpr auto kVoipModelWaitTimeout = crl::time(4000);
 
 using CallSound = Call::Delegate::CallSound;
 using GroupCallSound = GroupCall::Delegate::GroupCallSound;
+
+[[nodiscard]] QString VoipModelsFolder() {
+	return cWorkingDir() + u"tdata/voip_models"_q;
+}
+
+[[nodiscard]] QString VoipModelPath(uint64 id) {
+	return VoipModelsFolder() + '/' + QString::number(id);
+}
+
+[[nodiscard]] uint64 VoipModelId(const QFileInfo &info) {
+	const auto name = info.fileName();
+	const auto id = name.toULongLong();
+	return (id && name == QString::number(id)) ? id : 0;
+}
+
+[[nodiscard]] QFileInfoList VoipModelFiles() {
+	return QDir(VoipModelsFolder()).entryInfoList(
+		QDir::Files,
+		QDir::Time);
+}
+
+[[nodiscard]] bool VoipModelsUsable() {
+	static const auto result = [] {
+		const auto version = QString::fromLatin1(opus_get_version_string());
+		// The models are DRED weights, other versions use another format.
+		const auto number = QVersionNumber::fromString(
+			version.section(' ', 1));
+		const auto usable = (opus_dred_get_size() > 0)
+			&& (number.majorVersion() == 1)
+			&& (number.minorVersion() == 6);
+		if (!usable) {
+			LOG(("Calls Info: No Opus DRED in %1, skipping VoIP models."
+				).arg(version));
+		}
+		return usable;
+	}();
+	return result;
+}
+
+[[nodiscard]] QString FindVoipModel() {
+	for (const auto &info : VoipModelFiles()) {
+		const auto id = VoipModelId(info);
+		if (id && info.size() > 0) {
+			return VoipModelPath(id);
+		}
+	}
+	return QString();
+}
 
 } // namespace
 
@@ -188,7 +243,19 @@ Instance::Instance()
 : _delegate(std::make_unique<Delegate>(this))
 , _cachedDhConfig(std::make_unique<DhConfig>())
 , _chooseJoinAs(std::make_unique<Group::ChooseJoinAsProcess>())
-, _startWithRtmp(std::make_unique<Group::StartRtmpProcess>()) {
+, _startWithRtmp(std::make_unique<Group::StartRtmpProcess>())
+, _voipModelPath(VoipModelsUsable() ? FindVoipModel() : QString())
+, _voipModelsTimer([=] {
+	if (const auto session = Core::App().maybePrimarySession()) {
+		requestVoipModels(session);
+	}
+}) {
+	Core::App().domain().activeSessionValue(
+	) | rpl::on_next([=](Main::Session *session) {
+		if (session && !_voipModelsTimer.isActive()) {
+			requestVoipModels(session);
+		}
+	}, _lifetime);
 }
 
 Instance::~Instance() {
@@ -216,8 +283,10 @@ void Instance::startOutgoingCall(
 			user->name())));
 		return;
 	}
-	requestPermissionsOrFail(crl::guard(this, [=] {
-		if (activateCurrentCall()
+	const auto session = &user->session();
+	requestPermissionsOrFail(crl::guard(session, [=] {
+		if (session->account().maybeSession() != session
+			|| activateCurrentCall()
 			|| (!args.isConfirmed && activateUnconfirmedCall(user))) {
 			return;
 		}
@@ -229,17 +298,24 @@ void Instance::startOrJoinGroupCall(
 		std::shared_ptr<Ui::Show> show,
 		not_null<PeerData*> peer,
 		StartGroupCallArgs args) {
-	confirmLeaveCurrent(show, peer, args, [=](StartGroupCallArgs args) {
+	const auto start = [=](StartGroupCallArgs args) {
 		using JoinConfirm = Calls::StartGroupCallArgs::JoinConfirm;
+		const auto existing = peer->groupCall();
+		const auto existingId = existing ? existing->id() : CallId();
 		const auto context = (args.confirm == JoinConfirm::Always)
 			? Group::ChooseJoinAsProcess::Context::JoinWithConfirm
-			: peer->groupCall()
+			: existing
 			? Group::ChooseJoinAsProcess::Context::Join
 			: args.scheduleNeeded
 			? Group::ChooseJoinAsProcess::Context::CreateScheduled
 			: Group::ChooseJoinAsProcess::Context::Create;
-		_chooseJoinAs->start(peer, context, show, [=](Group::JoinInfo info) {
+		const auto done = [=](Group::JoinInfo info) {
 			const auto call = info.peer->groupCall();
+			if ((call ? call->id() : CallId()) != existingId) {
+				return;
+			} else if (call && !call->loaded() && !call->rtmp()) {
+				return;
+			}
 			info.joinHash = args.joinHash;
 			if (call) {
 				info.rtmp = call->rtmp();
@@ -247,8 +323,10 @@ void Instance::startOrJoinGroupCall(
 			createGroupCall(
 				std::move(info),
 				call ? call->input() : MTP_inputGroupCall({}, {}));
-		});
-	});
+		};
+		_chooseJoinAs->start(peer, context, show, done);
+	};
+	confirmLeaveCurrent(show, peer, args, start);
 }
 
 void Instance::startOrJoinConferenceCall(StartConferenceInfo args) {
@@ -447,6 +525,10 @@ void Instance::createCall(
 			destroyCall(raw);
 		}, raw->lifetime());
 
+		if (_currentCall && _currentCall->ratingInPanel()) {
+			_currentCall->finishRating();
+			destroyCall(_currentCall.get());
+		}
 		if (_currentCall) {
 			_currentCallPanel->replaceCall(raw);
 			std::swap(_currentCall, call);
@@ -576,7 +658,7 @@ void Instance::refreshServerConfig(not_null<Main::Session*> session) {
 	}
 	if (_lastServerConfigUpdateTime
 		&& ((crl::now() - _lastServerConfigUpdateTime)
-			< kServerConfigUpdateTimeoutMs)) {
+			< kDailyRefreshTimeout)) {
 		return;
 	}
 	_serverConfigRequestSession = session;
@@ -590,6 +672,162 @@ void Instance::refreshServerConfig(not_null<Main::Session*> session) {
 	}).fail([=] {
 		_serverConfigRequestSession = nullptr;
 	}).send();
+}
+
+QString Instance::voipModelPath() const {
+	return _voipModelUnavailable ? QString() : _voipModelPath;
+}
+
+auto Instance::readVoipModel() const
+-> std::shared_ptr<const std::vector<uint8_t>> {
+	const auto path = voipModelPath();
+	if (path.isEmpty()) {
+		return nullptr;
+	}
+	auto file = QFile(path);
+	if (!file.open(QIODevice::ReadOnly)
+		|| file.size() != kVoipModelSize) {
+		return nullptr;
+	}
+	auto result = std::vector<uint8_t>(kVoipModelSize);
+	const auto read = file.read(
+		reinterpret_cast<char*>(result.data()),
+		kVoipModelSize);
+	return (read == kVoipModelSize)
+		? std::make_shared<std::vector<uint8_t>>(std::move(result))
+		: nullptr;
+}
+
+bool Instance::waitForVoipModel(
+		rpl::lifetime &lifetime,
+		Fn<void()> resume) {
+	const auto loading = [=] {
+		return voipModelPath().isEmpty()
+			&& (_voipModelsRequestId || _voipModelLoader);
+	};
+	if (_voipModelWaitExpired || !loading()) {
+		return false;
+	}
+	const auto timer = lifetime.make_state<base::Timer>([=] {
+		_voipModelWaitExpired = true;
+		resume();
+	});
+	timer->callOnce(kVoipModelWaitTimeout, Qt::PreciseTimer);
+	_voipModelUpdates.events() | rpl::filter([=] {
+		return timer->isActive() && !loading();
+	}) | rpl::on_next([=] {
+		timer->cancel();
+		resume();
+	}, lifetime);
+	return true;
+}
+
+void Instance::requestVoipModels(not_null<Main::Session*> session) {
+	if (!VoipModelsUsable()) {
+		return;
+	}
+	_voipModelsTimer.callOnce(kDailyRefreshTimeout, Qt::PreciseTimer);
+	_voipModelsRequestId = session->api().request(
+		MTPmessages_GetVoipModels(MTP_int(kVoipModelsVersion))
+	).done([=](
+			const MTPVector<MTPVoipModel> &result,
+			mtpRequestId requestId) {
+		const auto &list = result.v;
+		applyVoipModel(
+			session,
+			requestId,
+			(list.empty()
+				? nullptr
+				: &list.front().data().vdocument()));
+		_voipModelUpdates.fire({});
+	}).fail([=](const MTP::Error &, mtpRequestId requestId) {
+		applyVoipModel(session, requestId, nullptr);
+		_voipModelUpdates.fire({});
+	}).handleAllErrors().send();
+}
+
+void Instance::applyVoipModel(
+		not_null<Main::Session*> session,
+		mtpRequestId requestId,
+		const MTPDocument *document) {
+	if (_voipModelsRequestId != requestId) {
+		return;
+	}
+	_voipModelsRequestId = 0;
+	_voipModelLoader = nullptr;
+	const auto fields = (document && document->type() == mtpc_document)
+		? &document->c_document()
+		: nullptr;
+	const auto size = fields ? int64(fields->vsize().v) : int64();
+	_voipModelUnavailable = !fields
+		|| !fields->vid().v
+		|| fields->vdc_id().v <= 0
+		|| size <= 0
+		|| size > MTP::DedicatedLoader::kMaxFileSize;
+	if (_voipModelUnavailable) {
+		return;
+	}
+	const auto id = fields->vid().v;
+	const auto path = VoipModelPath(id);
+	const auto info = QFileInfo(path);
+	if (info.isFile() && info.size() == size) {
+		selectVoipModel(id);
+		return;
+	} else if (_voipModelPath == path) {
+		_voipModelPath = QString();
+	}
+	loadVoipModel(session, *fields);
+}
+
+void Instance::loadVoipModel(
+		not_null<Main::Session*> session,
+		const MTPDdocument &fields) {
+	const auto folder = VoipModelsFolder();
+	const auto name = u"model.part"_q;
+	const auto part = folder + '/' + name;
+	if (QFile::exists(part) && !QFile::remove(part)) {
+		return;
+	}
+	const auto id = fields.vid().v;
+	const auto size = int64(fields.vsize().v);
+	_voipModelLoader = std::make_unique<MTP::DedicatedLoader>(
+		base::make_weak(session),
+		folder,
+		MTP::DedicatedLoader::File{
+			.name = name,
+			.size = size,
+			.dcId = fields.vdc_id().v,
+			.location = MTP_inputDocumentFileLocation(
+				fields.vid(),
+				fields.vaccess_hash(),
+				fields.vfile_reference(),
+				MTP_string()),
+		});
+	const auto loader = _voipModelLoader.get();
+	loader->ready() | rpl::on_next([=](QString stage) {
+		_voipModelLoader = nullptr;
+		const auto path = VoipModelPath(id);
+		if (QFileInfo(stage).size() == size
+			&& base::Platform::RenameWithOverwrite(stage, path)) {
+			selectVoipModel(id);
+		}
+		_voipModelUpdates.fire({});
+	}, loader->lifetime());
+	loader->failed() | rpl::on_next([=] {
+		_voipModelLoader = nullptr;
+		_voipModelUpdates.fire({});
+	}, loader->lifetime());
+	loader->start();
+}
+
+void Instance::selectVoipModel(uint64 id) {
+	_voipModelPath = VoipModelPath(id);
+	for (const auto &info : VoipModelFiles()) {
+		const auto other = VoipModelId(info);
+		if (other && other != id) {
+			QFile::remove(info.absoluteFilePath());
+		}
+	}
 }
 
 void Instance::handleUpdate(
@@ -633,21 +871,13 @@ void Instance::showInfoPanel(not_null<GroupCall*> call) {
 }
 
 FnMut<void()> Instance::addAsyncWaiter() {
-	auto semaphore = std::make_unique<crl::semaphore>();
-	const auto raw = semaphore.get();
+	const auto semaphore = std::make_shared<crl::semaphore>();
 	const auto weak = base::make_weak(this);
-	_asyncWaiters.emplace(std::move(semaphore));
-	return [raw, weak] {
-		raw->release();
-		crl::on_main(weak, [raw, weak] {
-			auto &waiters = weak->_asyncWaiters;
-			auto wrapped = std::unique_ptr<crl::semaphore>(raw);
-			const auto i = waiters.find(wrapped);
-			wrapped.release();
-
-			if (i != end(waiters)) {
-				waiters.erase(i);
-			}
+	_asyncWaiters.emplace(semaphore);
+	return [semaphore, weak] {
+		semaphore->release();
+		crl::on_main(weak, [semaphore, weak] {
+			weak->_asyncWaiters.remove(semaphore);
 		});
 	};
 }
@@ -732,8 +962,6 @@ void Instance::handleGroupCallUpdate(
 				update.match([&](const MTPDupdateGroupCall &data) {
 					strong->handlePossibleCreateOrJoinResponse(data);
 					strong->handleUpdate(update);
-				}, [&](const MTPDupdateGroupCallConnection &data) {
-					strong->handlePossibleCreateOrJoinResponse(data);
 				}, [&](const MTPDupdateGroupCallMessage &data) {
 					strong->handleIncomingMessage(data);
 				}, [&](const MTPDupdateGroupCallEncryptedMessage &data) {
@@ -760,8 +988,6 @@ void Instance::handleGroupCallUpdate(
 		: _startingGroupCall.get();
 	if (groupCall && (&groupCall->peer()->session() == session)) {
 		update.match([&](const MTPDupdateGroupCall &data) {
-			groupCall->handlePossibleCreateOrJoinResponse(data);
-		}, [&](const MTPDupdateGroupCallConnection &data) {
 			groupCall->handlePossibleCreateOrJoinResponse(data);
 		}, [&](const MTPDupdateGroupCallMessage &data) {
 			groupCall->handleIncomingMessage(data);
@@ -836,7 +1062,7 @@ void Instance::handleSignalingData(
 }
 
 bool Instance::inCall() const {
-	if (!_currentCall) {
+	if (!_currentCall || _currentCall->ratingInPanel()) {
 		return false;
 	}
 	const auto state = _currentCall->state();
@@ -1040,16 +1266,10 @@ std::shared_ptr<tgcalls::VideoCaptureInterface> Instance::getVideoCapture(
 	auto result = std::shared_ptr<tgcalls::VideoCaptureInterface>(
 		tgcalls::VideoCaptureInterface::Create(
 			tgcalls::StaticThreads::getThreads(),
-			startDeviceId.toStdString()));
+			startDeviceId.toStdString(),
+			isScreenCapture));
 	_videoCapture = result;
 	return result;
-}
-
-const ConferenceInvites &Instance::conferenceInvites(
-		CallId conferenceId) const {
-	static const auto kEmpty = ConferenceInvites();
-	const auto i = _conferenceInvites.find(conferenceId);
-	return (i != end(_conferenceInvites)) ? i->second : kEmpty;
 }
 
 void Instance::registerConferenceInvite(
@@ -1173,7 +1393,6 @@ void Instance::showConferenceInvite(
 	const auto media = item ? item->media() : nullptr;
 	const auto call = media ? media->call() : nullptr;
 	const auto conferenceId = call ? call->conferenceId : 0;
-	const auto video = call->video;
 	if (!conferenceId
 		|| call->state != Data::CallState::Invitation
 		|| user->isSelf()
@@ -1202,6 +1421,7 @@ void Instance::showConferenceInvite(
 		LOG(("Ignoring too old conference call invitation."));
 	} else {
 		const auto delegate = _delegate.get();
+		const auto video = call->video;
 		auto call = std::make_unique<Call>(
 			delegate,
 			user,
@@ -1216,6 +1436,10 @@ void Instance::showConferenceInvite(
 			destroyCall(raw);
 		}, raw->lifetime());
 
+		if (_currentCall && _currentCall->ratingInPanel()) {
+			_currentCall->finishRating();
+			destroyCall(_currentCall.get());
+		}
 		if (_currentCall) {
 			_currentCallPanel->replaceCall(raw);
 			std::swap(_currentCall, call);

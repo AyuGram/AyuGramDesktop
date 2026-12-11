@@ -7,11 +7,13 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
+#include "base/timer.h"
+#include "base/weak_ptr.h"
+#include "data/data_poll.h"
 #include "history/view/media/history_view_media.h"
 #include "ui/effects/animations.h"
-#include "data/data_poll.h"
-#include "base/weak_ptr.h"
-#include "base/timer.h"
+
+class QPainter;
 
 namespace Ui {
 class RippleAnimation;
@@ -30,7 +32,7 @@ public:
 		const TextWithEntities &consumed);
 	~Poll();
 
-	void draw(Painter &p, const PaintContext &context) const override;
+	void draw(QPainter &p, const PaintContext &context) const override;
 	TextState textState(QPoint point, StateRequest request) const override;
 
 	bool toggleSelectionByHandlerClick(const ClickHandlerPtr &p) const override {
@@ -56,7 +58,7 @@ public:
 	BubbleRoll bubbleRoll() const override;
 	QMargins bubbleRollRepaintMargins() const override;
 	void paintBubbleFireworks(
-		Painter &p,
+		QPainter &p,
 		const QRect &bubble,
 		crl::time ms) const override;
 

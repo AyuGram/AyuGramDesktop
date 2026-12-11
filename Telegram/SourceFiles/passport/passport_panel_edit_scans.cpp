@@ -7,23 +7,24 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "passport/passport_panel_edit_scans.h"
 
-#include "passport/passport_panel_controller.h"
+#include "boxes/abstract_box.h"
+#include "core/file_utilities.h"
+#include "lang/lang_keys.h"
 #include "passport/ui/passport_details_row.h"
+#include "passport/passport_panel_controller.h"
+#include "storage/file_upload.h" // For Storage::kUseBigFilesFrom.
+#include "storage/storage_media_prepare.h"
+#include "ui/chat/attach/attach_prepare.h"
+#include "ui/image/image_prepare.h"
+#include "ui/text/text_options.h"
+#include "ui/widgets/box_content_divider.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/labels.h"
-#include "ui/widgets/box_content_divider.h"
 #include "ui/wrap/fade_wrap.h"
 #include "ui/wrap/slide_wrap.h"
 #include "ui/wrap/vertical_layout.h"
-#include "ui/chat/attach/attach_prepare.h"
-#include "ui/text/text_options.h"
-#include "ui/image/image_prepare.h"
 #include "ui/painter.h"
-#include "core/file_utilities.h"
-#include "lang/lang_keys.h"
-#include "boxes/abstract_box.h"
-#include "storage/storage_media_prepare.h"
-#include "storage/file_upload.h" // For Storage::kUseBigFilesFrom.
+
 #include "styles/style_passport.h"
 #include "styles/style_widgets.h"
 
@@ -381,7 +382,7 @@ int ScanButton::countAvailableWidth() const {
 }
 
 void ScanButton::paintEvent(QPaintEvent *e) {
-	Painter p(this);
+	auto p = QPainter(this);
 
 	const auto left = _st.padding.left();
 	const auto top = _st.padding.top();
@@ -400,7 +401,7 @@ void ScanButton::paintEvent(QPaintEvent *e) {
 	if (_image.isNull()) {
 		p.fillRect(left, top, _st.size, _st.size, Qt::black);
 	} else {
-		PainterHighQualityEnabler hq(p);
+		auto hq = PainterHighQualityEnabler(p);
 		const auto fromRect = [&] {
 			if (_image.width() > _image.height()) {
 				const auto shift = (_image.width() - _image.height()) / 2;

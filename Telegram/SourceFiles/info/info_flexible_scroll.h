@@ -7,15 +7,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
-#include "ui/widgets/scroll_area.h"
 #include "ui/effects/animations.h"
+#include "ui/widgets/scroll_area.h"
 #include "ui/rp_widget.h"
 
 namespace Info {
-
-extern const char kClassicProfileScroll[];
-
-[[nodiscard]] bool UseClassicProfileScroll();
 
 void SetupFlexibleRegularScroll(
 	not_null<Ui::ScrollArea*> scroll,
@@ -41,12 +37,12 @@ public:
 		not_null<Ui::RpWidget*> pinnedToTop,
 		Fn<void(QMargins)> setPaintPadding,
 		Fn<void(rpl::producer<not_null<QEvent*>>&&)> setViewport,
-		FlexibleScrollData &data,
-		bool abortSnapOnExternalScroll = false);
+		FlexibleScrollData &data);
 
 private:
 	void setupScrollAnimation();
 	void setupScrollHandling();
+	void clearScrollState();
 	void scrollToY(int value);
 	void applyScrollToPinnedLayout(int scrollCurrent);
 
@@ -56,15 +52,14 @@ private:
 	const Fn<void(QMargins)> _setPaintPadding;
 	const Fn<void(rpl::producer<not_null<QEvent*>>&&)> _setViewport;
 	FlexibleScrollData &_data;
-	const bool _abortSnapOnExternalScroll = false;
 
 	Ui::Animations::Basic _scrollAnimation;
 	int _scrollTopFrom = 0;
 	int _scrollTopTo = 0;
 	crl::time _timeOffset = 0;
 	int _lastScrollApplied = 0;
-	int _lastScrollSeen = -1;
 	rpl::lifetime _filterLifetime;
+
 };
 
 } // namespace Info

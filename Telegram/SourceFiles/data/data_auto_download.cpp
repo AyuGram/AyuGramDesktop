@@ -7,9 +7,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "data/data_auto_download.h"
 
+#include "data/data_document.h"
 #include "data/data_peer.h"
 #include "data/data_photo.h"
-#include "data/data_document.h"
 
 #include <QtCore/QBuffer>
 
@@ -70,7 +70,11 @@ Type AutoPlayTypeFromDocument(not_null<DocumentData*> document) {
 		Source source,
 		Type type) {
 	const auto user = data.bytesLimit(source, type);
-	return (user > 0) ? user : Defaults().bytesLimit(source, type);
+	if (user > 0) {
+		return user;
+	}
+	const auto fallback = Defaults().bytesLimit(source, type);
+	return (fallback > 0) ? fallback : kDefaultMaxSize;
 }
 
 [[nodiscard]] bool ForceAllowed(

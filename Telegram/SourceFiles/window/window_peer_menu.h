@@ -9,8 +9,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "api/api_common.h"
 #include "base/object_ptr.h"
-#include "menu/menu_send.h"
 #include "data/data_poll.h"
+#include "menu/menu_send.h"
 #include "ui/widgets/menu/menu_add_action_callback.h"
 
 class History;
@@ -73,7 +73,8 @@ using PeerMenuCallback = Ui::Menu::MenuCallback;
 void FillDialogsEntryMenu(
 	not_null<SessionController*> controller,
 	Dialogs::EntryState request,
-	const PeerMenuCallback &addAction);
+	const PeerMenuCallback &addAction,
+	Fn<void()> restartBot = nullptr);
 bool FillVideoChatMenu(
 	not_null<SessionController*> controller,
 	Dialogs::EntryState request,
@@ -92,6 +93,11 @@ void AddSenderUserpicModerateAction(
 	HistoryItem *moderateItem,
 	const PeerMenuCallback &addAction);
 
+void AddSendMoneyAction(
+	not_null<SessionController*> controller,
+	not_null<UserData*> user,
+	const PeerMenuCallback &addAction);
+
 void PeerMenuExportChat(
 	not_null<Window::SessionController*> controller,
 	not_null<PeerData*> peer);
@@ -101,9 +107,6 @@ void PeerMenuExportTopic(
 	MsgId topicRootId);
 void PeerMenuDeleteContact(
 	not_null<Window::SessionController*> controller,
-	not_null<UserData*> user);
-void PeerMenuShareContactBox(
-	not_null<Window::SessionNavigation*> navigation,
 	not_null<UserData*> user);
 void PeerMenuAddChannelMembers(
 	not_null<Window::SessionNavigation*> navigation,
@@ -160,7 +163,8 @@ void PeerMenuBlockUserBox(
 	std::variant<v::null_t, ClearChat, ClearReply> suggestClear);
 void PeerMenuUnblockUserWithBotRestart(
 	std::shared_ptr<Ui::Show> show,
-	not_null<UserData*> user);
+	not_null<UserData*> user,
+	Fn<void(bool)> restart = nullptr);
 
 void BlockSenderFromRepliesBox(
 	not_null<Ui::GenericBox*> box,
@@ -174,6 +178,11 @@ void ToggleHistoryArchived(
 Fn<void()> ClearHistoryHandler(
 	not_null<Window::SessionController*> controller,
 	not_null<PeerData*> peer);
+void LeaveAsCreator(
+	std::shared_ptr<Ui::Show> show,
+	not_null<PeerData*> peer,
+	std::shared_ptr<mtpRequestId> requestId,
+	Fn<void()> leave);
 Fn<void()> DeleteAndLeaveHandler(
 	not_null<Window::SessionController*> controller,
 	not_null<PeerData*> peer);
@@ -208,11 +217,6 @@ base::weak_qptr<Ui::BoxContent> ShowForwardMessagesBox(
 	not_null<Window::SessionNavigation*> navigation,
 	MessageIdsList &&items,
 	Fn<void()> &&successCallback = nullptr);
-base::weak_qptr<Ui::BoxContent> ShowShareUrlBox(
-	not_null<Window::SessionNavigation*> navigation,
-	const QString &url,
-	const QString &text,
-	FnMut<void()> &&successCallback = nullptr);
 base::weak_qptr<Ui::BoxContent> ShowShareGameBox(
 	not_null<Window::SessionNavigation*> navigation,
 	not_null<UserData*> bot,

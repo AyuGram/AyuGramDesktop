@@ -13,10 +13,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/emoji_config.h"
 #include "ui/painter.h"
 #include "ui/ui_utility.h"
+
 #include "styles/style_chat.h"
 #include "styles/style_dialogs.h"
-#include "styles/style_widgets.h" // style::IconButton
 #include "styles/style_info.h" // st::topBarCall
+#include "styles/style_widgets.h" // style::IconButton
 
 #include <QtCore/QMutex>
 #include <QtSvg/QSvgRenderer>
@@ -198,7 +199,7 @@ void PaintCurrencyInner(
 		int y,
 		int size,
 		const style::color &fg) {
-	auto svg = QSvgRenderer(Ui::Earn::CurrencySvgColored(fg->c));
+	auto svg = QSvgRenderer(Ui::Earn::CurrencySvgMono(fg->c));
 	const auto skip = size / 5;
 	svg.render(&p, QRect(x, y, size, size).marginsRemoved(
 		{ skip, skip, skip, skip }));
@@ -254,7 +255,7 @@ void PaintInaccessibleAccountInner(
 	result.setDevicePixelRatio(style::DevicePixelRatio());
 	result.fill(Qt::transparent);
 	{
-		Painter p(&result);
+		auto p = QPainter(&result);
 		callback(p);
 	}
 	return result;
@@ -306,7 +307,7 @@ void EmptyUserpic::paint(
 	auto font = st::historyPeerUserpicFont->f;
 	font.setPixelSize(fontsize);
 
-	PainterHighQualityEnabler hq(p);
+	auto hq = PainterHighQualityEnabler(p);
 	{
 		auto gradient = QLinearGradient(x, y, x, y + size);
 		gradient.setStops({
@@ -416,7 +417,7 @@ void EmptyUserpic::PaintSavedMessages(
 		const style::color &fg) {
 	x = style::RightToLeft() ? (outerWidth - x - size) : x;
 
-	PainterHighQualityEnabler hq(p);
+	auto hq = PainterHighQualityEnabler(p);
 	p.setBrush(std::move(bg));
 	p.setPen(Qt::NoPen);
 	AyuUserpic::PaintShape(p, x, y, size);
@@ -455,7 +456,7 @@ void EmptyUserpic::PaintRepliesMessages(
 		const style::color &fg) {
 	x = style::RightToLeft() ? (outerWidth - x - size) : x;
 
-	PainterHighQualityEnabler hq(p);
+	auto hq = PainterHighQualityEnabler(p);
 	p.setBrush(bg);
 	p.setPen(Qt::NoPen);
 	AyuUserpic::PaintShape(p, x, y, size);
@@ -494,18 +495,12 @@ void EmptyUserpic::PaintHiddenAuthor(
 		const style::color &fg) {
 	x = style::RightToLeft() ? (outerWidth - x - size) : x;
 
-	PainterHighQualityEnabler hq(p);
+	auto hq = PainterHighQualityEnabler(p);
 	p.setBrush(bg);
 	p.setPen(Qt::NoPen);
 	AyuUserpic::PaintShape(p, x, y, size);
 
 	PaintHiddenAuthorInner(p, x, y, size, fg);
-}
-
-QImage EmptyUserpic::GenerateHiddenAuthor(int size) {
-	return Generate(size, [&](QPainter &p) {
-		PaintHiddenAuthor(p, 0, 0, size, size);
-	});
 }
 
 void EmptyUserpic::PaintMyNotes(
@@ -533,18 +528,12 @@ void EmptyUserpic::PaintMyNotes(
 		const style::color &fg) {
 	x = style::RightToLeft() ? (outerWidth - x - size) : x;
 
-	PainterHighQualityEnabler hq(p);
+	auto hq = PainterHighQualityEnabler(p);
 	p.setBrush(bg);
 	p.setPen(Qt::NoPen);
 	AyuUserpic::PaintShape(p, x, y, size);
 
 	PaintMyNotesInner(p, x, y, size, fg);
-}
-
-QImage EmptyUserpic::GenerateMyNotes(int size) {
-	return Generate(size, [&](QPainter &p) {
-		PaintMyNotes(p, 0, 0, size, size);
-	});
 }
 
 void EmptyUserpic::PaintCurrency(
@@ -572,18 +561,12 @@ void EmptyUserpic::PaintCurrency(
 		const style::color &fg) {
 	x = style::RightToLeft() ? (outerWidth - x - size) : x;
 
-	PainterHighQualityEnabler hq(p);
+	auto hq = PainterHighQualityEnabler(p);
 	p.setBrush(bg);
 	p.setPen(Qt::NoPen);
 	p.drawEllipse(x, y, size, size);
 
 	PaintCurrencyInner(p, x, y, size, fg);
-}
-
-QImage EmptyUserpic::GenerateCurrency(int size) {
-	return Generate(size, [&](QPainter &p) {
-		PaintCurrency(p, 0, 0, size, size);
-	});
 }
 
 std::pair<uint64, uint64> EmptyUserpic::uniqueKey() const {
@@ -708,7 +691,7 @@ QImage MonoforumShapeMask(QSize size) {
 	result.fill(Qt::transparent);
 
 	QPainter p(&result);
-	PainterHighQualityEnabler hq(p);
+	auto hq = PainterHighQualityEnabler(p);
 	p.setBrush(Qt::white);
 	p.setPen(Qt::NoPen);
 

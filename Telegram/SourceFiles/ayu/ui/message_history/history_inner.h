@@ -148,6 +148,7 @@ public:
 		HistoryView::Element *replacing) override;
 	QString elementAuthorRank(not_null<const HistoryView::Element*> view) override;
 	bool elementHideTopicButton(not_null<const HistoryView::Element*> view) override;
+	HistoryView::GramReadLine *elementGramReadLine() override;
 
 	~InnerWidget();
 
@@ -227,7 +228,7 @@ private:
 	void updateSize();
 	void updateMinMaxIds();
 	void updateEmptyText();
-	void paintEmpty(Painter &p, not_null<const Ui::ChatStyle*> st);
+	void paintEmpty(QPainter &p, not_null<const Ui::ChatStyle*> st);
 	void addMessages(Direction direction, const std::vector<AyuMessageBase> &messages);
 	Element *viewForItem(const HistoryItem *item);
 

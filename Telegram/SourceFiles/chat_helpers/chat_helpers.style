@@ -75,10 +75,12 @@ ComposeIcons {
 	menuEmojiCopy: icon;
 	menuEmojiViewPack: icon;
 	menuEmojiRemoveRecent: icon;
+	menuSend: icon;
 	menuMute: icon;
 	menuUnmute: icon;
 	menuSchedule: icon;
 	menuWhenOnline: icon;
+	menuReply: icon;
 	menuSpoiler: icon;
 	menuBelow: icon;
 	menuAbove: icon;
@@ -123,6 +125,7 @@ EmojiPan {
 	trendingSubheaderFg: color;
 	trendingUnreadFg: color;
 	overBg: color;
+	markedBg: color;
 	pathBg: color;
 	pathFg: color;
 	textFg: color;
@@ -135,6 +138,7 @@ EmojiPan {
 	expandedSeparator: MenuSeparator;
 	tabs: SettingsSlider;
 	search: TabbedSearch;
+	scroll: ScrollArea;
 	searchMargin: margins;
 	searchPacksTop: pixels;
 	searchPackWidth: pixels;
@@ -155,6 +159,9 @@ EmojiPan {
 	searchBackTextLeft: pixels;
 	searchBackTextTop: pixels;
 	photoButtonIcon: icon;
+	audioButtonIcon: icon;
+	linkButtonIcon: icon;
+	locationButtonIcon: icon;
 	colorAll: IconButton;
 	colorAllLabel: FlatLabel;
 	removeSet: IconButton;
@@ -205,6 +212,20 @@ RecordBarLock {
 	fg: color;
 }
 
+RecordBarLive {
+	radius: pixels;
+	settings: IconButton;
+	language: RoundButton;
+	send: RoundButton;
+	menu: PopupMenu;
+	field: InputField;
+	fieldSend: IconButton;
+	loading: InfiniteRadialAnimation;
+	enhance: RoundButton;
+	styles: RoundButton;
+	reset: IconButton;
+}
+
 RecordBar {
 	radius: pixels;
 	bg: color;
@@ -214,6 +235,7 @@ RecordBar {
 	cancelRipple: RippleAnimation;
 	lock: RecordBarLock;
 	remove: IconButton;
+	live: RecordBarLive;
 }
 
 ComposeFiles {
@@ -226,6 +248,7 @@ ComposeFiles {
 	buttonFile: IconButton;
 	buttonFileEdit: icon;
 	buttonFileDelete: icon;
+	selectCheck: RoundCheckbox;
 	iconBg: color;
 	iconPlay: icon;
 	iconImage: icon;
@@ -361,6 +384,16 @@ stickersTrendingSubheaderFg: windowSubTextFg;
 stickersTrendingSubheaderTop: 31px;
 
 stickersHeaderBadgeFont: font(10px);
+stickersRowEdit: RoundButton(defaultLightButton) {
+	style: TextStyle(defaultTextStyle) { font: stickersHeaderBadgeFont; }
+	width: -12px;
+	height: 15px;
+	textTop: 1px;
+	textFg: windowSubTextFg;
+	textFgOver: windowFg;
+	textBg: windowBgOver;
+	textBgOver: windowBgRipple;
+}
 stickersHeaderBadgeFontTop: 12px;
 stickersHeaderBadgeFontSkip: 12px;
 
@@ -637,7 +670,16 @@ stickersPhotoButtonHeight: 36px;
 stickersPhotoButtonRadius: 8px;
 stickersPhotoButtonPadding: margins(6px, 0px, 12px, 0px);
 stickersPhotoButtonIconSkip: 4px;
-stickersPhotoButtonFont: font(21px bold);
+stickersPhotoButtonEmojiSize: 24px;
+stickersPhotoButtonFont: font(14px bold);
+stickersWidgetReactionIcon: 20px;
+stickersReactionCloud: 32px;
+stickersReactionCloudShift: point(-2px, -1px);
+stickersReactionBubble: 10px;
+stickersReactionBubbleShift: point(11px, 9px);
+stickersReactionDot: 4px;
+stickersReactionDotShift: point(17px, 15px);
+stickersPhotoButtonSkip: 10px;
 mediaPreviewPhotoSkip: 48px;
 
 emojiPanColorAll: IconButton(stickerPanRemoveSet) {
@@ -703,6 +745,9 @@ sendBoxAlbumGroupButtonFile: IconButton(editMediaButton) {
 }
 sendBoxAlbumGroupEditButtonIconFile: editMediaButtonIconFile;
 sendBoxAlbumGroupDeleteButtonIconFile: icon {{ "send_media/send_media_cross", menuIconFg }};
+sendBoxFileSelectCheck: RoundCheckbox(defaultPeerListCheck) {
+	bgActive: boxTextFgGood;
+}
 
 sendBoxAlbumButtonMediaMore: icon {{ "send_media/send_media_more", roundedFg }};
 sendBoxAlbumGroupButtonMediaMore: icon {{ "send_media/send_media_more", roundedFg, point(4px, 1px) }};
@@ -744,10 +789,12 @@ defaultComposeIcons: ComposeIcons {
 	menuEmojiCopy: menuIconCopy;
 	menuEmojiViewPack: menuIconShowAll;
 	menuEmojiRemoveRecent: menuIconCancel;
+	menuSend: menuIconSend;
 	menuMute: menuIconMute;
 	menuUnmute: menuIconUnmute;
 	menuSchedule: menuIconSchedule;
 	menuWhenOnline: menuIconWhenOnline;
+	menuReply: menuIconReply;
 	menuSpoiler: menuIconSpoiler;
 	menuBelow: menuIconBelow;
 	menuAbove: menuIconAbove;
@@ -777,6 +824,14 @@ defaultEmojiPanAbout: FlatLabel(defaultFlatLabel) {
 		font: font(11px);
 	}
 }
+emojiScroll: ScrollArea(defaultSolidScroll) {
+	deltat: 3px;
+	deltab: 3px;
+	round: -1px;
+	width: 7px;
+	deltax: 2px;
+	hiding: 0;
+}
 defaultEmojiPan: EmojiPan {
 	margin: margins(7px, 0px, 7px, 0px);
 	padding: margins(7px, 0px, 4px, 7px);
@@ -798,6 +853,7 @@ defaultEmojiPan: EmojiPan {
 	trendingSubheaderFg: stickersTrendingSubheaderFg;
 	trendingUnreadFg: stickersFeaturedUnreadBg;
 	overBg: emojiPanHover;
+	markedBg: stickersEmojiPickerSelectedBg;
 	pathBg: windowBgRipple;
 	pathFg: windowBgOver;
 	textFg: windowFg;
@@ -813,6 +869,7 @@ defaultEmojiPan: EmojiPan {
 	}
 	tabs: emojiTabs;
 	search: defaultTabbedSearch;
+	scroll: emojiScroll;
 	searchMargin: margins(1px, 11px, 2px, 5px);
 	searchPacksTop: 0px;
 	searchPackWidth: 70px;
@@ -833,6 +890,9 @@ defaultEmojiPan: EmojiPan {
 	searchBackTextLeft: 40px;
 	searchBackTextTop: 10px;
 	photoButtonIcon: icon {{ "photo_editor/camera-24x24", windowFg }};
+	audioButtonIcon: icon {{ "photo_editor/widget_music", windowFg }};
+	linkButtonIcon: icon {{ "limits/links", windowFg }};
+	locationButtonIcon: icon {{ "chat/filled_location", windowFg }};
 	colorAll: emojiPanColorAll;
 	colorAllLabel: emojiPanColorAllLabel;
 	removeSet: stickerPanRemoveSet;
@@ -948,14 +1008,6 @@ userpicBuilderEmojiPan: EmojiPan(statusEmojiPan) {
 reactPanelEmojiPan: EmojiPan(userpicBuilderEmojiPan) {
 	searchMargin: margins(1px, 10px, 2px, 6px);
 }
-emojiScroll: ScrollArea(defaultSolidScroll) {
-	deltat: 3px;
-	deltab: 3px;
-	round: -1px;
-	width: 7px;
-	deltax: 2px;
-	hiding: 0;
-}
 reactPanelScroll: ScrollArea(emojiScroll) {
 	deltab: 7px;
 }
@@ -968,6 +1020,11 @@ reactPanelScrollRounded: ScrollArea(emojiScroll) {
 selfForwardsTaggerStripSkip: 11px;
 
 toastLottieIconSize: size(20px, 20px);
+textCopiedToastLoading: InfiniteRadialAnimation(defaultInfiniteRadialAnimation) {
+	color: toastFg;
+	thickness: 2px;
+	size: toastLottieIconSize;
+}
 selfForwardsTaggerIconPadding: margins(14px, 2px, 8px, 2px);
 selfForwardsTaggerToast: Toast(defaultToast) {
 	minWidth: 160px;
@@ -1063,6 +1120,18 @@ historyUnblock: FlatButton(historyComposeButton) {
 	color: attentionButtonFg;
 	overColor: attentionButtonFgOver;
 }
+historyChannelBarFg: historyComposeAreaFg;
+historyChannelBarAddIcon: icon {{ "settings/add", windowActiveTextFg }};
+historyChannelBarAddSkip: 1px;
+historyChannelBarMutedIcon: icon {{ "profile/unmute-16x16", historyChannelBarFg }};
+historyChannelBarUnmutedIcon: icon {{ "profile/mute-16x16", historyChannelBarFg }};
+historyChannelBarBellSkip: 4px;
+historyChannelBarArrowIcon: icon {{ "intro_country_dropdown", historyChannelBarFg }};
+historyChannelBarArrowSkip: 6px;
+historyChannelBarChatsAddIcon: icon {{ "menu/chats_add-20x20", historyChannelBarFg }};
+historyChannelBarNewsToastIcon: icon {{ "menu/news-24x24", toastFg }};
+historyChannelBarChatsToastIcon: icon {{ "menu/chats", toastFg }};
+historyChannelBarNewsRemoveToastIcon: icon {{ "menu/news_remove-24x24", toastFg }};
 historyContactStatusButton: FlatButton(historyComposeButton) {
 	height: 49px;
 	textTop: 16px;
@@ -1251,6 +1320,16 @@ historyUnreadPollVotes: TwoIconButton(historyToDown) {
 	iconAbove: icon {{ "history_unread_poll_vote-40x40", historyToDownFg, point(6px, 6px) }};
 	iconAboveOver: icon {{ "history_unread_poll_vote-40x40", historyToDownFgOver, point(6px, 6px) }};
 }
+historyStash: TwoIconButton(historyToDown) {
+	iconAbove: icon {{ "history_stash_bubble-40x40", historyToDownFg, point(6px, 6px) }};
+	iconAboveOver: icon {{ "history_stash_bubble-40x40", historyToDownFgOver, point(6px, 6px) }};
+}
+historyStashArrow: icon {{ "history_stash_arrow-40x40", historyToDownFg, point(6px, 6px) }};
+historyStashArrowOver: icon {{ "history_stash_arrow-40x40", historyToDownFgOver, point(6px, 6px) }};
+historyStashArrowClipPosition: point(18px, 28px);
+historyStashArrowClipSize: size(16px, 12px);
+historyStashArrowTravel: 12px;
+historyStashBubbleTravel: 4px;
 historyUnreadThingsSkip: 4px;
 
 historyQuoteStyle: QuoteStyle(defaultQuoteStyle) {
@@ -1327,6 +1406,7 @@ historyMessagesTTL: IconButtonWithText {
 	textAlign: align(left);
 
 	font: font(10px semibold);
+	minFontSize: 7px;
 }
 historyReplaceMedia: IconButton(historyAttach) {
 	icon: icon {{ "chat/input_replace", windowBgActive }};
@@ -1482,6 +1562,80 @@ defaultRecordBarLock: RecordBarLock {
 	arrow: historyRecordLockArrow;
 	fg: historyToDownFg;
 }
+historyRecordLiveRipple: RippleAnimation(defaultRippleAnimation) {
+	color: historyComposeButtonBgRipple;
+}
+historyRecordLiveSettings: IconButton(defaultIconButton) {
+	width: 34px;
+	height: 34px;
+	icon: icon {{ "menu/settings", historyComposeIconFg }};
+	iconOver: icon {{ "menu/settings", historyComposeIconFgOver }};
+	rippleAreaSize: 34px;
+	ripple: historyRecordLiveRipple;
+}
+historyRecordLiveLanguage: RoundButton(defaultActiveButton) {
+	textFg: historyRecordDurationFg;
+	textFgOver: historyRecordDurationFg;
+	textBg: historyComposeAreaBg;
+	textBgOver: historyComposeButtonBgOver;
+	width: -24px;
+	fullRadius: true;
+	icon: icon {{ "settings/language", historyComposeIconFg }};
+	iconOver: icon {{ "settings/language", historyComposeIconFgOver }};
+	iconPosition: point(-4px, 5px);
+	ripple: historyRecordLiveRipple;
+}
+historyRecordLiveSend: RoundButton(historyRecordLiveLanguage) {
+	textFg: historyRecordCancelActive;
+	textFgOver: historyRecordCancelActive;
+	icon: icon {{ "menu/chat_bubble", historyRecordCancelActive }};
+	iconOver: icon {{ "menu/chat_bubble", historyRecordCancelActive }};
+}
+historyRecordLiveEnhance: RoundButton(historyRecordLiveLanguage) {
+	icon: icon {
+		{ "chat/ai_letters-20x20", historyComposeIconFg },
+		{ "chat/ai_star1-20x20", historyComposeIconFg },
+		{ "chat/ai_star2-20x20", historyComposeIconFg },
+	};
+	iconOver: icon {
+		{ "chat/ai_letters-20x20", historyComposeIconFgOver },
+		{ "chat/ai_star1-20x20", historyComposeIconFgOver },
+		{ "chat/ai_star2-20x20", historyComposeIconFgOver },
+	};
+	iconPosition: point(-4px, 7px);
+}
+historyRecordLiveStyles: RoundButton(historyRecordLiveLanguage) {
+	width: 34px;
+	icon: icon {{ "info/edit/expand_arrow_small-flip_vertical", historyRecordDurationFg }};
+	iconOver: icon {{ "info/edit/expand_arrow_small-flip_vertical", historyRecordDurationFg }};
+	iconPosition: point(5px, 5px);
+}
+historyRecordLiveReset: IconButton(historyRecordLiveSettings) {
+	icon: icon {{ "menu/tabs_undo-24x24", historyComposeIconFg }};
+	iconOver: icon {{ "menu/tabs_undo-24x24", historyComposeIconFgOver }};
+}
+historyRecordLiveLoading: InfiniteRadialAnimation(defaultInfiniteRadialAnimation) {
+	color: historySendIconFg;
+	thickness: 2px;
+}
+defaultRecordBarLive: RecordBarLive {
+	radius: 12px;
+	settings: historyRecordLiveSettings;
+	language: historyRecordLiveLanguage;
+	send: historyRecordLiveSend;
+	menu: PopupMenu(popupMenuWithIcons) {
+		maxHeight: 400px;
+	}
+	field: historyComposeField;
+	fieldSend: IconButton(historyAttach) {
+		icon: historySendIcon;
+		iconOver: historySendIconOver;
+	}
+	loading: historyRecordLiveLoading;
+	enhance: historyRecordLiveEnhance;
+	styles: historyRecordLiveStyles;
+	reset: historyRecordLiveReset;
+}
 defaultRecordBar: RecordBar {
 	bg: historyComposeAreaBg;
 	durationFg: historyRecordDurationFg;
@@ -1492,6 +1646,7 @@ defaultRecordBar: RecordBar {
 	}
 	lock: defaultRecordBarLock;
 	remove: historyRecordDelete;
+	live: defaultRecordBarLive;
 }
 
 historySend: SendButton {
@@ -1537,6 +1692,9 @@ historyDiscardRichDraftButton: IconButton(historyAiComposeButton) {
 	icon: icon {{ "chat/input_discard-26x26", historyComposeIconFg }};
 	iconOver: icon {{ "chat/input_discard-26x26", historyComposeIconFgOver }};
 }
+historyAiComposeTooltip: ImportantTooltip(historyRecordTooltip) {
+	arrowSkipMin: 11px;
+}
 historyAiComposeTooltipSkip: 8px;
 importantTooltipHide: IconButton(defaultIconButton) {
 	width: 34px;
@@ -1575,6 +1733,7 @@ defaultComposeFiles: ComposeFiles {
 	buttonFile: sendBoxAlbumGroupButtonFile;
 	buttonFileEdit: sendBoxAlbumGroupEditButtonIconFile;
 	buttonFileDelete: sendBoxAlbumGroupDeleteButtonIconFile;
+	selectCheck: sendBoxFileSelectCheck;
 	iconBg: msgFileInBg;
 	iconPlay: icon {{ "history_file_play", historyFileInIconFg }};
 	iconImage: icon {{ "history_file_image", historyFileInIconFg }};
@@ -1695,6 +1854,10 @@ dragDropColor: windowActiveTextFg;
 dragMargin: margins(0px, 10px, 0px, 10px);
 dragPadding: margins(20px, 10px, 20px, 10px);
 dragHeight: 72px;
+dragIconSkip: 4px;
+dragIconMedia: icon {{ "local_storage/photos-64x64", dragColor }};
+dragIconFiles: icon {{ "local_storage/documents-64x64", dragColor }};
+dragIconArchive: icon {{ "chat/large_zip-64x64", dragColor }};
 
 ttlMediaImportantTooltipLabel: FlatLabel(defaultImportantTooltipLabel) {
 	style: TextStyle(defaultTextStyle) {

@@ -7,11 +7,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
+#include "base/weak_ptr.h"
 #include "history/history.h"
 #include "ui/text/text.h"
-#include "base/weak_ptr.h"
 
-class Painter;
+class QPainter;
 class HistoryItem;
 
 namespace Ui {
@@ -20,7 +20,6 @@ class SpoilerAnimation;
 
 namespace Data {
 class Thread;
-struct WebPageDraft;
 } // namespace Data
 
 namespace Main {
@@ -31,10 +30,6 @@ namespace Window {
 class SessionController;
 } // namespace Window
 
-namespace ChatHelpers {
-class Show;
-} // namespace ChatHelpers
-
 namespace HistoryView::Controls {
 
 class ForwardPanel final : public base::has_weak_ptr {
@@ -43,11 +38,12 @@ public:
 
 	void update(Data::Thread *to, Data::ResolvedForwardDraft draft);
 	void paint(
-		Painter &p,
+		QPainter &p,
 		int x,
 		int y,
 		int available,
-		int outerWidth) const;
+		int outerWidth,
+		bool paused) const;
 
 	[[nodiscard]] rpl::producer<> itemsUpdated() const;
 
@@ -82,12 +78,6 @@ void ClearDraftReplyTo(
 	MsgId topicRootId,
 	PeerId monoforumPeerId,
 	FullMsgId equalTo);
-
-void EditWebPageOptions(
-	std::shared_ptr<ChatHelpers::Show> show,
-	not_null<WebPageData*> webpage,
-	Data::WebPageDraft draft,
-	Fn<void(Data::WebPageDraft)> done);
 
 [[nodiscard]] bool HasOnlyForcedForwardedInfo(const HistoryItemsList &list);
 [[nodiscard]] bool HasOnlyDroppedForwardedInfo(const HistoryItemsList &list);

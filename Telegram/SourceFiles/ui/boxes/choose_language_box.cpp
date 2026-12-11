@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "ui/boxes/choose_language_box.h"
 
+#include "base/debug_log.h"
 #include "lang/lang_keys.h"
 #include "spellcheck/spellcheck_types.h"
 #include "ui/layers/generic_box.h"
@@ -14,7 +15,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/widgets/multi_select.h"
 #include "ui/wrap/slide_wrap.h"
 #include "ui/painter.h"
-#include "base/debug_log.h"
+
 #include "styles/style_boxes.h"
 #include "styles/style_info.h"
 #include "styles/style_layers.h"
@@ -78,7 +79,7 @@ const auto kTranslateToPrefix = "cloud_lng_translate_to_";
 		{ QLocale::Galician },
 		{ QLocale::Georgian },
 		{ QLocale::Greek },
-		{ QLocale::Gusii },
+		{ QLocale::Gujarati },
 		{ QLocale::Hausa },
 		{ QLocale::Hebrew },
 		{ QLocale::Hungarian },
@@ -114,7 +115,7 @@ const auto kTranslateToPrefix = "cloud_lng_translate_to_";
 		{ QLocale::Swedish },
 		{ QLocale::Tajik },
 		{ QLocale::Tatar },
-		{ QLocale::Teso },
+		{ QLocale::Telugu },
 		{ QLocale::Thai },
 		{ QLocale::Turkish },
 		{ QLocale::Turkmen },
@@ -172,7 +173,7 @@ int Row::resizeGetHeight(int newWidth) {
 }
 
 void Row::paintEvent(QPaintEvent *e) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 
 	const auto paintOver = (isOver() || isDown()) && !isDisabled();
 	SettingsButton::paintBg(p, e->rect(), paintOver);
@@ -201,73 +202,22 @@ void Row::paintEvent(QPaintEvent *e) {
 
 	p.setPen(paintOver ? _st.statusFgOver : _st.statusFg);
 	p.setFont(st::contactsStatusFont);
-	p.drawTextLeft(
+	Ui::DrawTextLeft(
+		p,
 		left,
 		_st.statusPosition.y(),
 		width() - left - right,
 		_status);
 }
 
-} // namespace
-
-QString LanguageNameTranslated(const QString &twoLetterCode) {
-	return Lang::GetNonDefaultValue(
-		kLanguageNamePrefix + twoLetterCode.toUtf8());
-}
-
-QString LanguageNameLocal(LanguageId id) {
-	return QLocale::languageToString(id.language());
-}
-
-QString LanguageName(LanguageId id) {
-	const auto translated = LanguageNameTranslated(id.twoLetterCode());
-	return translated.isEmpty() ? LanguageNameLocal(id) : translated;
-}
-
-QString LanguageNameNative(LanguageId id) {
-	const auto locale = id.locale();
-	if (locale.language() == QLocale::English
-			&& (locale.country() == QLocale::UnitedStates
-				|| locale.country() == QLocale::AnyCountry)) {
-		return u"English"_q;
-	} else if (locale.language() == QLocale::Spanish) {
-		return QString::fromUtf8("\x45\x73\x70\x61\xc3\xb1\x6f\x6c");
-	} else {
-		const auto name = locale.nativeLanguageName();
-		return name.left(1).toUpper() + name.mid(1);
-	}
-}
-
-rpl::producer<QString> TranslateBarTo(LanguageId id) {
-	const auto translated = Lang::GetNonDefaultValue(
-		kTranslateToPrefix + id.twoLetterCode().toUtf8());
-	return (translated.isEmpty()
-		? tr::lng_translate_bar_to_other
-		: tr::lng_translate_bar_to)(
-			lt_name,
-			rpl::single(translated.isEmpty()
-				? LanguageNameLocal(id)
-				: translated));
-}
-
-QString TranslateMenuDont(tr::now_t, LanguageId id) {
-	const auto translated = Lang::GetNonDefaultValue(
-		kTranslateToPrefix + id.twoLetterCode().toUtf8());
-	return (translated.isEmpty()
-		? tr::lng_translate_menu_dont_other
-		: tr::lng_translate_menu_dont)(
-			tr::now,
-			lt_name,
-			translated.isEmpty() ? LanguageNameLocal(id) : translated);
-}
-
-void ChooseLanguageBox(
+void FillChooseLanguageBox(
 		not_null<GenericBox*> box,
 		rpl::producer<QString> title,
 		Fn<void(std::vector<LanguageId>)> callback,
 		std::vector<LanguageId> selected,
 		bool multiselect,
-		Fn<bool(LanguageId)> toggleCheck) {
+		Fn<bool(LanguageId)> toggleCheck,
+		rpl::producer<QString> confirm) {
 	box->setMinHeight(st::boxWidth);
 	box->setMaxHeight(st::boxWidth);
 	box->setTitle(std::move(title));
@@ -284,6 +234,13 @@ void ChooseLanguageBox(
 		auto list = TranslationLanguagesList();
 		for (const auto id : list) {
 			LOG(("cloud_lng_language_%1").arg(id.twoLetterCode()));
+		}
+		if (multiselect) {
+			for (const auto &id : selected) {
+				if (!ranges::contains(list, id)) {
+					list.push_back(id);
+				}
+			}
 		}
 		const auto current = LanguageId{ QLocale(
 			Lang::LanguageIdOrDefault(Lang::Id())).language() };
@@ -363,7 +320,7 @@ void ChooseLanguageBox(
 	}
 
 	if (multiselect) {
-		box->addButton(tr::lng_settings_save(), [=] {
+		box->addButton(std::move(confirm), [=] {
 			auto result = ranges::views::all(
 				rows
 			) | ranges::views::filter([](const auto &row) {
@@ -371,13 +328,108 @@ void ChooseLanguageBox(
 			}) | ranges::views::transform([](const auto &row) {
 				return row->entity()->id();
 			}) | ranges::to_vector;
-			if (!result.empty()) {
-				callback(std::move(result));
-			}
+			callback(std::move(result));
 			box->closeBox();
 		});
 	}
 	box->addButton(tr::lng_cancel(), [=] { box->closeBox(); });
+}
+
+} // namespace
+
+std::vector<LanguageId> TranslationLanguages() {
+	return TranslationLanguagesList();
+}
+
+QString LanguageNameTranslated(const QString &code) {
+	return Lang::GetNonDefaultValue(kLanguageNamePrefix + code.toUtf8());
+}
+
+QString LanguageNameLocal(LanguageId id) {
+	return QLocale::languageToString(id.language());
+}
+
+QString LanguageName(LanguageId id) {
+	const auto translated = LanguageNameTranslated(
+		QLocale::languageToCode(id.language()));
+	return translated.isEmpty() ? LanguageNameLocal(id) : translated;
+}
+
+QString LanguageNameNative(LanguageId id) {
+	const auto locale = id.locale();
+	if (locale.language() != id.language()) {
+		return LanguageNameLocal(id);
+	} else if (locale.language() == QLocale::English
+			&& (locale.country() == QLocale::UnitedStates
+				|| locale.country() == QLocale::AnyCountry)) {
+		return u"English"_q;
+	} else if (locale.language() == QLocale::Spanish) {
+		return QString::fromUtf8("\x45\x73\x70\x61\xc3\xb1\x6f\x6c");
+	} else {
+		const auto name = locale.nativeLanguageName();
+		return name.isEmpty()
+			? LanguageNameLocal(id)
+			: (name.left(1).toUpper() + name.mid(1));
+	}
+}
+
+rpl::producer<QString> TranslateBarTo(LanguageId id) {
+	const auto translated = Lang::GetNonDefaultValue(
+		kTranslateToPrefix + QLocale::languageToCode(id.language()).toUtf8());
+	return (translated.isEmpty()
+		? tr::lng_translate_bar_to_other
+		: tr::lng_translate_bar_to)(
+			lt_name,
+			rpl::single(translated.isEmpty()
+				? LanguageNameLocal(id)
+				: translated));
+}
+
+QString TranslateMenuDont(tr::now_t, LanguageId id) {
+	const auto translated = Lang::GetNonDefaultValue(
+		kTranslateToPrefix + QLocale::languageToCode(id.language()).toUtf8());
+	return (translated.isEmpty()
+		? tr::lng_translate_menu_dont_other
+		: tr::lng_translate_menu_dont)(
+			tr::now,
+			lt_name,
+			translated.isEmpty() ? LanguageNameLocal(id) : translated);
+}
+
+void ChooseLanguageBox(
+		not_null<GenericBox*> box,
+		rpl::producer<QString> title,
+		Fn<void(std::vector<LanguageId>)> callback,
+		std::vector<LanguageId> selected,
+		bool multiselect,
+		Fn<bool(LanguageId)> toggleCheck) {
+	FillChooseLanguageBox(
+		box,
+		std::move(title),
+		std::move(callback),
+		std::move(selected),
+		multiselect,
+		std::move(toggleCheck),
+		tr::lng_settings_save());
+}
+
+void ChooseLanguagesBox(
+		not_null<GenericBox*> box,
+		rpl::producer<QString> title,
+		rpl::producer<QString> confirm,
+		Fn<void(std::vector<LanguageId>)> callback) {
+	FillChooseLanguageBox(
+		box,
+		std::move(title),
+		[=](std::vector<LanguageId> result) {
+			if (!result.empty()) {
+				callback(std::move(result));
+			}
+		},
+		std::vector<LanguageId>(),
+		true,
+		nullptr,
+		std::move(confirm));
 }
 
 } // namespace Ui

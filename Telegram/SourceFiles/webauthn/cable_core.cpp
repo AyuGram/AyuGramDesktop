@@ -5,11 +5,8 @@ the official desktop application for the Telegram messaging service.
 For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
-#define OPENSSL_SUPPRESS_DEPRECATED
-
 #include "webauthn/cable_core.h"
 
-#include <openssl/aes.h>
 #include <openssl/ec.h>
 #include <openssl/ecdh.h>
 #include <openssl/evp.h>
@@ -22,6 +19,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <limits>
 
 namespace Platform::WebAuthn::Cable {
 namespace {
@@ -147,12 +145,12 @@ std::optional<CborValue> DecodeOne(Reader &reader, int depth) {
 	}
 	switch (major) {
 	case 0:
-		if (argument > uint64_t(INT64_MAX)) {
+		if (argument > uint64_t(std::numeric_limits<int64_t>::max())) {
 			return std::nullopt;
 		}
 		return CborValue(int64_t(argument));
 	case 1:
-		if (argument > uint64_t(INT64_MAX)) {
+		if (argument > uint64_t(std::numeric_limits<int64_t>::max())) {
 			return std::nullopt;
 		}
 		return CborValue(int64_t(-1) - int64_t(argument));
@@ -278,12 +276,6 @@ void EcKeyDeleter::operator()(EC_KEY *key) const {
 
 bool RandomBytes(uint8_t *out, size_t size) {
 	return RAND_bytes(out, int(size)) == 1;
-}
-
-std::array<uint8_t, 20> Sha1Digest(ByteSpan data) {
-	auto result = std::array<uint8_t, 20>();
-	SHA1(data.data(), data.size(), result.data());
-	return result;
 }
 
 std::array<uint8_t, 32> Sha256Digest(ByteSpan data) {
@@ -737,68 +729,6 @@ std::optional<HandshakeResult> HandshakeInitiator::processResponse(
 	return result;
 }
 
-std::optional<HandshakeResult> RespondToHandshake(
-		ByteSpan psk32,
-		ByteSpan peerIdentityX962,
-		ByteSpan message,
-		Bytes *outResponse) {
-	if (message.size() < kP256X962Length) {
-		return std::nullopt;
-	}
-	const auto peerPointBytes = message.first(kP256X962Length);
-	const auto ciphertext = message.subspan(kP256X962Length);
-
-	auto noise = Noise();
-	noise.init(Noise::HandshakeType::KNpsk0);
-	const auto prologue = std::array<uint8_t, 1>{ 1 };
-	noise.mixHash(prologue);
-	noise.mixHash(peerIdentityX962);
-	noise.mixKeyAndHash(psk32);
-
-	noise.mixHash(peerPointBytes);
-	noise.mixKey(peerPointBytes);
-
-	const auto ephemeralKey = GenerateP256Key();
-	if (!ephemeralKey) {
-		return std::nullopt;
-	}
-	const auto plaintext = noise.decryptAndHash(ciphertext);
-	if (!plaintext || !plaintext->empty()) {
-		return std::nullopt;
-	}
-	const auto ephemeralPublic = PublicKeyX962(ephemeralKey.get(), false);
-	noise.mixHash(ephemeralPublic);
-	noise.mixKey(ephemeralPublic);
-
-	const auto sharedEe = EcdhSharedX(ephemeralKey.get(), peerPointBytes);
-	if (!sharedEe) {
-		return std::nullopt;
-	}
-	noise.mixKey(*sharedEe);
-
-	const auto sharedSe = EcdhSharedX(ephemeralKey.get(), peerIdentityX962);
-	if (!sharedSe) {
-		return std::nullopt;
-	}
-	noise.mixKey(*sharedSe);
-
-	const auto myCiphertext = noise.encryptAndHash({});
-	outResponse->insert(
-		outResponse->end(),
-		ephemeralPublic.begin(),
-		ephemeralPublic.end());
-	outResponse->insert(
-		outResponse->end(),
-		myCiphertext.begin(),
-		myCiphertext.end());
-
-	const auto [readKey, writeKey] = noise.trafficKeys();
-	auto result = HandshakeResult();
-	result.crypter = std::make_unique<Crypter>(readKey, writeKey);
-	result.handshakeHash = noise.handshakeHash();
-	return result;
-}
-
 QRKey MakeQRKey() {
 	auto result = QRKey();
 	result.identity = GenerateP256Key();
@@ -845,56 +775,6 @@ std::string BytesToDigits(ByteSpan bytes) {
 	return result;
 }
 
-std::optional<Bytes> DigitsToBytes(const std::string &digits) {
-	auto result = Bytes();
-	result.reserve(((digits.size() + 16) / 17) * 7);
-	auto in = std::string_view(digits);
-	const auto parse = [](std::string_view chunk, uint64_t &value) {
-		value = 0;
-		for (const auto ch : chunk) {
-			if (ch < '0' || ch > '9') {
-				return false;
-			}
-			if (value > (UINT64_MAX - uint64_t(ch - '0')) / 10) {
-				return false;
-			}
-			value = value * 10 + uint64_t(ch - '0');
-		}
-		return true;
-	};
-	while (in.size() >= 17) {
-		auto value = uint64_t(0);
-		if (!parse(in.substr(0, 17), value) || (value >> 56) != 0) {
-			return std::nullopt;
-		}
-		for (auto i = 0; i != 7; ++i) {
-			result.push_back(uint8_t(value >> (8 * i)));
-		}
-		in = in.substr(17);
-	}
-	if (!in.empty()) {
-		auto bytesCount = size_t(0);
-		switch (in.size()) {
-		case 3: bytesCount = 1; break;
-		case 5: bytesCount = 2; break;
-		case 8: bytesCount = 3; break;
-		case 10: bytesCount = 4; break;
-		case 13: bytesCount = 5; break;
-		case 15: bytesCount = 6; break;
-		default: return std::nullopt;
-		}
-		auto value = uint64_t(0);
-		if (!parse(in, value)
-			|| (bytesCount < 8 && (value >> (8 * bytesCount)) != 0)) {
-			return std::nullopt;
-		}
-		for (auto i = size_t(0); i != bytesCount; ++i) {
-			result.push_back(uint8_t(value >> (8 * i)));
-		}
-	}
-	return result;
-}
-
 std::optional<std::array<uint8_t, kEidSize>> DecryptAdvert(
 		ByteSpan serviceData,
 		ByteSpan eidKey64) {
@@ -909,13 +789,28 @@ std::optional<std::array<uint8_t, kEidSize>> DecryptAdvert(
 	if (!std::equal(tag.begin(), tag.end(), expected.begin())) {
 		return std::nullopt;
 	}
-	auto aes = AES_KEY();
-	if (AES_set_decrypt_key(aesKey.data(), 256, &aes) != 0) {
+	const auto context = EVP_CIPHER_CTX_new();
+	if (!context) {
 		return std::nullopt;
 	}
 	auto plaintext = std::array<uint8_t, kEidSize>();
-	AES_decrypt(body.data(), plaintext.data(), &aes);
-	if (plaintext[0] != 0) {
+	auto written = 0;
+	const auto ok = (EVP_DecryptInit_ex(
+		context,
+		EVP_aes_256_ecb(),
+		nullptr,
+		aesKey.data(),
+		nullptr) == 1)
+		&& (EVP_CIPHER_CTX_set_padding(context, 0) == 1)
+		&& (EVP_DecryptUpdate(
+			context,
+			plaintext.data(),
+			&written,
+			body.data(),
+			int(body.size())) == 1)
+		&& (written == int(body.size()));
+	EVP_CIPHER_CTX_free(context);
+	if (!ok || plaintext[0] != 0) {
 		return std::nullopt;
 	}
 	const auto domain = uint16_t(plaintext[14])

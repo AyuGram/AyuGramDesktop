@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
+class QPainter;
 class PhotoData;
 class DocumentData;
 
@@ -31,7 +32,7 @@ class RpWidget;
 class VerticalLayout;
 
 using PaintRoundImageCallback = Fn<void(
-	Painter &p,
+	QPainter &p,
 	int x,
 	int y,
 	int outerWidth,
@@ -67,11 +68,6 @@ PaintRoundImageCallback GeneratePaidMediaPaintCallback(
 	not_null<PhotoData*> photo,
 	PhotoData *second,
 	int totalCount,
-	Fn<void()> update);
-
-PaintRoundImageCallback GenerateGiftStickerUserpicCallback(
-	not_null<Main::Session*> session,
-	uint64 stickerId,
 	Fn<void()> update);
 
 Fn<PaintRoundImageCallback(Fn<void()>)> PaintPreviewCallback(

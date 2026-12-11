@@ -7,49 +7,51 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "calls/calls_box_controller.h"
 
+#include "api/api_updates.h"
+#include "apiwrap.h"
+#include "base/unixtime.h"
+#include "boxes/delete_messages_box.h"
+#include "calls/group/calls_group_common.h"
+#include "calls/group/calls_group_invite_controller.h"
+#include "calls/calls_instance.h"
+#include "core/application.h"
+#include "data/data_changes.h"
+#include "data/data_channel.h"
+#include "data/data_group_call.h"
+#include "data/data_media_types.h"
+#include "data/data_peer_values.h" // Data::ChannelHasActiveCall.
+#include "data/data_session.h"
+#include "data/data_user.h"
+#include "history/history.h"
+#include "history/history_item.h"
+#include "history/history_item_helpers.h"
+#include "info/profile/info_profile_icon.h"
 #include "lang/lang_keys.h"
+#include "main/main_app_config.h"
+#include "main/main_session.h"
+#include "mainwidget.h"
+#include "settings/sections/settings_calls.h"
+#include "settings/settings_common.h"
 #include "ui/effects/ripple_animation.h"
 #include "ui/layers/generic_box.h"
 #include "ui/text/text_utilities.h"
 #include "ui/widgets/menu/menu_add_action_callback.h"
 #include "ui/widgets/menu/menu_add_action_callback_factory.h"
-#include "ui/widgets/labels.h"
 #include "ui/widgets/checkbox.h"
+#include "ui/widgets/labels.h"
 #include "ui/widgets/popup_menu.h"
 #include "ui/wrap/slide_wrap.h"
-#include "ui/painter.h"
 #include "ui/vertical_list.h"
-#include "core/application.h"
-#include "calls/group/calls_group_common.h"
-#include "calls/group/calls_group_invite_controller.h"
-#include "calls/calls_instance.h"
-#include "history/history.h"
-#include "history/history_item.h"
-#include "history/history_item_helpers.h"
-#include "mainwidget.h"
 #include "window/window_session_controller.h"
-#include "main/main_app_config.h"
-#include "main/main_session.h"
-#include "data/data_session.h"
-#include "data/data_changes.h"
-#include "data/data_media_types.h"
-#include "data/data_user.h"
-#include "data/data_peer_values.h" // Data::ChannelHasActiveCall.
-#include "data/data_group_call.h"
-#include "data/data_channel.h"
-#include "boxes/delete_messages_box.h"
-#include "base/unixtime.h"
-#include "api/api_updates.h"
-#include "apiwrap.h"
-#include "info/profile/info_profile_icon.h"
-#include "settings/sections/settings_calls.h"
-#include "settings/settings_common.h"
+
+#include "styles/style_boxes.h"
+#include "styles/style_calls.h"
 #include "styles/style_edit_peer_members.h"
 #include "styles/style_info.h" // infoTopBarMenu
 #include "styles/style_layers.h" // st::boxLabel.
-#include "styles/style_calls.h"
-#include "styles/style_boxes.h"
 #include "styles/style_menu_icons.h"
+
+#include <QtGui/QPainter>
 
 namespace Calls {
 namespace {
@@ -67,27 +69,23 @@ public:
 	void rightActionStopLastRipple() override;
 
 	int paintNameIconGetWidth(
-			Painter &p,
-			Fn<void()> repaint,
-			crl::time now,
-			int nameLeft,
-			int nameTop,
-			int nameWidth,
-			int availableWidth,
-			int outerWidth,
-			bool selected) override {
-		return 0;
-	}
+		QPainter &p,
+		Fn<void()> repaint,
+		crl::time now,
+		int nameLeft,
+		int nameTop,
+		int nameWidth,
+		int availableWidth,
+		int outerWidth,
+		bool selected) override;
 	int paintNameIconGetLeadingWidth(
-			Painter &p,
-			Fn<void()> repaint,
-			crl::time now,
-			int nameLeft,
-			int nameTop,
-			int outerWidth,
-			bool selected) override {
-		return 0;
-	}
+		QPainter &p,
+		Fn<void()> repaint,
+		crl::time now,
+		int nameLeft,
+		int nameTop,
+		int outerWidth,
+		bool selected) override;
 	QSize rightActionSize() const override {
 		return peer()->isChannel() ? QSize(_st.width, _st.height) : QSize();
 	}
@@ -99,7 +97,7 @@ public:
 			0);
 	}
 	void rightActionPaint(
-		Painter &p,
+		QPainter &p,
 		int x,
 		int y,
 		int outerWidth,
@@ -111,6 +109,30 @@ private:
 	std::unique_ptr<Ui::RippleAnimation> _actionRipple;
 
 };
+
+int GroupCallRow::paintNameIconGetWidth(
+		QPainter &p,
+		Fn<void()> repaint,
+		crl::time now,
+		int nameLeft,
+		int nameTop,
+		int nameWidth,
+		int availableWidth,
+		int outerWidth,
+		bool selected) {
+	return 0;
+}
+
+int GroupCallRow::paintNameIconGetLeadingWidth(
+		QPainter &p,
+		Fn<void()> repaint,
+		crl::time now,
+		int nameLeft,
+		int nameTop,
+		int outerWidth,
+		bool selected) {
+	return 0;
+}
 
 GroupCallRow::GroupCallRow(not_null<PeerData*> peer)
 : PeerListRow(peer)
@@ -128,7 +150,7 @@ GroupCallRow::GroupCallRow(not_null<PeerData*> peer)
 }
 
 void GroupCallRow::rightActionPaint(
-		Painter &p,
+		QPainter &p,
 		int x,
 		int y,
 		int outerWidth,
@@ -317,7 +339,7 @@ public:
 	}
 
 	void paintStatusText(
-		Painter &p,
+		QPainter &p,
 		const style::PeerListItem &st,
 		int x,
 		int y,
@@ -330,27 +352,23 @@ public:
 	void rightActionStopLastRipple() override;
 
 	int paintNameIconGetWidth(
-			Painter &p,
-			Fn<void()> repaint,
-			crl::time now,
-			int nameLeft,
-			int nameTop,
-			int nameWidth,
-			int availableWidth,
-			int outerWidth,
-			bool selected) override {
-		return 0;
-	}
+		QPainter &p,
+		Fn<void()> repaint,
+		crl::time now,
+		int nameLeft,
+		int nameTop,
+		int nameWidth,
+		int availableWidth,
+		int outerWidth,
+		bool selected) override;
 	int paintNameIconGetLeadingWidth(
-			Painter &p,
-			Fn<void()> repaint,
-			crl::time now,
-			int nameLeft,
-			int nameTop,
-			int outerWidth,
-			bool selected) override {
-		return 0;
-	}
+		QPainter &p,
+		Fn<void()> repaint,
+		crl::time now,
+		int nameLeft,
+		int nameTop,
+		int outerWidth,
+		bool selected) override;
 	QSize rightActionSize() const override {
 		return peer()->isUser() ? QSize(_st->width, _st->height) : QSize();
 	}
@@ -362,7 +380,7 @@ public:
 			0);
 	}
 	void rightActionPaint(
-		Painter &p,
+		QPainter &p,
 		int x,
 		int y,
 		int outerWidth,
@@ -383,6 +401,30 @@ private:
 
 };
 
+int BoxController::Row::paintNameIconGetWidth(
+		QPainter &p,
+		Fn<void()> repaint,
+		crl::time now,
+		int nameLeft,
+		int nameTop,
+		int nameWidth,
+		int availableWidth,
+		int outerWidth,
+		bool selected) {
+	return 0;
+}
+
+int BoxController::Row::paintNameIconGetLeadingWidth(
+		QPainter &p,
+		Fn<void()> repaint,
+		crl::time now,
+		int nameLeft,
+		int nameTop,
+		int outerWidth,
+		bool selected) {
+	return 0;
+}
+
 BoxController::Row::Row(not_null<HistoryItem*> item)
 : PeerListRow(item->history()->peer, item->id.bare)
 , _items(1, item)
@@ -394,7 +436,14 @@ BoxController::Row::Row(not_null<HistoryItem*> item)
 	refreshStatus();
 }
 
-void BoxController::Row::paintStatusText(Painter &p, const style::PeerListItem &st, int x, int y, int availableWidth, int outerWidth, bool selected) {
+void BoxController::Row::paintStatusText(
+		QPainter &p,
+		const style::PeerListItem &st,
+		int x,
+		int y,
+		int availableWidth,
+		int outerWidth,
+		bool selected) {
 	auto icon = ([this] {
 		switch (_type) {
 		case Type::In: return &st::callArrowIn;
@@ -412,7 +461,7 @@ void BoxController::Row::paintStatusText(Painter &p, const style::PeerListItem &
 }
 
 void BoxController::Row::rightActionPaint(
-		Painter &p,
+		QPainter &p,
 		int x,
 		int y,
 		int outerWidth,
@@ -828,13 +877,27 @@ void ClearCallsBox(
 void ShowCallsBox(
 		not_null<::Window::SessionController*> window,
 		bool highlightStartCall) {
+	class CallsDelegate final : public PeerListContentDelegateSimple {
+	public:
+		void showDescriptionIn(not_null<PeerListContent*> content) {
+			_content = content;
+		}
+		void peerListSetDescription(
+				object_ptr<Ui::FlatLabel> description) override {
+			_content->setDescription(std::move(description));
+		}
+
+	private:
+		PeerListContent *_content = nullptr;
+
+	};
 	struct State {
 		State(not_null<::Window::SessionController*> window)
 		: callsController(window)
 		, groupCallsController(window) {
 		}
 		Calls::BoxController callsController;
-		PeerListContentDelegateSimple callsDelegate;
+		CallsDelegate callsDelegate;
 
 		Calls::GroupCalls::ListController groupCallsController;
 		PeerListContentDelegateSimple groupCallsDelegate;
@@ -878,6 +941,7 @@ void ShowCallsBox(
 			object_ptr<PeerListContent>(box, &state->callsController),
 			style::margins());
 		state->callsDelegate.setContent(content);
+		state->callsDelegate.showDescriptionIn(content);
 		state->callsController.setDelegate(&state->callsDelegate);
 
 		box->setWidth(state->callsController.contentWidth());

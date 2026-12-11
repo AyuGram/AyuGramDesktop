@@ -20,16 +20,16 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "lang/lang_keys.h"
 #include "layout/layout_document_generic_preview.h"
 #include "main/main_session.h"
-#include "platform/platform_file_utilities.h"
 #include "storage/file_upload.h"
 #include "storage/localimageloader.h"
 #include "storage/storage_media_prepare.h"
 #include "ui/chat/attach/attach_prepare.h"
-#include "ui/dynamic_thumbnails.h"
 #include "ui/effects/ripple_animation.h"
+#include "ui/widgets/fields/input_field.h"
+#include "ui/dynamic_thumbnails.h"
 #include "ui/painter.h"
 #include "ui/rect.h"
-#include "ui/widgets/fields/input_field.h"
+
 #include "styles/style_boxes.h"
 #include "styles/style_overview.h"
 #include "styles/style_polls.h"
@@ -68,7 +68,7 @@ QImage GenerateDocumentFilePreview(
 	result.setDevicePixelRatio(ratio);
 
 	auto p = QPainter(&result);
-	PainterHighQualityEnabler hq(p);
+	auto hq = PainterHighQualityEnabler(p);
 	p.setPen(Qt::NoPen);
 	p.setBrush(color);
 	p.drawRoundedRect(
@@ -196,7 +196,7 @@ PollMediaButton::~PollMediaButton() {
 }
 
 void PollMediaButton::paintEvent(QPaintEvent *e) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 	paintRipple(
 		p,
 		_st.rippleAreaPosition,
@@ -338,7 +338,7 @@ QPoint PollMediaButton::prepareRippleStartPosition() const {
 }
 
 void PollMediaButton::paintCover(
-		Painter &p,
+		QPainter &p,
 		QRect target,
 		QImage image,
 		bool rounded) const {

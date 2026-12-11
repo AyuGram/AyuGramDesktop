@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "profile/profile_block_widget.h"
 
 #include "ui/painter.h"
+
 #include "styles/style_profile.h"
 
 namespace Profile {
@@ -25,20 +26,20 @@ int BlockWidget::contentTop() const {
 }
 
 void BlockWidget::paintEvent(QPaintEvent *e) {
-	Painter p(this);
+	auto p = QPainter(this);
 
 	paintTitle(p);
 	paintContents(p);
 }
 
-void BlockWidget::paintTitle(Painter &p) {
+void BlockWidget::paintTitle(QPainter &p) {
 	if (emptyTitle()) return;
 
 	p.setFont(st::profileBlockTitleFont);
 	p.setPen(st::profileBlockTitleFg);
 	int titleLeft = st::profileBlockTitlePosition.x();
 	int titleTop = st::profileBlockMarginTop + st::profileBlockTitlePosition.y();
-	p.drawTextLeft(titleLeft, titleTop, width(), _title);
+	Ui::DrawTextLeft(p, titleLeft, titleTop, width(), _title);
 }
 
 } // namespace Profile

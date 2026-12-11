@@ -20,8 +20,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_session.h"
 #include "ui/boxes/confirm_box.h"
 #include "ui/effects/ripple_animation.h"
-#include "ui/painter.h"
+
 #include "styles/style_giveaway.h"
+
+#include <QtGui/QPainter>
 
 namespace Giveaway {
 namespace {
@@ -33,7 +35,7 @@ public:
 	QSize rightActionSize() const override;
 	QMargins rightActionMargins() const override;
 	void rightActionPaint(
-		Painter &p,
+		QPainter &p,
 		int x,
 		int y,
 		int outerWidth,
@@ -66,7 +68,7 @@ QMargins ChannelRow::rightActionMargins() const {
 }
 
 void ChannelRow::rightActionPaint(
-		Painter &p,
+		QPainter &p,
 		int x,
 		int y,
 		int outerWidth,

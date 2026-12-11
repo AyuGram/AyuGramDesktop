@@ -12,19 +12,21 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "lottie/lottie_icon.h"
 #include "settings/settings_common.h"
 #include "ui/layers/generic_box.h"
-#include "ui/painter.h"
+#include "ui/toast/toast.h"
+#include "ui/widgets/fields/input_field.h"
+#include "ui/widgets/buttons.h"
+#include "ui/wrap/vertical_layout.h"
 #include "ui/rect.h"
 #include "ui/vertical_list.h"
-#include "ui/toast/toast.h"
-#include "ui/widgets/buttons.h"
-#include "ui/widgets/fields/input_field.h"
-#include "ui/wrap/vertical_layout.h"
+
 #include "styles/style_boxes.h"
-#include "styles/style_chat_helpers.h"
-#include "styles/style_layers.h"
-#include "styles/style_info.h"
 #include "styles/style_channel_earn.h"
+#include "styles/style_chat_helpers.h"
+#include "styles/style_info.h"
+#include "styles/style_layers.h"
 #include "styles/style_settings.h"
+
+#include <QtGui/QPainter>
 
 namespace Ui {
 namespace {
@@ -185,7 +187,7 @@ not_null<Ui::AbstractButton*> AddReportOptionButton(
 	const auto icon = Ui::CreateChild<Ui::RpWidget>(button);
 	icon->resize(st::settingsPremiumArrow.size());
 	icon->paintRequest() | rpl::on_next([=, w = icon->width()] {
-		auto p = Painter(icon);
+		auto p = QPainter(icon);
 		st::settingsPremiumArrow.paint(p, 0, 0, w, textFg);
 	}, icon->lifetime());
 	button->sizeValue() | rpl::on_next([=](const QSize &size) {

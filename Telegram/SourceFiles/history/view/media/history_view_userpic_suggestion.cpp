@@ -7,31 +7,32 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/media/history_view_userpic_suggestion.h"
 
+#include "api/api_peer_photo.h"
+#include "apiwrap.h"
 #include "core/click_handler_types.h" // ClickHandlerContext
 #include "data/data_document.h"
-#include "data/data_photo.h"
-#include "data/data_user.h"
-#include "data/data_photo_media.h"
 #include "data/data_file_click_handler.h"
+#include "data/data_photo.h"
+#include "data/data_photo_media.h"
 #include "data/data_session.h"
+#include "data/data_user.h"
 #include "editor/photo_editor_common.h"
 #include "editor/photo_editor_layer_widget.h"
-#include "history/history.h"
-#include "history/history_item.h"
 #include "history/view/media/history_view_sticker_player_abstract.h"
 #include "history/view/history_view_element.h"
+#include "history/history.h"
+#include "history/history_item.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
-#include "window/window_session_controller.h"
-#include "ui/boxes/confirm_box.h"
-#include "ui/text/text_utilities.h"
-#include "ui/toast/toast.h"
-#include "ui/painter.h"
 #include "mainwidget.h"
-#include "apiwrap.h"
-#include "api/api_peer_photo.h"
 #include "settings/sections/settings_information.h" // UpdatePhotoLocally
+#include "ui/boxes/confirm_box.h"
+#include "ui/toast/toast.h"
+#include "window/window_session_controller.h"
+
 #include "styles/style_chat.h"
+
+#include <QtGui/QPainter>
 
 namespace HistoryView {
 namespace {
@@ -111,7 +112,7 @@ void ShowUserpicSuggestion(
 		QImage::Format_ARGB32_Premultiplied);
 	frame.fill(Qt::transparent);
 	frame.setDevicePixelRatio(ratio);
-	auto p = Painter(&frame);
+	auto p = QPainter(&frame);
 	strong->paintUserpicFrame(p, QPoint(0, 0), false);
 	p.end();
 	return frame;
@@ -250,7 +251,7 @@ ClickHandlerPtr UserpicSuggestion::createViewLink() {
 }
 
 void UserpicSuggestion::draw(
-		Painter &p,
+		QPainter &p,
 		const PaintContext &context,
 		const QRect &geometry) {
 	p.translate(geometry.topLeft());

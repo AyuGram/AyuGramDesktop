@@ -20,6 +20,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/wrap/fade_wrap.h"
 #include "ui/painter.h"
 #include "ui/rect.h"
+
 #include "styles/style_chat_helpers.h"
 #include "styles/style_giveaway.h"
 #include "styles/style_layers.h"
@@ -317,9 +318,7 @@ void StartFireworks(not_null<QWidget*> parent) {
 	result->show();
 
 	auto &lifetime = result->lifetime();
-	const auto animation = lifetime.make_state<FireworksAnimation>([=] {
-		result->update();
-	});
+	const auto animation = lifetime.make_state<FireworksAnimation>(result);
 	result->paintRequest() | rpl::on_next([=] {
 		auto p = QPainter(result);
 		if (!animation->paint(p, result->rect())) {
@@ -573,7 +572,7 @@ void BoostBox(
 		} else {
 			box->closeBox();
 		}
-	});
+	})->setFullRadius(true);
 }
 
 object_ptr<Ui::RpWidget> MakeLinkLabel(

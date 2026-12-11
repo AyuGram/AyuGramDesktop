@@ -7,17 +7,17 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "data/data_web_page.h"
 
-#include "main/main_session.h"
 #include "apiwrap.h"
-#include "mainwidget.h"
-#include "data/data_session.h"
-#include "data/data_photo.h"
+#include "core/local_url_handlers.h"
 #include "data/data_channel.h"
 #include "data/data_document.h"
+#include "data/data_photo.h"
+#include "data/data_session.h"
 #include "data/data_star_gift.h"
-#include "core/local_url_handlers.h"
-#include "lang/lang_keys.h"
 #include "iv/iv_data.h"
+#include "lang/lang_keys.h"
+#include "main/main_session.h"
+#include "mainwidget.h"
 #include "ui/image/image.h"
 #include "ui/text/text_entity.h"
 
@@ -183,6 +183,8 @@ WebPageType ParseWebPageType(
 		return WebPageType::Auction;
 	} else if (type == u"telegram_newbot"_q) {
 		return WebPageType::NewBot;
+	} else if (type == u"telegram_botinvite"_q) {
+		return WebPageType::BotInvite;
 	} else if (type == u"telegram_aicomposetone"_q) {
 		return WebPageType::ComposeAiTone;
 	} else if (hasIV) {
@@ -288,7 +290,8 @@ bool WebPageData::applyChanges(
 		const QString &newAuthor,
 		bool newHasLargeMedia,
 		bool newPhotoIsVideoCover,
-		int newPendingTill) {
+		int newPendingTill,
+		bool allowPhotoResize) {
 	if (newPendingTill != 0
 		&& (!url.isEmpty() || failed)
 		&& (!pendingTill
@@ -324,8 +327,11 @@ bool WebPageData::applyChanges(
 		&& newPhoto;
 	if ((!allowLargeMediaDocument && newDocument)
 		|| !newCollage.items.empty()
-		|| !newPhoto
-		|| (hasSiteName + hasTitle + hasDescription < 2)) {
+		|| !newPhoto) {
+		newHasLargeMedia = false;
+	} else if (allowPhotoResize && (hasTitle || hasDescription)) {
+		newHasLargeMedia = true;
+	} else if (hasSiteName + hasTitle + hasDescription < 2) {
 		newHasLargeMedia = false;
 	}
 	if (!newDocument || !newDocument->isVideoFile() || !newPhoto) {

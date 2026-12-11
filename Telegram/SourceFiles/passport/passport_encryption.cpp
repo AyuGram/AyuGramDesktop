@@ -12,8 +12,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "mtproto/details/mtproto_rsa_public_key.h"
 
 #include <QtCore/QJsonDocument>
-#include <QtCore/QJsonArray>
 #include <QtCore/QJsonObject>
+#include <QtCore/QtEndian>
 
 namespace Passport {
 namespace {
@@ -48,6 +48,36 @@ AesParams PrepareAesParams(bytes::const_span bytesForEncryptionKey) {
 	return PrepareAesParamsWithHash(openssl::Sha512(bytesForEncryptionKey));
 }
 
+namespace {
+
+[[nodiscard]] bool EncryptOrDecryptEvp(
+		bytes::const_span initial,
+		bytes::span result,
+		const AesParams &params,
+		int encryptOrDecrypt) {
+	const auto context = EVP_CIPHER_CTX_new();
+	const auto guard = gsl::finally([&] { EVP_CIPHER_CTX_free(context); });
+	auto written = 0;
+	return context
+		&& (EVP_CipherInit_ex(
+			context,
+			EVP_aes_256_cbc(),
+			nullptr,
+			reinterpret_cast<const uchar*>(params.key.data()),
+			reinterpret_cast<const uchar*>(params.iv.data()),
+			(encryptOrDecrypt == AES_ENCRYPT) ? 1 : 0) == 1)
+		&& (EVP_CIPHER_CTX_set_padding(context, 0) == 1)
+		&& (EVP_CipherUpdate(
+			context,
+			reinterpret_cast<uchar*>(result.data()),
+			&written,
+			reinterpret_cast<const uchar*>(initial.data()),
+			int(initial.size())) == 1)
+		&& (written == int(initial.size()));
+}
+
+} // namespace
+
 bytes::vector EncryptOrDecrypt(
 		bytes::const_span initial,
 		AesParams &&params,
@@ -56,6 +86,10 @@ bytes::vector EncryptOrDecrypt(
 	Expects(params.key.size() == kAesKeyLength);
 	Expects(params.iv.size() == kAesIvLength);
 
+	auto result = bytes::vector(initial.size());
+	if (EncryptOrDecryptEvp(initial, result, params, encryptOrDecrypt)) {
+		return result;
+	}
 	auto aesKey = AES_KEY();
 	const auto error = (encryptOrDecrypt == AES_ENCRYPT)
 		? AES_set_encrypt_key(
@@ -71,7 +105,6 @@ bytes::vector EncryptOrDecrypt(
 			).arg(error));
 		return {};
 	}
-	auto result = bytes::vector(initial.size());
 	AES_cbc_encrypt(
 		reinterpret_cast<const uchar*>(initial.data()),
 		reinterpret_cast<uchar*>(result.data()),
@@ -253,78 +286,6 @@ std::map<QString, QString> DeserializeData(bytes::const_span bytes) {
 	return result;
 }
 
-std::vector<DataError> DeserializeErrors(bytes::const_span json) {
-	const auto serialized = QByteArray::fromRawData(
-		reinterpret_cast<const char*>(json.data()),
-		json.size());
-	auto error = QJsonParseError();
-	auto document = QJsonDocument::fromJson(serialized, &error);
-	if (error.error != QJsonParseError::NoError) {
-		LOG(("API Error: Could not deserialize errors JSON, error %1"
-			).arg(error.errorString()));
-		return {};
-	} else if (!document.isArray()) {
-		LOG(("API Error: Errors JSON root is not an array."));
-		return {};
-	}
-	auto array = document.array();
-	auto result = std::vector<DataError>();
-	for (const auto error : array) {
-		if (!error.isObject()) {
-			LOG(("API Error: Not an object inside errors JSON."));
-			continue;
-		}
-		auto fields = error.toObject();
-		const auto typeIt = fields.constFind("type");
-		if (typeIt == fields.constEnd()) {
-			LOG(("API Error: type was not found in an error."));
-			continue;
-		} else if (!(*typeIt).isString()) {
-			LOG(("API Error: type was not a string in an error."));
-			continue;
-		}
-		const auto descriptionIt = fields.constFind("description");
-		if (descriptionIt == fields.constEnd()) {
-			LOG(("API Error: description was not found in an error."));
-			continue;
-		} else if (!(*typeIt).isString()) {
-			LOG(("API Error: description was not a string in an error."));
-			continue;
-		}
-		const auto targetIt = fields.constFind("target");
-		if (targetIt == fields.constEnd()) {
-			LOG(("API Error: target aws not found in an error."));
-			continue;
-		} else if (!(*targetIt).isString()) {
-			LOG(("API Error: target was not as string in an error."));
-			continue;
-		}
-		auto next = DataError();
-		next.type = (*typeIt).toString();
-		next.text = (*descriptionIt).toString();
-		const auto fieldIt = fields.constFind("field");
-		const auto fileHashIt = fields.constFind("file_hash");
-		if (fieldIt != fields.constEnd()) {
-			if (!(*fieldIt).isString()) {
-				LOG(("API Error: field was not a string in an error."));
-				continue;
-			}
-			next.key = (*fieldIt).toString();
-		} else if (fileHashIt != fields.constEnd()) {
-			if (!(*fileHashIt).isString()) {
-				LOG(("API Error: file_hash was not a string in an error."));
-				continue;
-			}
-			next.key = QByteArray::fromBase64(
-				(*fileHashIt).toString().toUtf8());
-		} else if ((*targetIt).toString() == "selfie") {
-			next.key = QByteArray();
-		}
-		result.push_back(std::move(next));
-	}
-	return result;
-}
-
 EncryptedData EncryptData(bytes::const_span bytes) {
 	return EncryptData(bytes, GenerateSecretBytes());
 }
@@ -399,12 +360,6 @@ bytes::vector DecryptData(
 	return { bytes.begin(), bytes.end() };
 }
 
-bytes::vector PrepareValueHash(
-		bytes::const_span dataHash,
-		bytes::const_span valueSecret) {
-	return openssl::Sha256(dataHash, valueSecret);
-}
-
 bytes::vector EncryptValueSecret(
 		bytes::const_span valueSecret,
 		bytes::const_span secret,
@@ -427,7 +382,7 @@ bytes::vector DecryptValueSecret(
 
 uint64 CountSecureSecretId(bytes::const_span secret) {
 	const auto full = openssl::Sha256(secret);
-	return *reinterpret_cast<const uint64*>(full.data());
+	return qFromUnaligned<uint64>(full.data());
 }
 
 bytes::vector EncryptCredentialsSecret(

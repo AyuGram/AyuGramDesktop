@@ -54,8 +54,35 @@ MTPInputAiComposeTone ComposeWithAi::SerializeTone(
 	} else if (!tone->customPrompt.isEmpty()) {
 		return MTP_inputAiComposeToneSingleUse(
 			MTP_string(tone->customPrompt));
+	} else if (!tone->slug.isEmpty()) {
+		return MTP_inputAiComposeToneSlug(MTP_string(tone->slug));
 	}
 	return MTP_inputAiComposeToneDefault(MTP_string(tone->defaultTone));
+}
+
+std::optional<ComposeWithAi::ToneRef> ComposeWithAi::ToneFromStyle(
+		const Data::AiComposeStyle &style) {
+	if (!style.tone) {
+		return std::nullopt;
+	}
+	return ToneRef{
+		.defaultTone = style.tone->defaultType,
+		.slug = style.tone->slug,
+		.id = style.tone->id,
+		.accessHash = style.tone->accessHash,
+	};
+}
+
+ComposeWithAi::Request ComposeWithAi::RequestFromStyle(
+		TextWithEntities text,
+		const Data::AiComposeStyle &style) {
+	return {
+		.text = std::move(text),
+		.translateToLang = style.toLang,
+		.tone = ToneFromStyle(style),
+		.proofread = style.proofread,
+		.emojify = style.emojify,
+	};
 }
 
 mtpRequestId ComposeWithAi::request(
@@ -191,14 +218,7 @@ void ClearAiApplyBoundSlug() {
 QString AiApplyShortcutText() {
 	for (const auto &[keys, commands] : Shortcuts::KeysCurrents()) {
 		if (commands.contains(Shortcuts::Command::ComposeAiApplyInPlace)) {
-			auto result = keys.toString();
-#ifdef Q_OS_MAC
-			result = result.replace(u"Ctrl+"_q, QString() + QChar(0x2318));
-			result = result.replace(u"Meta+"_q, QString() + QChar(0x2303));
-			result = result.replace(u"Alt+"_q, QString() + QChar(0x2325));
-			result = result.replace(u"Shift+"_q, QString() + QChar(0x21E7));
-#endif // Q_OS_MAC
-			return result;
+			return Shortcuts::ToDisplayString(keys);
 		}
 	}
 	return QString();

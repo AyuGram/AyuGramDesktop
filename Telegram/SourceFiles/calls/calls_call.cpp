@@ -8,8 +8,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "calls/calls_call.h"
 
 #include "apiwrap.h"
-#include "base/openssl_help.h"
 #include "base/platform/base_platform_info.h"
+#include "base/openssl_help.h"
 #include "base/random.h"
 #include "boxes/abstract_box.h"
 #include "calls/group/calls_group_common.h"
@@ -26,6 +26,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "media/audio/media_audio_track.h"
 #include "mtproto/mtproto_config.h"
 #include "mtproto/mtproto_dh_utils.h"
+#include "storage/storage_account.h"
 #include "ui/boxes/confirm_box.h"
 #include "ui/boxes/rate_call_box.h"
 #include "webrtc/webrtc_create_adm.h"
@@ -38,7 +39,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <tgcalls/StaticThreads.h>
 
 namespace tgcalls {
-class InstanceImpl;
 class InstanceV2Impl;
 class InstanceV2ReferenceImpl;
 } // namespace tgcalls
@@ -46,13 +46,34 @@ class InstanceV2ReferenceImpl;
 namespace Calls {
 namespace {
 
+std::string PlaybackVolumeKey(not_null<UserData*> user) {
+	return "call.volume." + std::to_string(user->id.value);
+}
+
 constexpr auto kMinLayer = 65;
 constexpr auto kHangupTimeoutMs = 5000;
 constexpr auto kSha256Size = 32;
 constexpr auto kAuthKeySize = 256;
+
+// WHY: the migration reason comes from the other side of the call, so a
+// call that this side has not accepted yet must not follow it into a
+// conference, or a ringing call could join one without any user action.
+[[nodiscard]] bool AcceptedByBothSides(Call::State state) {
+	using State = Call::State;
+	switch (state) {
+	case State::ExchangingKeys:
+	case State::WaitingInit:
+	case State::WaitingInitAck:
+	case State::Established:
+	case State::MigrationHangingUp:
+		return true;
+	default:
+		return false;
+	}
+}
+
 const auto kDefaultVersion = "2.4.4"_q;
 
-const auto Register = tgcalls::Register<tgcalls::InstanceImpl>();
 const auto RegisterV2 = tgcalls::Register<tgcalls::InstanceV2Impl>();
 const auto RegV2Ref = tgcalls::Register<tgcalls::InstanceV2ReferenceImpl>();
 
@@ -200,6 +221,21 @@ uint64 ComputeFingerprint(bytes::const_span authKey) {
 	return enabled ? State::Active : State::Inactive;
 }
 
+void ConvertStereoToMono(std::vector<uint8_t> &samples) {
+	constexpr auto kSample = sizeof(int16_t);
+	const auto frames = samples.size() / (2 * kSample);
+	const auto data = samples.data();
+	for (auto i = size_t(); i != frames; ++i) {
+		auto left = int16_t();
+		auto right = int16_t();
+		memcpy(&left, data + 2 * i * kSample, kSample);
+		memcpy(&right, data + (2 * i + 1) * kSample, kSample);
+		const auto mono = int16_t((int(left) + int(right)) / 2);
+		memcpy(data + i * kSample, &mono, kSample);
+	}
+	samples.resize(frames * kSample);
+}
+
 } // namespace
 
 Call::Call(
@@ -240,6 +276,12 @@ Call::Call(
 		const auto &config = _user->session().serverConfig();
 		_discardByTimeoutTimer.callOnce(config.callRingTimeoutMs);
 		startWaitingTrack();
+	}
+	const auto percent = _user->session().local().readPref<int>(
+		PlaybackVolumeKey(_user),
+		100);
+	if (percent >= 0 && percent <= 200) {
+		_playbackVolume = percent;
 	}
 	setupMediaDevices();
 	setupOutgoingVideo();
@@ -522,6 +564,33 @@ void Call::setMuted(bool mute) {
 	_muted = mute;
 	if (_instance) {
 		_instance->setMuteMicrophone(mute);
+	}
+	if (mute) {
+		stopScreenAudio();
+	} else if (!_systemAudioCapture) {
+		startScreenAudio();
+	}
+}
+
+int Call::playbackVolume() const {
+	return _playbackVolume;
+}
+
+void Call::setPlaybackVolume(int percent) {
+	percent = std::clamp(percent, 0, 200);
+	if (_playbackVolume == percent) {
+		return;
+	}
+	_playbackVolume = percent;
+	if (_instance) {
+		_instance->setOutputVolume(percent / 100.f);
+	}
+	auto &local = _user->session().local();
+	const auto key = PlaybackVolumeKey(_user);
+	if (percent == 100) {
+		local.clearPref(key);
+	} else {
+		local.writePref<int>(key, percent);
 	}
 }
 
@@ -888,9 +957,16 @@ bool Call::handleUpdate(const MTPPhoneCall &call) {
 			&& reason->type() == mtpc_phoneCallDiscardReasonDisconnect) {
 			LOG(("Call Info: Discarded with DISCONNECT reason."));
 		}
-		if (reason && reason->type() == mtpc_phoneCallDiscardReasonMigrateConferenceCall) {
-			const auto slug = qs(reason->c_phoneCallDiscardReasonMigrateConferenceCall().vslug());
-			finishByMigration(slug);
+		const auto migration = reason
+			&& (reason->type()
+				== mtpc_phoneCallDiscardReasonMigrateConferenceCall);
+		const auto accepted = AcceptedByBothSides(_state.current());
+		if (migration && !accepted) {
+			LOG(("Call Warning: Migration of a not accepted call ignored."));
+		}
+		if (migration && accepted) {
+			const auto &migrate = reason->c_phoneCallDiscardReasonMigrateConferenceCall();
+			finishByMigration(qs(migrate.vslug()));
 		} else if (reason && reason->type() == mtpc_phoneCallDiscardReasonBusy) {
 			setState(State::Busy);
 		} else if (_type == Type::Outgoing
@@ -931,7 +1007,7 @@ void Call::finishByMigration(const QString &slug) {
 	setState(State::MigrationHangingUp);
 	const auto limit = 5;
 	const auto session = &_user->session();
-	session->api().request(MTPphone_GetGroupCall(
+	_api.request(MTPphone_GetGroupCall(
 		MTP_inputGroupCallSlug(MTP_string(slug)),
 		MTP_int(limit)
 	)).done([=](const MTPphone_GroupCall &result) {
@@ -1082,6 +1158,9 @@ void Call::createAndStartController(const MTPDphoneCall &call) {
 
 	const auto &protocol = call.vprotocol().c_phoneCallProtocol();
 	const auto &serverConfig = _user->session().serverConfig();
+	const auto customParameters = call.vcustom_parameters()
+		? call.vcustom_parameters()->data().vdata().v.toStdString()
+		: std::string();
 
 	auto encryptionKeyValue = std::make_shared<std::array<
 		uint8_t,
@@ -1141,6 +1220,7 @@ void Call::createAndStartController(const MTPDphoneCall &call) {
 			.enableAGC = true,
 			.enableVolumeControl = true,
 			.maxApiLayer = protocol.vmax_layer().v,
+			.customParameters = customParameters,
 		},
 		.encryptionKey = tgcalls::EncryptionKey(
 			std::move(encryptionKeyValue),
@@ -1149,7 +1229,7 @@ void Call::createAndStartController(const MTPDphoneCall &call) {
 			.audioInputId = captureDeviceIdInitial.value.toStdString(),
 			.audioOutputId = playbackDeviceIdInitial.value.toStdString(),
 			.inputVolume = 1.f,//settings.callInputVolume() / 100.f,
-			.outputVolume = 1.f,//settings.callOutputVolume() / 100.f,
+			.outputVolume = _playbackVolume / 100.f,
 		},
 		.videoCapture = _videoCapture,
 		.stateUpdated = [=](tgcalls::State state) {
@@ -1189,6 +1269,7 @@ void Call::createAndStartController(const MTPDphoneCall &call) {
 		},
 		.createAudioDeviceModule = Webrtc::AudioDeviceModuleCreator(
 			saveSetDeviceIdCallback),
+		.opusDnnWeights = Core::App().calls().readVoipModel(),
 	};
 	if (Logs::DebugEnabled()) {
 		const auto callLogFolder = cWorkingDir() + u"DebugLogs"_q;
@@ -1429,12 +1510,6 @@ void Call::setState(State state) {
 //	}
 //}
 
-void Call::setAudioDuckingEnabled(bool enabled) {
-	if (_instance) {
-		_instance->setAudioOutputDuckingEnabled(enabled);
-	}
-}
-
 bool Call::isSharingVideo() const {
 	return (_videoOutgoing->state() != Webrtc::VideoState::Inactive);
 }
@@ -1445,10 +1520,6 @@ bool Call::isSharingCamera() const {
 
 bool Call::isSharingScreen() const {
 	return _videoCaptureIsScreencast && isSharingVideo();
-}
-
-QString Call::cameraSharingDeviceId() const {
-	return isSharingCamera() ? _videoCaptureDeviceId : QString();
 }
 
 QString Call::screenSharingDeviceId() const {
@@ -1466,7 +1537,11 @@ void Call::toggleCameraSharing(bool enabled) {
 		_videoCaptureDeviceId = QString();
 		return;
 	}
+	const auto generation = _screenToggleGeneration;
 	_delegate->callRequestPermissionsOrFail(crl::guard(this, [=] {
+		if (generation != _screenToggleGeneration) {
+			return;
+		}
 		toggleScreenSharing(std::nullopt);
 		_videoCaptureDeviceId = _cameraDeviceId.current().value;
 		if (_videoCapture) {
@@ -1484,6 +1559,7 @@ void Call::toggleCameraSharing(bool enabled) {
 void Call::toggleScreenSharing(
 		std::optional<QString> uniqueId,
 		bool withAudio) {
+	++_screenToggleGeneration;
 	if (!uniqueId) {
 		if (isSharingScreen()) {
 			if (_videoCapture) {
@@ -1494,19 +1570,17 @@ void Call::toggleScreenSharing(
 		_videoCaptureDeviceId = QString();
 		_videoCaptureIsScreencast = false;
 		_screenWithAudio = false;
-		if (_systemAudioCapture) {
-			_systemAudioCapture->stop();
-			_systemAudioCapture = nullptr;
-		}
+		stopScreenAudio();
 		return;
 	} else if (screenSharingDeviceId() == *uniqueId
 		&& _screenWithAudio == withAudio) {
 		return;
 	}
+	_screenWithAudio = false;
+	stopScreenAudio();
 	toggleCameraSharing(false);
 	_videoCaptureIsScreencast = true;
 	_videoCaptureDeviceId = *uniqueId;
-	_screenWithAudio = withAudio;
 	if (_videoCapture) {
 		_videoCapture->switchToDevice(uniqueId->toStdString(), true);
 		if (_instance) {
@@ -1514,27 +1588,55 @@ void Call::toggleScreenSharing(
 		}
 	}
 	_videoOutgoing->setState(Webrtc::VideoState::Active);
-
-	if (_systemAudioCapture) {
-		_systemAudioCapture->stop();
-		_systemAudioCapture = nullptr;
+	if (!isSharingScreen()) {
+		return;
 	}
-	if (withAudio && Webrtc::SystemAudioCaptureSupported()) {
-		_systemAudioCapture = Webrtc::CreateSystemAudioCapture(
-			[weak = base::make_weak(this)](std::vector<uint8_t> &&samples) {
-				crl::on_main(
-					weak,
-					[weak, samples = std::move(samples)]() mutable {
-						if (const auto strong = weak.get(); strong
-							&& strong->_instance
-							&& strong->_screenWithAudio) {
-							strong->_instance->addExternalAudioSamples(
-								std::move(samples));
-						}
-					});
-			});
-		if (_systemAudioCapture) {
-			_systemAudioCapture->start();
+	const auto weak = base::make_weak(this);
+	const auto id = *uniqueId;
+	_videoCapture->setOnFatalError([=] {
+		crl::on_main(weak, [=] {
+			if (screenSharingDeviceId() == id) {
+				toggleScreenSharing(std::nullopt);
+			}
+		});
+	});
+	_screenWithAudio = withAudio;
+	startScreenAudio();
+}
+
+void Call::startScreenAudio() {
+	if (!_screenWithAudio
+		|| muted()
+		|| !Webrtc::SystemAudioCaptureSupported()) {
+		return;
+	}
+	const auto weak = base::make_weak(this);
+	const auto generation = _screenGeneration;
+	_systemAudioCapture = Webrtc::CreateSystemAudioCapture([=](
+			std::vector<uint8_t> &&samples) {
+		ConvertStereoToMono(samples);
+		if (samples.empty()) {
+			return;
+		}
+		crl::on_main(weak, [=, samples = std::move(samples)]() mutable {
+			if (_screenGeneration == generation
+				&& _instance
+				&& _state.current() == State::Established) {
+				_instance->addExternalAudioSamples(std::move(samples));
+			}
+		});
+	});
+	if (_systemAudioCapture) {
+		_systemAudioCapture->start();
+	}
+}
+
+void Call::stopScreenAudio() {
+	++_screenGeneration;
+	if (const auto capture = base::take(_systemAudioCapture)) {
+		capture->stop();
+		if (_instance) {
+			_instance->addExternalAudioSamples({});
 		}
 	}
 }
@@ -1564,6 +1666,12 @@ void Call::finish(
 	Expects(type != FinishType::None);
 
 	setSignalBarCount(kSignalBarFinished);
+	_screenWithAudio = false;
+	++_screenGeneration;
+	// Stopping may block, so destroyController() stops the recorder.
+	if (_systemAudioCapture && _instance) {
+		_instance->addExternalAudioSamples({});
+	}
 
 	const auto finalState = (type == FinishType::Ended)
 		? State::Ended
@@ -1642,18 +1750,6 @@ void Call::finish(
 	})).send();
 }
 
-void Call::setStateQueued(State state) {
-	crl::on_main(this, [=] {
-		setState(state);
-	});
-}
-
-void Call::setFailedQueued(const QString &error) {
-	crl::on_main(this, [=] {
-		handleControllerError(error);
-	});
-}
-
 void Call::handleRequestError(const QString &error) {
 	const auto inform = (error == u"USER_PRIVACY_RESTRICTED"_q)
 		? tr::lng_call_error_not_available(tr::now, lt_user, _user->name())
@@ -1697,10 +1793,7 @@ void Call::handleControllerError(const QString &error) {
 void Call::destroyController() {
 	_instanceLifetime.destroy();
 	Core::App().mediaDevices().setCaptureMuteTracker(this, false);
-	if (_systemAudioCapture) {
-		_systemAudioCapture->stop();
-		_systemAudioCapture = nullptr;
-	}
+	_screenWithAudio = false;
 
 	if (_instance) {
 		_instance->stop([](tgcalls::FinalState) {
@@ -1710,6 +1803,8 @@ void Call::destroyController() {
 		_instance.reset();
 		DEBUG_LOG(("Call Info: Call controller destroyed."));
 	}
+	// The recorder stop may block, so release the engine first.
+	stopScreenAudio();
 	setSignalBarCount(kSignalBarFinished);
 }
 

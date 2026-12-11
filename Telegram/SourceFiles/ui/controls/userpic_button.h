@@ -10,6 +10,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/widgets/buttons.h"
 #include "ui/userpic_view.h"
 
+class QPainter;
 class PeerData;
 
 namespace Data {
@@ -128,9 +129,6 @@ public:
 
 	[[nodiscard]] PopupMenu *showChangePhotoMenu();
 
-	void overrideHasPersonalPhoto(bool has);
-	[[nodiscard]] rpl::producer<> resetPersonalRequests() const;
-
 protected:
 	void paintEvent(QPaintEvent *e) override;
 	void mouseMoveEvent(QMouseEvent *e) override;
@@ -166,7 +164,7 @@ private:
 	void handleStreamingUpdate(Media::Streaming::Update &&update);
 	void handleStreamingError(Media::Streaming::Error &&error);
 	void streamingReady(Media::Streaming::Information &&info);
-	void paintUserpicFrame(Painter &p, QPoint photoPosition);
+	void paintUserpicFrame(QPainter &p, QPoint photoPosition);
 
 	[[nodiscard]] bool useForumShape() const;
 	void grabOldUserpic();
@@ -176,7 +174,7 @@ private:
 	void choosePhotoLocally();
 	[[nodiscard]] bool canSuggestPhoto(not_null<UserData*> user) const;
 	[[nodiscard]] bool hasPersonalPhotoLocally() const;
-	[[nodiscard]] auto makeResetToOriginalAction()
+	[[nodiscard]] auto makeResetToOriginalAction(not_null<UserData*> user)
 		-> base::unique_qptr<Menu::ItemBase>;
 
 	const style::UserpicButton &_st;
@@ -215,8 +213,6 @@ private:
 	rpl::event_stream<ChosenImage> _chosenImages;
 
 	Source _source = Source::Custom;
-	std::optional<bool> _overrideHasPersonalPhoto;
-	rpl::event_stream<> _resetPersonalRequests;
 	rpl::lifetime _sourceLifetime;
 
 	std::unique_ptr<UploadProgressOverlay> _uploadOverlay;

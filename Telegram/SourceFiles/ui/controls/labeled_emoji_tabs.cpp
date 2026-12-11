@@ -8,11 +8,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/controls/labeled_emoji_tabs.h"
 
 #include "base/object_ptr.h"
-#include "ui/abstract_button.h"
 #include "ui/effects/ripple_animation.h"
-#include "ui/painter.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/scroll_area.h"
+#include "ui/abstract_button.h"
+#include "ui/painter.h"
+
 #include "styles/style_basic.h"
 #include "styles/style_compose_ai_box.h"
 #include "styles/style_labeled_emoji_tabs.h"
@@ -145,8 +146,8 @@ const QString &LabeledEmojiTabs::Button::id() const {
 }
 
 void LabeledEmojiTabs::Button::paintEvent(QPaintEvent *e) {
-	Painter p(this);
-	PainterHighQualityEnabler hq(p);
+	auto p = QPainter(this);
+	auto hq = PainterHighQualityEnabler(p);
 
 	const auto radius = TabsRadius();
 	if (_selected) {
@@ -457,8 +458,8 @@ rpl::producer<ScrollToRequest> LabeledEmojiTabs::requestShown() const {
 }
 
 void LabeledEmojiTabs::paintEvent(QPaintEvent *e) {
-	Painter p(this);
-	PainterHighQualityEnabler hq(p);
+	auto p = QPainter(this);
+	auto hq = PainterHighQualityEnabler(p);
 	p.setPen(Qt::NoPen);
 	p.setBrush(st::aiComposeStyleTabsBg);
 	const auto radius = TabsRadius();
@@ -526,7 +527,7 @@ LabeledEmojiScrollTabs::LabeledEmojiScrollTabs(
 		corner->setAttribute(Qt::WA_TransparentForMouseEvents);
 		corner->paintRequest() | rpl::on_next([=] {
 			auto p = QPainter(corner);
-			PainterHighQualityEnabler hq(p);
+			auto hq = PainterHighQualityEnabler(p);
 			const auto width = corner->width();
 			const auto height = corner->height()
 				+ (_paintBottomOuterCorners ? 0 : width);

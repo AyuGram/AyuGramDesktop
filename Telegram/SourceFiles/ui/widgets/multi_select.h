@@ -10,6 +10,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/object_ptr.h"
 #include "ui/rp_widget.h"
 
+class QPainter;
+
 namespace style {
 struct MultiSelect;
 } // namespace style
@@ -42,9 +44,14 @@ public:
 		Default,
 		SkipAnimation,
 	};
-	using PaintRoundImage = Fn<void(Painter &p, int x, int y, int outerWidth, int size)>;
+	using PaintRoundImage = Fn<void(
+		QPainter &p,
+		int x,
+		int y,
+		int outerWidth,
+		int size)>;
 	void addItem(uint64 itemId, const QString &text, style::color color, PaintRoundImage paintRoundImage, AddItemWay way = AddItemWay::Default);
-	void addItemInBunch(uint64 itemId, const QString &text, style::color color, PaintRoundImage paintRoundImage);
+	bool addItemInBunch(uint64 itemId, const QString &text, style::color color, PaintRoundImage paintRoundImage);
 	void finishItemsBunch();
 	void setItemText(uint64 itemId, const QString &text);
 

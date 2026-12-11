@@ -11,12 +11,15 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/object_ptr.h"
 #include "ui/text/text_entity.h"
 
+class PeerData;
+
 namespace Iv {
 struct RichPage;
 } // namespace Iv
 
 namespace Main {
 class Session;
+class SessionShow;
 } // namespace Main
 
 namespace Ui {
@@ -37,10 +40,14 @@ struct ComposeAiBoxArgs {
 	Fn<void(not_null<Ui::RpWidget*>, Fn<void(Api::SendOptions)>)> setupMenu;
 	std::shared_ptr<const Iv::RichPage> richSource;
 	Fn<void(std::shared_ptr<const Iv::RichPage>)> applyRich;
+	PeerData *chatStylePeer = nullptr;
 	bool allowPrompt = false;
 };
 
 void ComposeAiBox(not_null<Ui::GenericBox*> box, ComposeAiBoxArgs &&args);
 void ShowComposeAiBox(std::shared_ptr<Ui::Show> show, ComposeAiBoxArgs &&args);
+void ShowComposeAiError(
+	std::shared_ptr<Main::SessionShow> show,
+	const QString &error);
 
 } // namespace HistoryView::Controls

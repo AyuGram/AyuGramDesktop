@@ -7,18 +7,19 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "payments/ui/payments_edit_card.h"
 
-#include "payments/ui/payments_panel_delegate.h"
-#include "payments/ui/payments_field.h"
-#include "stripe/stripe_card_validator.h"
-#include "ui/widgets/scroll_area.h"
-#include "ui/widgets/buttons.h"
-#include "ui/widgets/labels.h"
-#include "ui/widgets/checkbox.h"
-#include "ui/wrap/vertical_layout.h"
-#include "ui/wrap/fade_wrap.h"
 #include "lang/lang_keys.h"
-#include "styles/style_payments.h"
+#include "payments/ui/payments_field.h"
+#include "payments/ui/payments_panel_delegate.h"
+#include "stripe/stripe_card_validator.h"
+#include "ui/widgets/buttons.h"
+#include "ui/widgets/checkbox.h"
+#include "ui/widgets/labels.h"
+#include "ui/widgets/scroll_area.h"
+#include "ui/wrap/fade_wrap.h"
+#include "ui/wrap/vertical_layout.h"
+
 #include "styles/style_passport.h"
+#include "styles/style_payments.h"
 
 #include <QtCore/QRegularExpression>
 
@@ -249,6 +250,10 @@ void EditCard::showError(CardField field) {
 	}
 }
 
+rpl::producer<bool> EditCard::sensitiveTextPresent() const {
+	return _hasSensitiveText.value();
+}
+
 void EditCard::setupControls() {
 	const auto inner = setupContent();
 
@@ -379,6 +384,15 @@ not_null<RpWidget*> EditCard::setupContent() {
 	) | rpl::on_next([=] {
 		_delegate->panelValidateCard(collect(), _save && _save->checked());
 	}, lifetime());
+	const auto refreshSensitiveText = [=] {
+		_hasSensitiveText = !_number->value().isEmpty()
+			|| !_cvc->value().isEmpty();
+	};
+	_number->textPossiblyChanged(
+	) | rpl::on_next(refreshSensitiveText, lifetime());
+	_cvc->textPossiblyChanged(
+	) | rpl::on_next(refreshSensitiveText, lifetime());
+	refreshSensitiveText();
 
 	return inner;
 }

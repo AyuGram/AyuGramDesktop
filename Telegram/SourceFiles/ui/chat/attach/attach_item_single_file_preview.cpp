@@ -10,15 +10,17 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_document.h"
 #include "data/data_document_media.h"
 #include "data/data_file_origin.h"
-#include "history/history_item.h"
 #include "history/view/media/history_view_document.h"
+#include "history/history_item.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "ui/chat/attach/attach_prepare.h"
 #include "ui/text/format_song_name.h"
 #include "ui/text/format_values.h"
-#include "ui/painter.h"
+
 #include "styles/style_chat.h"
+
+#include <QtGui/QPainter>
 
 namespace Ui {
 namespace {
@@ -89,7 +91,7 @@ void ItemSingleFilePreview::preparePreview(not_null<DocumentData*> document) {
 					st::attachPreviewLayout.thumbSize);
 				auto thumb = QPixmap(size);
 				thumb.fill(Qt::transparent);
-				Painter p(&thumb);
+				auto p = QPainter(&thumb);
 
 				HistoryView::DrawThumbnailAsSongCover(
 					p,

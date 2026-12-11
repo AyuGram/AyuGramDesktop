@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include <any>
 
+class QPainter;
 class Image;
 class HistoryItem;
 enum class ImageRoundRadius;
@@ -67,7 +68,7 @@ public:
 		ToPreviewOptions options);
 
 	void paint(
-		Painter &p,
+		QPainter &p,
 		const QRect &geometry,
 		const PaintContext &context) const;
 
@@ -90,7 +91,7 @@ private:
 
 	[[nodiscard]] int countWidth() const;
 	void paintJumpToLast(
-		Painter &p,
+		QPainter &p,
 		const QRect &rect,
 		const PaintContext &context,
 		int width1) const;
@@ -107,6 +108,7 @@ private:
 	mutable QRect _lastPaintGeometry;
 	mutable bool _hasPlainLinkAtBegin = false;
 	mutable bool _unreadMedia = false;
+	mutable bool _quoteTargetMissing = false;
 
 };
 

@@ -11,9 +11,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "apiwrap.h"
 #include "base/event_filter.h"
 #include "base/weak_ptr.h"
+#include "boxes/filters/edit_filter_links.h" // FilterChatStatusText
 #include "boxes/peer_list_box.h"
 #include "boxes/premium_limits_box.h"
-#include "boxes/filters/edit_filter_links.h" // FilterChatStatusText
 #include "core/application.h"
 #include "core/core_settings.h"
 #include "core/ui_integration.h"
@@ -25,7 +25,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
-#include "ui/boxes/confirm_box.h"
 #include "ui/controls/filter_link_header.h"
 #include "ui/effects/ripple_animation.h"
 #include "ui/layers/show.h"
@@ -34,15 +33,17 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/popup_menu.h"
 #include "ui/filter_icons.h"
-#include "ui/painter.h"
-#include "ui/vertical_list.h"
 #include "ui/ui_utility.h"
-#include "window/window_session_controller.h"
+#include "ui/vertical_list.h"
 #include "window/window_separate_id.h"
+#include "window/window_session_controller.h"
+
 #include "styles/style_info.h"
 #include "styles/style_layers.h"
 #include "styles/style_menu_icons.h"
 #include "styles/style_settings.h"
+
+#include <QtGui/QPainter>
 
 namespace Api {
 namespace {
@@ -61,7 +62,7 @@ public:
 	QSize rightActionSize() const override;
 	QMargins rightActionMargins() const override;
 	void rightActionPaint(
-		Painter &p,
+		QPainter &p,
 		int x,
 		int y,
 		int outerWidth,
@@ -100,7 +101,7 @@ QMargins PreviewableRow::rightActionMargins() const {
 }
 
 void PreviewableRow::rightActionPaint(
-		Painter &p,
+		QPainter &p,
 		int x,
 		int y,
 		int outerWidth,

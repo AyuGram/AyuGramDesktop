@@ -7,10 +7,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "info/info_flexible_scroll.h"
 
+#include "base/event_filter.h"
 #include "ui/effects/animation_value.h"
 #include "ui/widgets/scroll_area.h"
-#include "base/event_filter.h"
-#include "base/options.h"
+
 #include "styles/style_info.h"
 
 #include <QtWidgets/QApplication>
@@ -19,23 +19,27 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 namespace Info {
 namespace {
 
-base::options::toggle ClassicProfileScroll({
-	.id = kClassicProfileScroll,
-	.name = "Use classic profile scroll processing.",
-	.description = "Reverts the profile cover scroll to the previous "
-		"(filler-based) implementation.",
-	.restartRequired = true,
-});
-
 constexpr auto kScrollStepTime = crl::time(260);
 
-} // namespace
+struct SnapAnchors {
+	int first = 0;
+	int second = 0;
+};
 
-const char kClassicProfileScroll[] = "classic-profile-scroll";
-
-bool UseClassicProfileScroll() {
-	return ClassicProfileScroll.value();
+[[nodiscard]] SnapAnchors CountSnapAnchors(int pinnedMaxHeight) {
+	const auto baseMax = st::infoProfileTopBarHeightMax;
+	const auto step2 = st::infoProfileTopBarStep2;
+	if (pinnedMaxHeight < baseMax) {
+		return { .first = step2 + st::lineWidth, .second = step2 };
+	}
+	const auto extra = pinnedMaxHeight - baseMax;
+	return {
+		.first = st::infoProfileTopBarStep1 + extra,
+		.second = step2 + extra,
+	};
 }
+
+} // namespace
 
 void SetupFlexibleRegularScroll(
 		not_null<Ui::ScrollArea*> scroll,
@@ -47,10 +51,8 @@ void SetupFlexibleRegularScroll(
 		Fn<void(rpl::producer<not_null<QEvent*>>)> setViewport,
 		bool abortSnapOnExternalScroll) {
 	const auto min = pinnedToTop->minimumHeight();
-	const auto max = pinnedToTop->maximumHeight();
 
 	setScrollTopSkip(min);
-	setInnerTopReserve(max - min);
 	setPaintPadding({ 0, min, 0, 0 });
 	setViewport(pinnedToTop->events(
 	) | rpl::filter([](not_null<QEvent*> e) {
@@ -63,6 +65,7 @@ void SetupFlexibleRegularScroll(
 	}, pinnedToTop->lifetime());
 
 	const auto applyTop = [=](int top) {
+		const auto max = pinnedToTop->maximumHeight();
 		const auto height = std::clamp(max - top, min, max);
 		if (pinnedToTop->height() != height) {
 			pinnedToTop->resize(pinnedToTop->width(), height);
@@ -83,10 +86,6 @@ void SetupFlexibleRegularScroll(
 	const auto state = scroll->lifetime().make_state<State>();
 	const auto single = scroll->verticalScrollBar()->singleStep()
 		* QApplication::wheelScrollLines();
-	const auto step2 = st::infoProfileTopBarStep2;
-	const auto step1 = (max < st::infoProfileTopBarHeightMax)
-		? (step2 + st::lineWidth)
-		: st::infoProfileTopBarStep1;
 
 	state->animation.init([=](crl::time now) {
 		if (abortSnapOnExternalScroll
@@ -119,12 +118,27 @@ void SetupFlexibleRegularScroll(
 			state->lastApplied = -1;
 		}
 	});
+
+	pinnedToTop->desiredHeightValue(
+	) | rpl::map([=] {
+		return pinnedToTop->maximumHeight();
+	}) | rpl::distinct_until_changed(
+	) | rpl::on_next([=](int max) {
+		state->animation.stop();
+		state->lastApplied = -1;
+		setInnerTopReserve(max - min);
+		applyTop(scroll->scrollTop());
+	}, scroll->lifetime());
+
 	scroll->setCustomWheelProcess([=](not_null<QWheelEvent*> e) {
 		const auto delta = e->angleDelta().y();
 		if (std::abs(delta) != 120 || e->phase() != Qt::NoScrollPhase) {
 			state->animation.stop();
 			return false;
 		}
+		const auto anchors = CountSnapAnchors(pinnedToTop->maximumHeight());
+		const auto step1 = anchors.first;
+		const auto step2 = anchors.second;
 		const auto base = state->animation.animating()
 			? state->targetTop
 			: scroll->scrollTop();
@@ -158,36 +172,19 @@ FlexibleScrollHelper::FlexibleScrollHelper(
 	not_null<Ui::RpWidget*> pinnedToTop,
 	Fn<void(QMargins)> setPaintPadding,
 	Fn<void(rpl::producer<not_null<QEvent*>>&&)> setViewport,
-	FlexibleScrollData &data,
-	bool abortSnapOnExternalScroll)
+	FlexibleScrollData &data)
 : _scroll(scroll)
 , _inner(inner)
 , _pinnedToTop(pinnedToTop)
 , _setPaintPadding(setPaintPadding)
 , _setViewport(setViewport)
-, _data(data)
-, _abortSnapOnExternalScroll(abortSnapOnExternalScroll) {
+, _data(data) {
 	setupScrollAnimation();
 	setupScrollHandling();
 }
 
 void FlexibleScrollHelper::setupScrollAnimation() {
-	const auto clearScrollState = [=] {
-		_scrollAnimation.stop();
-		_scrollTopFrom = 0;
-		_scrollTopTo = 0;
-		_timeOffset = 0;
-		_lastScrollApplied = 0;
-		_lastScrollSeen = -1;
-	};
-
 	_scrollAnimation.init([=](crl::time now) {
-		if (_abortSnapOnExternalScroll
-			&& _lastScrollSeen >= 0
-			&& _scroll->scrollTop() != _lastScrollSeen) {
-			clearScrollState();
-			return;
-		}
 		const auto progress = float64(now
 			- _scrollAnimation.started()
 			- _timeOffset) / kScrollStepTime;
@@ -197,15 +194,6 @@ void FlexibleScrollHelper::setupScrollAnimation() {
 			_scrollTopTo,
 			std::clamp(eased, 0., 1.));
 		scrollToY(scrollCurrent);
-		if (_abortSnapOnExternalScroll) {
-			const auto actual = _scroll->scrollTop();
-			if (actual
-				!= std::clamp(scrollCurrent, 0, _scroll->scrollTopMax())) {
-				clearScrollState();
-				return;
-			}
-			_lastScrollSeen = actual;
-		}
 		_lastScrollApplied = scrollCurrent;
 		if (progress >= 1) {
 			clearScrollState();
@@ -214,10 +202,16 @@ void FlexibleScrollHelper::setupScrollAnimation() {
 }
 
 void FlexibleScrollHelper::setupScrollHandling() {
+	auto maxHeightValue = _pinnedToTop->desiredHeightValue(
+	) | rpl::map([=] {
+		return _pinnedToTop->maximumHeight();
+	}) | rpl::distinct_until_changed();
+
 	rpl::combine(
 		_pinnedToTop->heightValue(),
-		_inner->heightValue()
-	) | rpl::on_next([=](int, int h) {
+		_inner->heightValue(),
+		rpl::duplicate(maxHeightValue)
+	) | rpl::on_next([=](int, int h, int) {
 		const auto max = _pinnedToTop->maximumHeight();
 		const auto min = _pinnedToTop->minimumHeight();
 		const auto diff = max - min;
@@ -233,11 +227,6 @@ void FlexibleScrollHelper::setupScrollHandling() {
 
 	const auto singleStep = _scroll->verticalScrollBar()->singleStep()
 		* QApplication::wheelScrollLines();
-	const auto step1 = (_pinnedToTop->maximumHeight()
-			< st::infoProfileTopBarHeightMax)
-		? (st::infoProfileTopBarStep2 + st::lineWidth)
-		: st::infoProfileTopBarStep1;
-	const auto step2 = st::infoProfileTopBarStep2;
 
 	base::install_event_filter(_scroll->verticalScrollBar(), [=](
 			not_null<QEvent*> e) {
@@ -259,6 +248,9 @@ void FlexibleScrollHelper::setupScrollHandling() {
 				- (pixels ? pixels : delta));
 			return base::EventFilterResult::Cancel;
 		}
+		const auto anchors = CountSnapAnchors(_pinnedToTop->maximumHeight());
+		const auto step1 = anchors.first;
+		const auto step2 = anchors.second;
 		const auto actualTop = _scroll->scrollTop();
 		const auto animationActive = _scrollAnimation.animating()
 			&& (_lastScrollApplied != _scrollTopTo);
@@ -316,7 +308,6 @@ void FlexibleScrollHelper::setupScrollHandling() {
 		_scrollTopFrom = top;
 		if (!animationActive) {
 			_scrollTopTo = (nextStep != -1) ? nextStep : targetTop;
-			_lastScrollSeen = -1;
 			_scrollAnimation.start();
 		} else {
 			if (_scrollTopTo > _scrollTopFrom) {
@@ -343,6 +334,11 @@ void FlexibleScrollHelper::setupScrollHandling() {
 		applyScrollToPinnedLayout(top);
 	}, _inner->lifetime());
 
+	std::move(maxHeightValue) | rpl::skip(1) | rpl::on_next([=] {
+		clearScrollState();
+		applyScrollToPinnedLayout(_scroll->scrollTop());
+	}, _inner->lifetime());
+
 	_data.fillerWidthValue.events(
 	) | rpl::on_next([=](int w) {
 		_inner->resizeToWidth(w);
@@ -353,6 +349,14 @@ void FlexibleScrollHelper::setupScrollHandling() {
 	) | rpl::filter([](not_null<QEvent*> e) {
 		return e->type() == QEvent::Wheel;
 	}));
+}
+
+void FlexibleScrollHelper::clearScrollState() {
+	_scrollAnimation.stop();
+	_scrollTopFrom = 0;
+	_scrollTopTo = 0;
+	_timeOffset = 0;
+	_lastScrollApplied = 0;
 }
 
 void FlexibleScrollHelper::scrollToY(int scrollCurrent) {

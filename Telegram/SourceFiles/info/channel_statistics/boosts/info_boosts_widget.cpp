@@ -7,10 +7,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "info/channel_statistics/boosts/info_boosts_widget.h"
 
+#include "data/data_peer.h"
 #include "info/channel_statistics/boosts/info_boosts_inner_widget.h"
 #include "info/info_controller.h"
 #include "info/info_memento.h"
 #include "lang/lang_keys.h"
+#include "ui/toast/toast.h"
 #include "ui/ui_utility.h"
 
 namespace Info::Boosts {
@@ -69,7 +71,15 @@ not_null<PeerData*> Widget::peer() const {
 }
 
 bool Widget::showInternal(not_null<ContentMemento*> memento) {
-	return (memento->statisticsTag().peer == peer());
+	const auto boosts = dynamic_cast<Memento*>(memento.get());
+	if (!boosts || boosts->statisticsTag().peer != peer()) {
+		return false;
+	}
+	restoreState(boosts);
+	if (isVisible()) {
+		showStoryBoostsRequired();
+	}
+	return true;
 }
 
 rpl::producer<QString> Widget::title() {
@@ -90,6 +100,16 @@ rpl::producer<bool> Widget::desiredShadowVisibility() const {
 
 void Widget::showFinished() {
 	_inner->showFinished();
+	showStoryBoostsRequired();
+}
+
+void Widget::showStoryBoostsRequired() {
+	if (controller()->parentController()->takeStoryBoostsRequired()) {
+		const auto text = peer()->isMegagroup()
+			? tr::lng_story_boosts_required_group(tr::now)
+			: tr::lng_story_boosts_required(tr::now);
+		Ui::Toast::Show(this, text);
+	}
 }
 
 std::shared_ptr<ContentMemento> Widget::doCreateMemento() {
@@ -113,6 +133,15 @@ std::shared_ptr<Info::Memento> Make(not_null<PeerData*> peer) {
 		std::vector<std::shared_ptr<ContentMemento>>(
 			1,
 			std::make_shared<Memento>(peer)));
+}
+
+std::shared_ptr<Info::Memento> Make(
+		not_null<PeerData*> peer,
+		Data::BoostStatus status) {
+	auto memento = std::make_shared<Memento>(peer);
+	memento->setState(std::move(status));
+	return std::make_shared<Info::Memento>(
+		std::vector<std::shared_ptr<ContentMemento>>(1, std::move(memento)));
 }
 
 } // namespace Info::Boosts

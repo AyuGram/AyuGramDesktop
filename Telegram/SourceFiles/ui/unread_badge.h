@@ -10,6 +10,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/text/text_custom_emoji.h"
 #include "ui/rp_widget.h"
 
+class QPainter;
+
 namespace style {
 struct VerifiedBadge;
 } // namespace style
@@ -45,6 +47,22 @@ struct BotVerifyDetails {
 		const BotVerifyDetails &) = default;
 };
 
+[[nodiscard]] std::unique_ptr<Text::CustomEmoji> CreateBotVerifiedEmoji(
+	DocumentId iconId,
+	Text::CustomEmojiFactory factory,
+	Fn<void()> repaint);
+
+enum class TextBadgeType : uchar {
+	Scam,
+	Fake,
+	Direct,
+	Spam,
+};
+
+[[nodiscard]] std::optional<TextBadgeType> WarningBadgeType(
+	not_null<PeerData*> peer,
+	bool spam);
+
 class PeerBadge {
 public:
 	PeerBadge();
@@ -67,8 +85,9 @@ public:
 		bool prioritizeVerification = false;
 		bool bothVerifyAndStatus = false;
 		bool paused = false;
+		bool spam = false;
 	};
-	int drawGetWidth(Painter &p, Descriptor &&descriptor);
+	int drawGetWidth(QPainter &p, Descriptor &&descriptor);
 	[[nodiscard]] QRect emojiStatusRect() const;
 	void paintEmojiStatusFrame(QPainter &p, crl::time now, bool paused);
 	void paintEmojiStatusFrame(
@@ -94,14 +113,17 @@ private:
 	struct EmojiStatus;
 	struct BotVerifiedData;
 
-	int drawTextBadge(Painter &p, const Descriptor &descriptor);
-	int drawVerifyCheck(Painter &p, const Descriptor &descriptor);
-	int drawPremiumEmojiStatus(Painter &p, const Descriptor &descriptor);
-	int drawPremiumStar(Painter &p, const Descriptor &descriptor);
+	int drawTextBadge(
+		QPainter &p,
+		const Descriptor &descriptor,
+		TextBadgeType type);
+	int drawVerifyCheck(QPainter &p, const Descriptor &descriptor);
+	int drawPremiumEmojiStatus(QPainter &p, const Descriptor &descriptor);
+	int drawPremiumStar(QPainter &p, const Descriptor &descriptor);
 
-	int drawExteraCustom(Painter &p, const Descriptor &descriptor);
-	int drawExteraOfficial(Painter &p, const Descriptor &descriptor);
-	int drawExteraSupporter(Painter &p, const Descriptor &descriptor);
+	int drawExteraCustom(QPainter &p, const Descriptor &descriptor);
+	int drawExteraOfficial(QPainter &p, const Descriptor &descriptor);
+	int drawExteraSupporter(QPainter &p, const Descriptor &descriptor);
 
 	std::unique_ptr<EmojiStatus> _emojiStatus;
 	std::unique_ptr<EmojiStatus> _exteraCustomStatus;
@@ -109,16 +131,10 @@ private:
 
 };
 
-enum class TextBadgeType : uchar {
-	Scam,
-	Fake,
-	Direct,
-};
-
 QSize TextBadgeSize(TextBadgeType type);
 void DrawTextBadge(
 	TextBadgeType,
-	Painter &p,
+	QPainter &p,
 	QRect rect,
 	int outerWidth,
 	const style::color &color);

@@ -7,23 +7,17 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "core/utils.h"
 
-#include "base/qthelp_url.h"
 #include "platform/platform_specific.h"
 
 extern "C" {
-#include <openssl/crypto.h>
 #include <openssl/sha.h>
-#include <openssl/err.h>
 #include <openssl/evp.h>
 #include <openssl/conf.h>
-#include <openssl/ssl.h>
 #include <openssl/rand.h>
-#include <libavcodec/avcodec.h>
-#include <libavformat/avformat.h>
 } // extern "C"
 
 #ifdef Q_OS_WIN
-#elif defined Q_OS_MAC
+#elif defined Q_OS_MACOS
 #include <mach/mach_time.h>
 #else
 #include <time.h>
@@ -68,7 +62,7 @@ namespace ThirdParty {
 			FeedSeed(li.QuadPart);
 			QueryPerformanceCounter(&li);
 			FeedSeed(li.QuadPart);
-#elif defined Q_OS_MAC
+#elif defined Q_OS_MACOS
 			mach_timebase_info_data_t tb = { 0 };
 			mach_timebase_info(&tb);
 			FeedSeed(tb);

@@ -10,19 +10,19 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/qt/qt_key_modifiers.h"
 #include "iv/iv_delegate.h"
 #include "lang/lang_keys.h"
-#include "ui/widgets/buttons.h"
-#include "ui/widgets/labels.h"
 #include "ui/widgets/menu/menu.h"
 #include "ui/widgets/menu/menu_action.h"
+#include "ui/widgets/buttons.h"
+#include "ui/widgets/labels.h"
 #include "ui/widgets/tooltip.h"
 #include "ui/rect.h"
+
 #include "styles/style_iv.h"
 #include "styles/style_widgets.h"
 
 #include <QtCore/QEvent>
 #include <QtGui/QCursor>
 #include <QtGui/QPainter>
-#include <QAction>
 
 namespace Iv {
 namespace {
@@ -64,7 +64,8 @@ ZoomMenuAction::ZoomMenuAction(
 : Ui::Menu::Action(
 	menu,
 	st,
-	Ui::CreateChild<QAction>(menu.get()),
+	QString(),
+	nullptr,
 	nullptr,
 	nullptr)
 , _delegate(delegate)
@@ -196,7 +197,7 @@ void ZoomMenuAction::paintEvent(QPaintEvent *event) {
 }
 
 QString ZoomMenuAction::tooltipText() const {
-#ifdef Q_OS_MAC
+#ifdef Q_OS_MACOS
 	return tr::lng_iv_zoom_tooltip_cmd(tr::now);
 #else
 	return tr::lng_iv_zoom_tooltip_ctrl(tr::now);

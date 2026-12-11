@@ -10,15 +10,17 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "lang/lang_keys.h"
 #include "ui/effects/credits_graphics.h"
 #include "ui/effects/premium_graphics.h"
-#include "ui/painter.h"
-#include "ui/rect.h"
 #include "ui/text/text_options.h"
 #include "ui/widgets/checkbox.h"
+#include "ui/rect.h"
+
 #include "styles/style_boxes.h"
 #include "styles/style_chat.h"
 #include "styles/style_color_indices.h"
 #include "styles/style_giveaway.h"
 #include "styles/style_statistics.h"
+
+#include <QtGui/QPainter>
 
 namespace Giveaway {
 
@@ -35,7 +37,6 @@ GiveawayTypeRow::GiveawayTypeRow(
 		? tr::lng_giveaway_award_option()
 		: (type == Type::Random)
 		? tr::lng_premium_summary_title()
-		// ? tr::lng_giveaway_create_option()
 		: (type == Type::AllMembers)
 		? (group
 			? tr::lng_giveaway_users_all_group()
@@ -90,7 +91,7 @@ int GiveawayTypeRow::resizeGetHeight(int) {
 }
 
 void GiveawayTypeRow::paintEvent(QPaintEvent *e) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 
 	const auto paintOver = (isOver() || isDown()) && !isDisabled();
 	const auto skipRight = _st.photoPosition.x();

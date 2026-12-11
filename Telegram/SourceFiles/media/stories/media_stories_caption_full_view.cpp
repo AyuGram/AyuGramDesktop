@@ -8,17 +8,19 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "media/stories/media_stories_caption_full_view.h"
 
 #include "base/event_filter.h"
-#include "core/ui_integration.h"
 #include "chat_helpers/compose/compose_show.h"
+#include "core/ui_integration.h"
 #include "media/stories/media_stories_controller.h"
 #include "media/stories/media_stories_view.h"
 #include "media/view/media_view_open_common.h"
 #include "ui/widgets/elastic_scroll.h"
 #include "ui/widgets/labels.h"
 #include "ui/click_handler.h"
-#include "ui/painter.h"
 #include "ui/ui_utility.h"
+
 #include "styles/style_media_view.h"
+
+#include <QtGui/QPainter>
 
 namespace Media::Stories {
 
@@ -29,7 +31,8 @@ CaptionFullView::CaptionFullView(not_null<Controller*> controller)
 	object_ptr<Ui::PaddingWrap<Ui::FlatLabel>>(
 		_scroll.get(),
 		object_ptr<Ui::FlatLabel>(_scroll.get(), st::storiesCaptionFull),
-		st::mediaviewCaptionPadding + _controller->repostCaptionPadding())))
+		(st::mediaviewCaptionPadding
+			+ _controller->repostCaptionPadding()))))
 , _text(_wrap->entity()) {
 	using namespace Media::View;
 	const auto text = StripQuoteEntities(controller->captionText());
@@ -71,36 +74,41 @@ CaptionFullView::CaptionFullView(not_null<Controller*> controller)
 		return base::EventFilterResult::Continue;
 	};
 	base::install_event_filter(_text.get(), filter);
+	const auto padding = _controller->repostCaptionPadding();
+	const auto top = padding.top();
+	const auto left = st::mediaviewCaptionPadding.left();
+	const auto mouseFilter = [=](not_null<QEvent*> e) {
+		const auto mouse = [&] {
+			return static_cast<QMouseEvent*>(e.get());
+		};
+		const auto type = e->type();
+		if (type == QEvent::MouseMove) {
+			const auto y = _wrap->padding().top() - top;
+			const auto pos = mouse()->pos() - QPoint(left, y);
+			const auto handler = _controller->lookupRepostHandler(
+				pos);
+			ClickHandler::setActive(handler.link, handler.host);
+			_wrap->setCursor(handler.link
+				? style::cur_pointer
+				: style::cur_default);
+		} else if (type == QEvent::MouseButtonPress
+			&& mouse()->button() == Qt::LeftButton
+			&& ClickHandler::getActive()) {
+			ClickHandler::pressed();
+		} else if (type == QEvent::MouseButtonRelease) {
+			const auto activated = ClickHandler::unpressed();
+			if (activated) {
+				ActivateClickHandler(
+					_wrap.get(),
+					activated,
+					mouse()->button());
+			}
+		}
+		return base::EventFilterResult::Continue;
+	};
 	if (_controller->repost()) {
 		_wrap->setMouseTracking(true);
-		base::install_event_filter(_wrap.get(), [=](not_null<QEvent*> e) {
-			const auto mouse = [&] {
-				return static_cast<QMouseEvent*>(e.get());
-			};
-			const auto type = e->type();
-			if (type == QEvent::MouseMove) {
-				const auto handler = _controller->lookupRepostHandler(
-					mouse()->pos() - QPoint(
-						st::mediaviewCaptionPadding.left(),
-						(_wrap->padding().top()
-							- _controller->repostCaptionPadding().top())));
-				ClickHandler::setActive(handler.link, handler.host);
-				_wrap->setCursor(handler.link
-					? style::cur_pointer
-					: style::cur_default);
-			} else if (type == QEvent::MouseButtonPress
-				&& mouse()->button() == Qt::LeftButton
-				&& ClickHandler::getActive()) {
-				ClickHandler::pressed();
-			} else if (type == QEvent::MouseButtonRelease) {
-				if (const auto activated = ClickHandler::unpressed()) {
-					ActivateClickHandler(_wrap.get(), activated, {
-						mouse()->button(), QVariant(),
-					});
-				}
-			}
-			return base::EventFilterResult::Continue;
-		});
+		base::install_event_filter(_wrap.get(), mouseFilter);
 	}
 	base::install_event_filter(_wrap.get(), filter);
 
@@ -137,12 +145,11 @@ CaptionFullView::CaptionFullView(not_null<Controller*> controller)
 
 	_wrap->paintRequest() | rpl::on_next([=] {
 		if (_controller->repost()) {
-			auto p = Painter(_wrap.get());
+			auto p = QPainter(_wrap.get());
 			_controller->drawRepostInfo(
 				p,
 				st::mediaviewCaptionPadding.left(),
-				(_wrap->padding().top()
-					- _controller->repostCaptionPadding().top()),
+				_wrap->padding().top() - padding.top(),
 				_wrap->width());
 		}
 	}, _wrap->lifetime());

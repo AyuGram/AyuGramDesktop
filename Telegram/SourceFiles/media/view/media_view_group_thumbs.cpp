@@ -8,23 +8,23 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "media/view/media_view_group_thumbs.h"
 
 #include "base/variant.h"
-#include "data/data_shared_media.h"
-#include "data/data_user_photos.h"
-#include "data/data_photo.h"
-#include "data/data_photo_media.h"
 #include "data/data_document.h"
 #include "data/data_document_media.h"
+#include "data/data_file_origin.h"
 #include "data/data_media_types.h"
+#include "data/data_photo.h"
+#include "data/data_photo_media.h"
 #include "data/data_poll.h"
 #include "data/data_session.h"
+#include "data/data_shared_media.h"
+#include "data/data_user_photos.h"
 #include "data/data_web_page.h"
-#include "data/data_file_origin.h"
-#include "history/history.h"
 #include "history/view/media/history_view_media.h"
+#include "history/history.h"
+#include "main/main_session.h"
 #include "ui/image/image.h"
 #include "ui/ui_utility.h"
-#include "main/main_session.h"
-#include "core/crash_reports.h"
+
 #include "styles/style_media_view.h"
 
 namespace Media {
@@ -120,7 +120,9 @@ Context ComputeContext(
 		return v::null;
 	} else if (const auto msgId = std::get_if<FullMsgId>(&value)) {
 		if (const auto item = session->data().message(*msgId)) {
-			if (item->isService()) {
+			if (!item->computeUnavailableReason().isEmpty()) {
+				return v::null;
+			} else if (item->isService()) {
 				return item->history()->peer->id;
 			} else if (const auto groupId = item->groupId()) {
 				return groupId;

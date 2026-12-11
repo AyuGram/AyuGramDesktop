@@ -8,19 +8,22 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "boxes/url_auth_box_content.h"
 
 #include "base/qthelp_url.h"
+#include "boxes/stacked_box_actions.h"
 #include "lang/lang_keys.h"
-#include "ui/dynamic_image.h"
+#include "ui/controls/button_busy.h"
 #include "ui/effects/ripple_animation.h"
 #include "ui/layers/generic_box.h"
-#include "ui/vertical_list.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/checkbox.h"
 #include "ui/widgets/horizontal_fit_container.h"
 #include "ui/widgets/labels.h"
 #include "ui/widgets/tooltip.h"
-#include "ui/emoji_config.h"
 #include "ui/wrap/vertical_layout.h"
+#include "ui/dynamic_image.h"
+#include "ui/emoji_config.h"
 #include "ui/ui_utility.h"
+#include "ui/vertical_list.h"
+
 #include "styles/style_boxes.h"
 #include "styles/style_layers.h"
 #include "styles/style_menu_icons.h"
@@ -32,20 +35,9 @@ namespace {
 
 constexpr auto kEmojiAnimationActiveFor = crl::time(250);
 
-void PrepareFullWidthRoundButton(
-		not_null<Ui::RoundButton*> button,
-		not_null<Ui::VerticalLayout*> content,
-		const style::margins &padding) {
-	button->setFullRadius(true);
-	const auto paddingHorizontal = padding.left() + padding.right();
-	content->widthValue() | rpl::on_next([=](int w) {
-		button->resize(w - paddingHorizontal, button->height());
-	}, button->lifetime());
-}
-
 [[nodiscard]] bool TitleFitsBesideSwitcher(const TextWithEntities &title) {
 	const auto &st = st::urlAuthBoxTitle;
-	const auto available = st::boxWidth
+	const auto available = st::boxWideWidth
 		- st::boxRowPadding.left()
 		- st::boxRowPadding.right();
 	const auto widths = Ui::Text::String(
@@ -54,9 +46,9 @@ void PrepareFullWidthRoundButton(
 		kMarkupTextOptions,
 		st.minWidth
 	).countLineWidths(available);
-	const auto free = st::boxWidth / 2
+	const auto free = st::boxWideWidth / 2
 		- SwitchableUserpicButton::MaxWidth()
-		- SwitchableUserpicButton::Skip();
+		- SwitchableUserpicButton::RightSkip();
 	return widths.empty() || (widths.front() <= 2 * free);
 }
 
@@ -70,7 +62,7 @@ void ShowMatchCodesBox(
 		Fn<void(QString)> callback,
 		bool isApp) {
 	box->setWidth(st::boxWidth);
-	box->setStyle(st::urlAuthBox);
+	auto actions = Ui::StackedBoxActions(box, st::urlAuthBox);
 
 	const auto content = box->verticalLayout();
 
@@ -212,14 +204,9 @@ void ShowMatchCodesBox(
 	Ui::AddSkip(content);
 	Ui::AddSkip(content);
 	{
-		const auto &padding = st::boxRowPadding;
-		const auto button = content->add(
-			object_ptr<Ui::RoundButton>(
-				content,
-				tr::lng_cancel(),
-				st::attentionBoxButton),
-			padding);
-		PrepareFullWidthRoundButton(button, content, padding);
+		const auto button = actions.add(
+			tr::lng_cancel(),
+			st::attentionBoxButton);
 		button->setClickedCallback([=] {
 			box->closeBox();
 		});
@@ -238,6 +225,14 @@ int SwitchableUserpicButton::Skip() {
 	return st::lineWidth * 4;
 }
 
+int SwitchableUserpicButton::RightSkip() {
+	return st::boxScroll.width - Skip();
+}
+
+int SwitchableUserpicButton::TopSkip() {
+	return st::boxTopMargin;
+}
+
 SwitchableUserpicButton::SwitchableUserpicButton(
 	not_null<Ui::RpWidget*> parent)
 : RippleButton(parent, st::defaultRippleAnimation)
@@ -248,6 +243,9 @@ SwitchableUserpicButton::SwitchableUserpicButton(
 }
 
 void SwitchableUserpicButton::setUserpic(not_null<Ui::RpWidget*> userpic) {
+	if (_userpic && _userpic != userpic) {
+		delete _userpic;
+	}
 	_userpic = userpic;
 	_userpic->setParent(this);
 	_userpic->moveToRight(_skip, _skip);
@@ -299,34 +297,34 @@ QPoint SwitchableUserpicButton::prepareRippleStartPosition() const {
 	return mapFromGlobal(QCursor::pos());
 }
 
-void AddAuthInfoRow(
+AuthInfoRowLabels AddAuthInfoRow(
 		not_null<Ui::VerticalLayout*> container,
-		const QString &topText,
-		const QString &bottomText,
+		const TextWithEntities &topText,
+		const TextWithEntities &bottomText,
 		const QString &leftText,
-		const style::icon &icon) {
-	const auto row = container->add(
-		object_ptr<Ui::RpWidget>(container),
-		st::boxRowPadding);
+		const style::icon &icon,
+		const style::FlatLabel *valueSt) {
+	auto owned = object_ptr<Ui::RpWidget>(container);
+	const auto row = owned.data();
 
 	const auto topLabel = Ui::CreateChild<Ui::FlatLabel>(
 		row,
-		topText,
-		st::urlAuthBoxRowTopLabel);
+		rpl::single(topText),
+		valueSt ? *valueSt : st::urlAuthBoxRowTopLabel);
 	topLabel->setSelectable(true);
 	Ui::InstallTooltip(topLabel, [=] {
 		return (topLabel->textMaxWidth() > topLabel->width())
-			? topText
+			? topText.text
 			: QString();
 	});
 	const auto bottomLabel = Ui::CreateChild<Ui::FlatLabel>(
 		row,
-		bottomText,
-		st::urlAuthBoxRowBottomLabel);
+		rpl::single(bottomText),
+		valueSt ? *valueSt : st::urlAuthBoxRowBottomLabel);
 	bottomLabel->setSelectable(true);
 	Ui::InstallTooltip(bottomLabel, [=] {
 		return (bottomLabel->textMaxWidth() > bottomLabel->width())
-			? bottomText
+			? bottomText.text
 			: QString();
 	});
 	const auto leftLabel = Ui::CreateChild<Ui::FlatLabel>(
@@ -374,6 +372,8 @@ void AddAuthInfoRow(
 			icon.paintInCenter(p, widget->rect());
 		}, widget->lifetime());
 	}
+	container->add(std::move(owned), st::boxRowPadding);
+	return { topLabel, bottomLabel };
 }
 
 void Show(
@@ -462,11 +462,16 @@ void ShowDetails(
 		const QString &ip,
 		const QString &region,
 		rpl::producer<QStringList> matchCodes,
-		bool isApp) {
-	box->setWidth(st::boxWidth);
-	box->setStyle(st::urlAuthBox);
+		bool isApp,
+		object_ptr<Ui::RpWidget> extraSection,
+		rpl::producer<bool> busy) {
+	box->setWidth(st::boxWideWidth);
+	box->setStyle(st::urlAuthDetailsBox);
+	box->setNoContentMargin(true);
 
 	const auto content = box->verticalLayout();
+	const auto bottom = box->setPinnedToBottomContent(
+		object_ptr<Ui::VerticalLayout>(box));
 
 	const auto withUserpic = (userpicOwned != nullptr);
 	const auto reserve = content->add(object_ptr<Ui::RpWidget>(content));
@@ -504,9 +509,10 @@ void ShowDetails(
 		title->setMarkedText(text);
 		reserve->resize(
 			reserve->width(),
-			(withUserpic || TitleFitsBesideSwitcher(text))
-				? (2 * st::defaultVerticalListSkip)
-				: SwitchableUserpicButton::Size());
+			SwitchableUserpicButton::TopSkip()
+				+ ((withUserpic || TitleFitsBesideSwitcher(text))
+					? (2 * st::defaultVerticalListSkip)
+					: SwitchableUserpicButton::Size()));
 	}, title->lifetime());
 	Ui::AddSkip(content);
 
@@ -524,8 +530,8 @@ void ShowDetails(
 	if (!platform.isEmpty() || !browser.isEmpty()) {
 		AddAuthInfoRow(
 			content,
-			platform,
-			browser,
+			tr::marked(platform),
+			tr::marked(browser),
 			tr::lng_url_auth_device_label(tr::now),
 			st::menuIconDevices);
 	}
@@ -535,8 +541,8 @@ void ShowDetails(
 	if (!ip.isEmpty() || !region.isEmpty()) {
 		AddAuthInfoRow(
 			content,
-			ip,
-			region,
+			tr::marked(ip),
+			tr::marked(region),
 			tr::lng_url_auth_ip_label(tr::now),
 			st::menuIconAddress);
 	}
@@ -547,6 +553,10 @@ void ShowDetails(
 		content,
 		rpl::single(tr::lng_url_auth_login_attempt(tr::now)));
 	Ui::AddSkip(content);
+
+	if (extraSection) {
+		content->add(std::move(extraSection));
+	}
 
 	auto allowMessages = (Ui::SettingsButton*)(nullptr);
 	if (botName) {
@@ -572,16 +582,15 @@ void ShowDetails(
 		state->matchCodes = codes;
 	}, box->lifetime());
 
-	Ui::AddSkip(content);
+	Ui::AddSkip(bottom);
+	auto actions = Ui::StackedBoxActions(bottom);
 	{
-		const auto &padding = st::boxRowPadding;
-		const auto button = content->add(
-			object_ptr<Ui::RoundButton>(
-				content,
-				tr::lng_url_auth_login_button(),
-				st::defaultLightButton),
-			padding);
-		PrepareFullWidthRoundButton(button, content, padding);
+		const auto button = actions.add(tr::lng_url_auth_login_button());
+		if (busy) {
+			std::move(busy) | rpl::on_next([=](bool value) {
+				Ui::SetButtonBusy(button, value);
+			}, button->lifetime());
+		}
 		button->setClickedCallback([=] {
 			if (state->matchCodes.isEmpty()) {
 				callback({
@@ -597,32 +606,27 @@ void ShowDetails(
 					emojiImageFactory,
 					domain,
 					state->matchCodes,
-					[=](QString matchCode) {
+					crl::guard(box, [=](QString matchCode) {
 						callback({
 							.auth = true,
 							.allowWrite = (allowMessages
 								&& allowMessages->toggled()),
 							.matchCode = std::move(matchCode),
 						});
-					},
+					}),
 					isApp);
 			}));
 		});
 	}
-	Ui::AddSkip(content);
 	{
-		const auto &padding = st::boxRowPadding;
-		const auto button = content->add(
-			object_ptr<Ui::RoundButton>(
-				content,
-				tr::lng_suggest_action_decline(),
-				st::attentionBoxButton),
-			padding);
-		PrepareFullWidthRoundButton(button, content, padding);
+		const auto button = actions.add(
+			tr::lng_suggest_action_decline(),
+			st::attentionBoxButton);
 		button->setClickedCallback([=] {
 			box->closeBox();
 		});
 	}
+	Ui::AddSkip(bottom, st::urlAuthBox.buttonPadding.bottom());
 }
 
 } // namespace UrlAuthBox

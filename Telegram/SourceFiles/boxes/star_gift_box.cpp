@@ -7,26 +7,23 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "boxes/star_gift_box.h"
 
-#include "boxes/star_gift_cover_box.h"
-
-#include "apiwrap.h"
 #include "api/api_credits.h"
 #include "api/api_global_privacy.h"
 #include "api/api_premium.h"
 #include "api/api_text_entities.h"
+#include "apiwrap.h"
 #include "base/event_filter.h"
-#include "base/qt_signal_producer.h"
 #include "base/random.h"
 #include "base/timer_rpl.h"
 #include "base/unixtime.h"
 #include "boxes/filters/edit_filter_chats_list.h"
 #include "boxes/peers/edit_peer_color_box.h"
 #include "boxes/peers/prepare_short_info_box.h"
-#include "boxes/gift_premium_box.h"
 #include "boxes/peer_list_controllers.h"
-#include "boxes/premium_preview_box.h"
 #include "boxes/send_credits_box.h"
 #include "boxes/star_gift_auction_box.h"
+#include "boxes/star_gift_cover_box.h"
+#include "boxes/star_gift_onchain_sale_box.h"
 #include "boxes/star_gift_preview_box.h"
 #include "boxes/star_gift_resale_box.h"
 #include "boxes/transfer_gift_box.h"
@@ -37,12 +34,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "chat_helpers/stickers_lottie.h"
 #include "chat_helpers/tabbed_panel.h"
 #include "chat_helpers/tabbed_selector.h"
-#include "core/application.h"
-#include "core/click_handler_types.h"
 #include "core/ui_integration.h"
 #include "data/components/gift_auctions.h"
 #include "data/components/promo_suggestions.h"
 #include "data/components/top_peers.h"
+#include "data/stickers/data_custom_emoji.h"
 #include "data/data_birthday.h"
 #include "data/data_changes.h"
 #include "data/data_channel.h"
@@ -50,12 +46,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_document.h"
 #include "data/data_document_media.h"
 #include "data/data_emoji_statuses.h"
-#include "data/data_file_origin.h"
 #include "data/data_peer_values.h"
 #include "data/data_premium_limits.h"
 #include "data/data_session.h"
 #include "data/data_user.h"
-#include "data/stickers/data_custom_emoji.h"
 #include "history/admin_log/history_admin_log_item.h"
 #include "history/view/controls/history_view_suggest_options.h"
 #include "history/view/media/history_view_media_generic.h"
@@ -73,13 +67,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "lottie/lottie_single_player.h"
 #include "main/main_app_config.h"
 #include "main/main_session.h"
-#include "menu/gift_resale_filter.h"
-#include "payments/payments_form.h"
 #include "payments/payments_checkout_process.h"
+#include "payments/payments_form.h"
 #include "payments/payments_non_panel_process.h"
 #include "settings/sections/settings_credits.h"
-#include "settings/settings_credits_graphics.h"
 #include "settings/sections/settings_premium.h"
+#include "settings/settings_credits_graphics.h"
 #include "ui/boxes/about_cocoon_box.h" // Ui::AddUniqueCloseButton
 #include "ui/boxes/boost_box.h"
 #include "ui/boxes/confirm_box.h"
@@ -97,29 +90,26 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/effects/premium_stars_colored.h"
 #include "ui/effects/ripple_animation.h"
 #include "ui/layers/generic_box.h"
-#include "ui/new_badges.h"
-#include "ui/painter.h"
-#include "ui/rect.h"
 #include "ui/text/custom_emoji_helper.h"
 #include "ui/text/format_values.h"
 #include "ui/text/text_utilities.h"
 #include "ui/toast/toast.h"
-#include "ui/top_background_gradient.h"
-#include "ui/ui_utility.h"
-#include "ui/vertical_list.h"
 #include "ui/widgets/fields/input_field.h"
-#include "ui/widgets/fields/number_input.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/checkbox.h"
 #include "ui/widgets/popup_menu.h"
 #include "ui/widgets/shadow.h"
-#include "ui/wrap/fade_wrap.h"
 #include "ui/wrap/slide_wrap.h"
 #include "ui/wrap/table_layout.h"
+#include "ui/painter.h"
+#include "ui/rect.h"
+#include "ui/top_background_gradient.h"
+#include "ui/ui_utility.h"
+#include "ui/vertical_list.h"
 #include "window/themes/window_theme.h"
 #include "window/section_widget.h"
-#include "window/window_controller.h"
 #include "window/window_session_controller.h"
+
 #include "styles/style_boxes.h"
 #include "styles/style_chat.h"
 #include "styles/style_chat_helpers.h"
@@ -192,78 +182,11 @@ struct SessionResalePrices {
 	return i->second.get();
 }
 
-class PeerRow final : public PeerListRow {
-public:
-	using PeerListRow::PeerListRow;
-
-	QSize rightActionSize() const override;
-	QMargins rightActionMargins() const override;
-	void rightActionPaint(
-		Painter &p,
-		int x,
-		int y,
-		int outerWidth,
-		bool selected,
-		bool actionSelected) override;
-
-	void rightActionAddRipple(
-		QPoint point,
-		Fn<void()> updateCallback) override;
-	void rightActionStopLastRipple() override;
-
-private:
-	std::unique_ptr<Ui::RippleAnimation> _actionRipple;
-
-};
-
-QSize PeerRow::rightActionSize() const {
-	return QSize(
-		st::inviteLinkThreeDotsIcon.width(),
-		st::inviteLinkThreeDotsIcon.height());
-}
-
-QMargins PeerRow::rightActionMargins() const {
-	return QMargins(
-		0,
-		(st::inviteLinkList.item.height - rightActionSize().height()) / 2,
-		st::inviteLinkThreeDotsSkip,
-		0);
-}
-
-void PeerRow::rightActionPaint(
-		Painter &p,
-		int x,
-		int y,
-		int outerWidth,
-		bool selected,
-		bool actionSelected) {
-	if (_actionRipple) {
-		_actionRipple->paint(p, x, y, outerWidth);
-		if (_actionRipple->empty()) {
-			_actionRipple.reset();
-		}
-	}
-	(actionSelected
-		? st::inviteLinkThreeDotsIconOver
-		: st::inviteLinkThreeDotsIcon).paint(p, x, y, outerWidth);
-}
-
-void PeerRow::rightActionAddRipple(QPoint point, Fn<void()> updateCallback) {
-	if (!_actionRipple) {
-		auto mask = Ui::RippleAnimation::EllipseMask(
-			Size(st::inviteLinkThreeDotsIcon.height()));
-		_actionRipple = std::make_unique<Ui::RippleAnimation>(
-			st::defaultRippleAnimation,
-			std::move(mask),
-			std::move(updateCallback));
-	}
-	_actionRipple->add(point);
-}
-
-void PeerRow::rightActionStopLastRipple() {
-	if (_actionRipple) {
-		_actionRipple->lastStop();
-	}
+[[nodiscard]] std::unique_ptr<PeerListRow> MakePeerRow(
+		not_null<PeerData*> peer) {
+	return std::make_unique<PeerListRowWithMenu>(
+		peer,
+		st::inviteLinkList.item.height);
 }
 
 class PreviewDelegate final : public DefaultElementDelegate {
@@ -325,14 +248,14 @@ public:
 		style::align align = style::al_top);
 
 	void draw(
-		Painter &p,
+		QPainter &p,
 		not_null<const MediaGeneric*> owner,
 		const PaintContext &context,
 		int outerWidth) const override;
 
 private:
 	void setupPen(
-		Painter &p,
+		QPainter &p,
 		not_null<const MediaGeneric*> owner,
 		const PaintContext &context) const override;
 	int elisionLines() const override;
@@ -350,7 +273,7 @@ TextBubblePart::TextBubblePart(
 }
 
 void TextBubblePart::draw(
-		Painter &p,
+		QPainter &p,
 		not_null<const MediaGeneric*> owner,
 		const PaintContext &context,
 		int outerWidth) const {
@@ -365,7 +288,7 @@ void TextBubblePart::draw(
 }
 
 void TextBubblePart::setupPen(
-		Painter &p,
+		QPainter &p,
 		not_null<const MediaGeneric*> owner,
 		const PaintContext &context) const {
 	auto pen = context.st->msgServiceFg()->c;
@@ -596,6 +519,32 @@ auto GenerateGiftMedia(
 			tr::marked);
 }
 
+[[nodiscard]] TextWithEntities GramSellAmountText(int64 nanos) {
+	const auto shown = Data::GiftDisplayNanos(nanos);
+	auto part = shown % kNanosInOne;
+	if (part % 1000) {
+		while (!(part % 10)) {
+			part /= 10;
+		}
+		if (part > 999'999) {
+			part = 900'000 + part % 100'000;
+		}
+	} else {
+		part /= 1000;
+	}
+	const auto amount = Data::FormatGiftGramAmount(nanos);
+	return tr::lng_gift_sell_amount_ton(
+		tr::now,
+		lt_count,
+		shown / kNanosInOne + part / 1'000'000.,
+		[&](QString text) {
+			return tr::rich(Lang::ReplaceTag<QString>::Call(
+				std::move(text),
+				ushort(lt_count),
+				amount));
+		});
+}
+
 [[nodiscard]] PreviewContent GiftPreviewContent(
 		not_null<PeerData*> recipient,
 		const GiftSendDetails &details) {
@@ -818,7 +767,7 @@ void PreviewWrap::resizeTo(int width) {
 }
 
 void PreviewWrap::paintEvent(QPaintEvent *e) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 
 	const auto clip = e->rect();
 	if (!clip.isEmpty()) {
@@ -2116,7 +2065,7 @@ Controller::Controller(not_null<Main::Session*> session, PickCallback pick)
 			});
 
 			for (const auto &user : usersWithBirthdays) {
-				auto row = std::make_unique<PeerRow>(user);
+				auto row = MakePeerRow(user);
 				if (auto s = status(user->birthday()); !s.isEmpty()) {
 					row->setCustomStatus(std::move(s));
 				}
@@ -2136,8 +2085,7 @@ Controller::Controller(not_null<Main::Session*> session, PickCallback pick)
 		session,
 		[=](not_null<PeerListController*> controller) {
 			for (const auto &user : _frequentUsers) {
-				controller->delegate()->peerListAppendRow(
-					std::make_unique<PeerRow>(user));
+				controller->delegate()->peerListAppendRow(MakePeerRow(user));
 			}
 			controller->delegate()->peerListRefreshRows();
 		},
@@ -2254,7 +2202,7 @@ std::unique_ptr<PeerListRow> Controller::createRow(
 		|| user->isInaccessible()) {
 		return nullptr;
 	}
-	return std::make_unique<PeerRow>(user);
+	return MakePeerRow(user);
 }
 
 void Controller::prepareViewHook() {
@@ -2498,6 +2446,24 @@ void ChooseStarGiftRecipient(
 	});
 }
 
+bool CanSendStarGiftTo(not_null<PeerData*> peer) {
+	if (const auto user = peer->asUser()) {
+		return !user->isInaccessible()
+			&& !user->isSelf()
+			&& !user->isBot()
+			&& !user->isServiceUser()
+			&& !user->isNotificationsUser()
+			&& !user->isRepliesChat()
+			&& !user->isVerifyCodes()
+			&& user->session().premiumCanBuy();
+	} else if (const auto channel = peer->asBroadcast()) {
+		return !channel->isForbidden()
+			&& channel->stargiftsAvailable()
+			&& !channel->amCreator();
+	}
+	return false;
+}
+
 void ShowStarGiftBox(
 		not_null<Window::SessionController*> controller,
 		not_null<PeerData*> peer) {
@@ -2682,7 +2648,7 @@ void AddWearGiftCover(
 	}, cover->lifetime());
 
 	cover->paintRequest() | rpl::on_next([=] {
-		auto p = Painter(cover);
+		auto p = QPainter(cover);
 
 		const auto width = cover->width();
 		const auto pointsHeight = st::uniqueGiftSubtitleTop;
@@ -2761,13 +2727,15 @@ void AttachGiftSenderBadge(
 		const auto margin = st::msgServiceMargin;
 		const auto padding = st::msgServicePadding;
 		const auto available = outer.marginsRemoved(margin).width();
+		const auto minTop = margin.top() * 2;
 		badge->resizeToWidth(std::min(
 			available - padding.left() - padding.right(),
 			badge->textMaxWidth()));
+		box->setMinimalTopSkip(minTop + badge->height() + margin.top());
 		const auto inner = Ui::MapFrom(parent, box, box->rect());
 		const auto top = std::max(
 			inner.y() - badge->height() - margin.top(),
-			outer.y() + (margin.top() * 2));
+			outer.y() + minTop);
 		const auto left = margin.left() + (available - badge->width()) / 2;
 		badge->move(left, top);
 	};
@@ -3012,7 +2980,13 @@ void UpdateGiftSellPrice(
 		std::shared_ptr<Data::UniqueGift> unique,
 		Data::SavedStarGiftId savedId,
 		CreditsAmount price) {
-	const auto wasOnResale = (unique->starsForResale > 0);
+	if (unique->onchainSale) {
+		LOG(("Wallet Error: %1 is sold on-chain, not with %2."
+			).arg(unique->slug, u"payments.updateStarGiftPrice"_q));
+		show->showToast(tr::lng_gift_buy_onchain_error(tr::now));
+		return;
+	}
+	const auto wasOnResale = Data::UniqueGiftOnSale(*unique);
 	const auto session = &show->session();
 	session->api().request(MTPpayments_UpdateStarGiftPrice(
 		Api::InputSavedStarGiftId(savedId, unique),
@@ -3053,6 +3027,7 @@ void UpdateGiftSellPrice(
 			.id = savedId,
 			.slug = unique->slug,
 			.action = Data::GiftUpdate::Action::ResaleChange,
+			.listingChanged = (wasOnResale != bool(price)),
 		});
 	}).fail([=](const MTP::Error &error) {
 		const auto earlyPrefix = u"STARGIFT_RESELL_TOO_EARLY_"_q;
@@ -3074,11 +3049,14 @@ void UniqueGiftSellBox(
 		std::shared_ptr<Data::UniqueGift> unique,
 		Data::SavedStarGiftId savedId,
 		int price,
-		Settings::GiftWearBoxStyleOverride st) {
+		Settings::GiftWearBoxStyleOverride st,
+		Fn<void(int64 nanoTon, Fn<void()> invalid)> onchain) {
 	const auto session = &show->session();
 	const auto &appConfig = session->appConfig();
 	const auto starsMin = appConfig.giftResaleStarsMin();
 	const auto nanoTonMin = appConfig.giftResaleNanoTonMin();
+	const auto starsMax = appConfig.giftResaleStarsMax();
+	const auto nanoTonMax = appConfig.giftResaleNanoTonMax();
 	const auto starsThousandths = appConfig.giftResaleStarsThousandths();
 	const auto nanoTonThousandths = appConfig.giftResaleNanoTonThousandths();
 
@@ -3087,11 +3065,18 @@ void UniqueGiftSellBox(
 		rpl::variable<CreditsAmount> price;
 		Fn<std::optional<CreditsAmount>()> computePrice;
 		rpl::event_stream<> errors;
+		bool aboveMaximum = false;
 	};
 	const auto state = box->lifetime().make_state<State>();
-	state->onlyTon = unique->onlyAcceptTon;
-	const auto priceNow = Data::UniqueGiftResaleAsked(*unique);
-	state->price = priceNow
+	const auto onSale = Data::UniqueGiftOnSale(*unique);
+	const auto priceNow = !onchain
+		? Data::UniqueGiftResaleAsked(*unique)
+		: onSale
+		? Data::UniqueGiftResaleTon(*unique)
+		: CreditsAmount();
+	state->onlyTon = onchain
+		|| (onSale ? priceNow.ton() : unique->onlyAcceptTon);
+	state->price = (priceNow || onchain)
 		? priceNow
 		: price
 		? CreditsAmount(price)
@@ -3116,10 +3101,15 @@ void UniqueGiftSellBox(
 		.showTon = state->onlyTon.value(),
 		.price = state->price.current(),
 		.starsMin = starsMin,
-		.starsMax = appConfig.giftResaleStarsMax(),
+		.starsMax = starsMax,
 		.nanoTonMin = nanoTonMin,
-		.nanoTonMax = appConfig.giftResaleNanoTonMax(),
+		.nanoTonMax = nanoTonMax,
 		.allowEmpty = true,
+		.errorHook = [=](CreditsAmount amount) {
+			state->aboveMaximum = amount.ton()
+				? (amount.whole() * Ui::kNanosInOne + amount.nano() > nanoTonMax)
+				: (amount.whole() > starsMax);
+		},
 	});
 	state->price = std::move(priceInput.result);
 	state->computePrice = std::move(priceInput.computeResult);
@@ -3131,7 +3121,36 @@ void UniqueGiftSellBox(
 		state->errors.events() | rpl::map_to(false)
 	) | rpl::start_spawning(box->lifetime());
 	auto text = rpl::duplicate(goods) | rpl::map([=](bool good) {
-		const auto value = state->computePrice();
+		if (!good && state->aboveMaximum) {
+			const auto maximum = state->onlyTon.current()
+				? PrepareGramAmountText(nanoTonMax)
+				: tr::lng_action_gift_for_stars(
+					tr::now,
+					lt_count_decimal,
+				starsMax);
+			return tr::lng_gift_sell_max_price(
+				tr::now,
+				lt_amount,
+				tr::marked(maximum),
+				tr::rich);
+		}
+		if (onchain) {
+			const auto entered = (good && unique->feeBps)
+				? state->computePrice()
+				: std::optional<CreditsAmount>();
+			const auto nanos = entered
+				? (entered->whole() * Ui::kNanosInOne + entered->nano())
+				: int64();
+			const auto receive = (nanos > 0)
+				? Data::PriceAfterSaleFee(nanos, unique->feeBps)
+				: std::optional<int64>();
+			if (receive) {
+				return GramSellAmountText(*receive);
+			}
+		}
+		const auto value = onchain
+			? std::optional<CreditsAmount>()
+			: state->computePrice();
 		const auto amount = value ? value->value() : 0.;
 		const auto tonMin = nanoTonMin / float64(Ui::kNanosInOne);
 		const auto enough = value
@@ -3183,25 +3202,27 @@ void UniqueGiftSellBox(
 
 	Ui::AddSkip(container);
 	Ui::AddSkip(container);
-	box->addRow(object_ptr<Ui::PlainShadow>(box));
-	Ui::AddSkip(container);
-	Ui::AddSkip(container);
+	if (!onchain) {
+		box->addRow(object_ptr<Ui::PlainShadow>(box));
+		Ui::AddSkip(container);
+		Ui::AddSkip(container);
 
-	const auto onlyTon = box->addRow(
-		object_ptr<Ui::Checkbox>(
-			box,
-			tr::lng_gift_sell_only_ton(tr::now),
-			state->onlyTon.current(),
-			st::defaultCheckbox));
-	state->onlyTon = onlyTon->checkedValue();
+		const auto onlyTon = box->addRow(
+			object_ptr<Ui::Checkbox>(
+				box,
+				tr::lng_gift_sell_only_ton(tr::now),
+				state->onlyTon.current(),
+				st::defaultCheckbox));
+		state->onlyTon = onlyTon->checkedValue();
 
-	Ui::AddSkip(container);
-	box->addRow(
-		object_ptr<Ui::FlatLabel>(
-			container,
-			tr::lng_gift_sell_only_ton_about(tr::rich),
-			st::boxDividerLabel));
-	Ui::AddSkip(container);
+		Ui::AddSkip(container);
+		box->addRow(
+			object_ptr<Ui::FlatLabel>(
+				container,
+				tr::lng_gift_sell_only_ton_about(tr::rich),
+				st::boxDividerLabel));
+		Ui::AddSkip(container);
+	}
 
 	rpl::duplicate(goods) | rpl::on_next([=](bool good) {
 		details->setTextColorOverride(
@@ -3209,9 +3230,14 @@ void UniqueGiftSellBox(
 	}, details->lifetime());
 
 	const auto submit = [=] {
+		state->aboveMaximum = false;
 		const auto value = state->computePrice();
-		if (!value) {
+		if (!value || (onchain && !*value)) {
 			state->errors.fire({});
+			return;
+		} else if (onchain) {
+			const auto nanos = value->whole() * Ui::kNanosInOne + value->nano();
+			onchain(nanos, crl::guard(box, [=] { state->errors.fire({}); }));
 			return;
 		}
 		box->closeBox();
@@ -3220,7 +3246,7 @@ void UniqueGiftSellBox(
 	std::move(
 		priceInput.submits
 	) | rpl::on_next(submit, details->lifetime());
-	auto submitText = priceNow
+	auto submitText = onSale
 		? tr::lng_gift_sell_update()
 		: tr::lng_gift_sell_put();
 	box->addButton(std::move(submitText), submit);
@@ -3231,13 +3257,22 @@ void ShowUniqueGiftSellBox(
 		std::shared_ptr<Data::UniqueGift> unique,
 		Data::SavedStarGiftId savedId,
 		Settings::GiftWearBoxStyleOverride st) {
-	if (ShowResaleGiftLater(show, unique)) {
+	if (!show
+		|| !show->valid()
+		|| !unique
+		|| HasPendingGiftSale(&show->session(), *unique)) {
+		return;
+	} else if (unique->onchainSale) {
+		ShowOnchainGiftSellBox(show, unique, st);
+		return;
+	} else if (ShowResaleGiftLater(show, unique)) {
 		return;
 	}
 	const auto session = &show->session();
 	const auto &title = unique->title;
 	InvokeWithUniqueGiftResellPrice(session, title, [=](int price) {
-		show->show(Box(UniqueGiftSellBox, show, unique, savedId, price, st));
+		show->show(
+			Box(UniqueGiftSellBox, show, unique, savedId, price, st, nullptr));
 	});
 }
 
@@ -3426,7 +3461,10 @@ struct UpgradeArgs : StarGiftUpgradeArgs {
 					if (!indices.empty()) {
 						return;
 					}
-					indices = ranges::views::ints(0) | ranges::views::take(
+					indices = ranges::views::ints(
+						0,
+						ranges::unreachable
+					) | ranges::views::take(
 						v.size()
 					) | ranges::to_vector;
 					ranges::shuffle(indices);
@@ -3788,10 +3826,10 @@ void UpgradePriceValue::update() {
 	}
 
 	const auto next = std::min({
-		partDate ? partDate : TimeId(INT_MAX),
-		fullDate ? fullDate : TimeId(INT_MAX),
+		partDate ? partDate : std::numeric_limits<TimeId>::max(),
+		fullDate ? fullDate : std::numeric_limits<TimeId>::max(),
 	});
-	if (next != TimeId(INT_MAX)) {
+	if (next != std::numeric_limits<TimeId>::max()) {
 		_tillNext = next - now;
 	} else {
 		_tillNext = 0;
@@ -4658,7 +4696,8 @@ void DefaultGiftHandler(
 				.recipientId = peer->id,
 				.forceTon = star->forceTon,
 			},
-			Settings::CreditsEntryBoxStyleOverrides()));
+			Settings::CreditsEntryBoxStyleOverrides(),
+			nullptr));
 	} else if (unique && star->mine && !peer->isSelf()) {
 		if (ShowTransferGiftLater(window->uiShow(), unique)) {
 			return;

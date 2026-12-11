@@ -8,18 +8,17 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "iv/iv_rich_message_serializer.h"
 
 #include "base/flat_map.h"
+#include "data/stickers/data_custom_emoji.h"
 #include "data/data_document.h"
 #include "data/data_photo.h"
 #include "data/data_session.h"
 #include "data/data_user.h"
-#include "data/stickers/data_custom_emoji.h"
 #include "history/history.h"
 #include "history/history_item.h"
 #include "iv/markdown/iv_markdown_prepare.h"
-#include "iv/markdown/iv_markdown_prepare_links.h"
 #include "iv/markdown/iv_markdown_prepare_serialize.h"
+#include "lang/lang_keys.h"
 #include "main/main_session.h"
-#include "ui/text/text_utilities.h"
 
 #include <algorithm>
 
@@ -163,6 +162,7 @@ struct SerializeBlockResult {
 	case EntityType::Email: return 18;
 	case EntityType::Phone: return 19;
 	case EntityType::BankCard: return 20;
+	case EntityType::TonAddress: return 21;
 	case EntityType::Invalid:
 	case EntityType::Semibold:
 	case EntityType::MediaTimestamp:
@@ -471,6 +471,7 @@ bool CollectUser(SerializeContext *context, uint64 userId) {
 	case EntityType::Email:
 	case EntityType::Phone:
 	case EntityType::BankCard:
+	case EntityType::TonAddress:
 		return *inner;
 	case EntityType::CustomUrl: {
 		const auto data = entity.data();
@@ -1240,10 +1241,21 @@ void TrimEmptyParagraphEdges(std::vector<Block> *blocks) {
 			std::move(normalized.blocks),
 			context);
 		normalized.blocks = std::move(blocks.value);
-		result.hasMeaningfulContent = blocks.hasMeaningfulContent;
-		result.hasRealContent = blocks.hasRealContent;
+		const auto hasTitle = RichTextHasVisibleText(normalized.text);
+		result.hasMeaningfulContent = hasTitle || blocks.hasMeaningfulContent;
+		result.hasRealContent = hasTitle || blocks.hasRealContent;
 		if (normalized.blocks.empty()) {
-			result.value.reset();
+			if (!hasTitle) {
+				result.value.reset();
+				return result;
+			}
+			auto paragraph = Block();
+			paragraph.kind = BlockKind::Paragraph;
+			paragraph.text = std::exchange(normalized.text, RichText());
+			normalized.blocks.push_back(std::move(paragraph));
+			normalized.text.text = {
+				tr::lng_article_insert_details(tr::now),
+			};
 		}
 		return result;
 	}
@@ -1400,6 +1412,11 @@ void TrimEmptyParagraphEdges(std::vector<Block> *blocks) {
 					*caption))
 				: FailedSerializeBlock();
 		}
+		using Flag = MTPDpageBlockBlockquoteBlocks::Flag;
+		auto flags = MTPDpageBlockBlockquoteBlocks::Flags();
+		if (block.collapsed) {
+			flags |= Flag::f_collapsed;
+		}
 		auto blocks = QVector<MTPPageBlock>();
 		if (HasRichTextContent(block.text)
 			&& !AppendSerializedParagraphBlock(
@@ -1420,6 +1437,7 @@ void TrimEmptyParagraphEdges(std::vector<Block> *blocks) {
 			context);
 		return caption
 			? SuccessfulSerializeBlock(MTP_pageBlockBlockquoteBlocks(
+				MTP_flags(flags),
 				MTP_vector<MTPPageBlock>(std::move(blocks)),
 				*caption))
 			: FailedSerializeBlock();

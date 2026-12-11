@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "poll/poll_link_thumbnail.h"
 
 #include "ui/painter.h"
+
 #include "styles/style_polls.h"
 
 namespace Poll {
@@ -32,7 +33,7 @@ public:
 				_frame.setDevicePixelRatio(ratio);
 			}
 			_frame.fill(Qt::transparent);
-			auto p = Painter(&_frame);
+			auto p = QPainter(&_frame);
 			auto hq = PainterHighQualityEnabler(p);
 			p.setPen(Qt::NoPen);
 			p.setBrush(st::windowBgOver);

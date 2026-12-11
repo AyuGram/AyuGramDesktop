@@ -7,8 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
-#include "mtproto/sender.h"
 #include "data/stickers/data_stickers_set.h"
+#include "mtproto/sender.h"
 #include "settings.h"
 
 class HistoryItem;
@@ -38,6 +38,10 @@ enum class StickersType : uchar {
 };
 [[nodiscard]] StickerType ThumbnailTypeFromPhotoSize(
 	const MTPPhotoSize &size);
+[[nodiscard]] ImageWithLocation PickStickersSetThumbnail(
+	not_null<Main::Session*> session,
+	const MTPDstickerSet &data,
+	StickerType &type);
 
 class Stickers final {
 public:
@@ -76,6 +80,8 @@ public:
 	[[nodiscard]] rpl::producer<> recentUpdated(StickersType type) const;
 	void notifySavedGifsUpdated();
 	[[nodiscard]] rpl::producer<> savedGifsUpdated() const;
+	void notifySetCreated(uint64 setId);
+	[[nodiscard]] rpl::producer<uint64> setCreated() const;
 	void notifyStickerSetInstalled(uint64 setId);
 	[[nodiscard]] rpl::producer<uint64> stickerSetInstalled() const;
 	void notifyGifWithCaptionSent();
@@ -202,6 +208,8 @@ public:
 	[[nodiscard]] StickersSetsOrder &archivedMaskSetsOrderRef() {
 		return _archivedMaskSetsOrder;
 	}
+	[[nodiscard]] std::optional<int> archivedCount(StickersType type) const;
+	void setArchivedCount(StickersType type, int count);
 	[[nodiscard]] const SavedGifs &savedGifs() const {
 		return _savedGifs;
 	}
@@ -217,6 +225,14 @@ public:
 
 	void applyArchivedResult(
 		const MTPDmessages_stickerSetInstallResultArchive &d);
+	enum class Removal { Uninstall, Archive };
+	void removeFromInstalled(
+		StickersType type,
+		const StickersSetsOrder &ids,
+		Removal removal);
+	void deleteLocally(StickersType type, uint64 setId);
+	[[nodiscard]] rpl::producer<uint64> setDeleted() const;
+	void archiveLocally(uint64 setId);
 	void installLocally(uint64 setId);
 	void undoInstallLocally(uint64 setId);
 	[[nodiscard]] bool isFaved(not_null<const DocumentData*> document) const;
@@ -307,6 +323,8 @@ private:
 	rpl::event_stream<StickersType> _updated;
 	rpl::event_stream<StickersType> _recentUpdated;
 	rpl::event_stream<> _savedGifsUpdated;
+	rpl::event_stream<uint64> _setCreated;
+	rpl::event_stream<uint64> _setDeleted;
 	rpl::event_stream<uint64> _stickerSetInstalled;
 	rpl::event_stream<> _gifWithCaptionSent;
 	rpl::event_stream<uint64> _emojiSetInstalled;
@@ -328,6 +346,7 @@ private:
 	StickersSetsOrder _featuredEmojiSetsOrder;
 	StickersSetsOrder _archivedSetsOrder;
 	StickersSetsOrder _archivedMaskSetsOrder;
+	base::flat_map<StickersType, int> _archivedCounts;
 	SavedGifs _savedGifs;
 
 };

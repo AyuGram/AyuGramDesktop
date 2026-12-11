@@ -7,25 +7,26 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "payments/ui/payments_panel.h"
 
-#include "payments/ui/payments_form_summary.h"
-#include "payments/ui/payments_edit_information.h"
+#include "lang/lang_keys.h"
 #include "payments/ui/payments_edit_card.h"
-#include "payments/ui/payments_panel_delegate.h"
+#include "payments/ui/payments_edit_information.h"
 #include "payments/ui/payments_field.h"
-#include "ui/widgets/separate_panel.h"
-#include "ui/widgets/checkbox.h"
-#include "ui/wrap/fade_wrap.h"
+#include "payments/ui/payments_form_summary.h"
+#include "payments/ui/payments_panel_delegate.h"
 #include "ui/boxes/single_choice_box.h"
 #include "ui/chat/attach/attach_bot_webview.h"
+#include "ui/effects/radial_animation.h"
 #include "ui/text/format_values.h"
 #include "ui/text/text_utilities.h"
-#include "ui/effects/radial_animation.h"
+#include "ui/widgets/checkbox.h"
+#include "ui/widgets/separate_panel.h"
+#include "ui/wrap/fade_wrap.h"
 #include "ui/click_handler.h"
-#include "lang/lang_keys.h"
 #include "webview/webview_embed.h"
 #include "webview/webview_interface.h"
-#include "styles/style_payments.h"
+
 #include "styles/style_layers.h"
+#include "styles/style_payments.h"
 
 namespace Payments::Ui {
 namespace {
@@ -66,6 +67,14 @@ Panel::Progress::Progress(QWidget *parent, Fn<QRect()> rect)
 , animation(
 	[=] { if (!anim::Disabled()) widget.update(rect()); },
 	st::paymentsLoading) {
+}
+
+not_null<QWidget*> Panel::widget() const {
+	return _widget.get();
+}
+
+rpl::producer<bool> Panel::screenshotProtectionValue() const {
+	return _screenshotProtection.value();
 }
 
 Panel::Panel(not_null<PanelDelegate*> delegate)
@@ -239,6 +248,7 @@ void Panel::showForm(
 		const RequestedInformation &current,
 		const PaymentMethodDetails &method,
 		const ShippingOptions &options) {
+	_screenshotProtection = false;
 	if (invoice
 		&& method.savedMethods.empty()
 		&& !method.native.supported) {
@@ -600,6 +610,7 @@ bool Panel::createWebview(const Webview::ThemeParams &params) {
 			view->setGeometry(geometry.marginsRemoved({ 0, 0, 0, footer }));
 		}
 	}, _webview->lifetime);
+	raw->widget()->show();
 
 	raw->setMessageHandler([=](const QJsonDocument &message) {
 		if (_webviewMode != WebviewMode::PaymentMethod) {
@@ -610,14 +621,14 @@ bool Panel::createWebview(const Webview::ThemeParams &params) {
 		_delegate->panelWebviewMessage(message, save);
 	});
 
-	raw->setNavigationStartHandler([=](const QString &uri, bool newWindow) {
+	raw->setNavigationPolicyHandler([=](const QString &uri, bool newWindow) {
 		if (!_delegate->panelWebviewNavigationAttempt(uri)) {
 			return false;
-		} else if (newWindow) {
-			return false;
 		}
+		return !newWindow;
+	});
+	raw->setNavigationStartHandler([=] {
 		showWebviewProgress();
-		return true;
 	});
 	raw->setNavigationDoneHandler([=](bool success) {
 		hideWebviewProgress();
@@ -817,6 +828,11 @@ void Panel::showEditCard(
 	_weakEditCard = edit.get();
 	_widget->showInner(std::move(edit));
 	_widget->setBackAllowed(true);
+	_weakEditCard->sensitiveTextPresent(
+	) | rpl::on_next([=](bool sensitive) {
+		_screenshotProtection = sensitive && !_testMode;
+	}, _weakEditCard->lifetime());
+	_weakEditCard->lifetime().add([=] { _screenshotProtection = false; });
 	_weakEditCard->setFocusFast(field);
 	setupProgressGeometry();
 }

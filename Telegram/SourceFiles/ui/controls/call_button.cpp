@@ -7,14 +7,15 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "ui/controls/call_button.h"
 
+#include "styles/palette.h"
 #include "ui/effects/ripple_animation.h"
-#include "ui/painter.h"
 #include "ui/widgets/labels.h"
+#include "ui/painter.h"
 #include "ui/qt_object_factory.h"
 #include "ui/ui_utility.h"
+
 #include "styles/style_calls.h"
 #include "styles/style_widgets.h"
-#include "styles/palette.h"
 
 namespace Ui {
 namespace {
@@ -170,7 +171,7 @@ void CallButton::paintEvent(QPaintEvent *e) {
 		auto outerRect = QRectF(myrtlrect(bgPosition.x(), bgPosition.y(), _stFrom->bgSize, _stFrom->bgSize));
 		outerRect = outerRect.marginsAdded(QMarginsF(outerPixels, outerPixels, outerPixels, outerPixels));
 
-		PainterHighQualityEnabler hq(p);
+		auto hq = PainterHighQualityEnabler(p);
 		if (paintFrom) {
 			p.setBrush(_stFrom->outerBg);
 		} else if (paintTo) {
@@ -189,7 +190,7 @@ void CallButton::paintEvent(QPaintEvent *e) {
 		p.setPen(Qt::NoPen);
 		p.setBrush(*_bgOverride);
 
-		PainterHighQualityEnabler hq(p);
+		auto hq = PainterHighQualityEnabler(p);
 		p.drawEllipse(QRect(_stFrom->bgPosition, QSize(s, s)));
 	} else if (paintFrom) {
 		p.drawPixmap(bgPosition, _bgFrom);
@@ -271,8 +272,8 @@ QPoint CallButton::iconPosition(not_null<const style::CallButton*> st) const {
 void CallButton::mixIconMasks() {
 	_iconMixedMask.fill(Qt::black);
 
-	Painter p(&_iconMixedMask);
-	PainterHighQualityEnabler hq(p);
+	auto p = QPainter(&_iconMixedMask);
+	auto hq = PainterHighQualityEnabler(p);
 	auto paintIconMask = [this, &p](const QImage &mask, float64 angle) {
 		auto skipFrom = _stFrom->bgSize / 2;
 		p.translate(skipFrom, skipFrom);

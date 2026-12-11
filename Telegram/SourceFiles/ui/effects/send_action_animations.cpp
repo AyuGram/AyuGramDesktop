@@ -11,8 +11,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/never_freed_pointer.h"
 #include "ui/effects/animation_value.h"
 #include "ui/painter.h"
-#include "styles/style_widgets.h"
+
 #include "styles/style_dialogs.h"
+#include "styles/style_widgets.h"
 
 namespace Ui {
 namespace {
@@ -34,7 +35,7 @@ public:
 	}
 
 	struct MetaData {
-		int index;
+		int index = 0;
 		std::unique_ptr<Impl>(*creator)();
 	};
 	virtual const MetaData *metaData() const = 0;
@@ -126,7 +127,7 @@ void TypingAnimation::paint(
 		int y,
 		int outerWidth,
 		crl::time now) {
-	PainterHighQualityEnabler hq(p);
+	auto hq = PainterHighQualityEnabler(p);
 	p.setPen(Qt::NoPen);
 	p.setBrush(color);
 	auto frameMs = frameTime(now);
@@ -201,7 +202,7 @@ void RecordAnimation::paint(
 		int y,
 		int outerWidth,
 		crl::time now) {
-	PainterHighQualityEnabler hq(p);
+	auto hq = PainterHighQualityEnabler(p);
 	const auto frameMs = frameTime(now);
 	auto pen = color->p;
 	pen.setWidth(st::historySendActionRecordStrokeNumerator
@@ -334,7 +335,7 @@ void UploadAnimation::paint(
 		int y,
 		int outerWidth,
 		crl::time now) {
-	PainterHighQualityEnabler hq(p);
+	auto hq = PainterHighQualityEnabler(p);
 	const auto frameMs = frameTime(now);
 	auto pen = color->p;
 	pen.setWidth(st::historySendActionUploadStrokeNumerator
@@ -496,7 +497,7 @@ void SpeakingAnimation::PaintFrame(
 		int outerWidth,
 		int frameMs,
 		float64 started) {
-	PainterHighQualityEnabler hq(p);
+	auto hq = PainterHighQualityEnabler(p);
 
 	const auto line = st::dialogsSpeakingStrokeNumerator
 		/ (2 * st::dialogsSpeakingDenominator);
@@ -612,17 +613,17 @@ public:
 
 private:
 	const struct {
-		const float64 outWidth;
-		const float64 outHeight;
-		const float64 step;
-		const float64 inLeftOffset;
-		const float64 inRightOffset;
-		const float64 outXOffset;
-		const float64 outStrokeWidth;
-		const float64 inStrokeWidth;
-		const float64 inSize;
-		const float64 minProgress;
-		const float64 outHeightOffset;
+		const float64 outWidth = 0.;
+		const float64 outHeight = 0.;
+		const float64 step = 0.;
+		const float64 inLeftOffset = 0.;
+		const float64 inRightOffset = 0.;
+		const float64 outXOffset = 0.;
+		const float64 outStrokeWidth = 0.;
+		const float64 inStrokeWidth = 0.;
+		const float64 inSize = 0.;
+		const float64 minProgress = 0.;
+		const float64 outHeightOffset = 0.;
 	} _eye;
 
 };
@@ -639,7 +640,7 @@ void ChooseStickerAnimation::paint(
 		int y,
 		int outerWidth,
 		crl::time now) {
-	PainterHighQualityEnabler hq(p);
+	auto hq = PainterHighQualityEnabler(p);
 	const auto frameMs = frameTime(now);
 	auto pen = color->p;
 	pen.setJoinStyle(Qt::RoundJoin);

@@ -36,9 +36,6 @@ public:
 		const QString &title,
 		QString subtext);
 
-	bool isEnabled() const override;
-	not_null<QAction*> action() const override;
-
 	void handleKeyPress(not_null<QKeyEvent*> e) override;
 
 protected:
@@ -48,9 +45,8 @@ protected:
 	int contentHeight() const override;
 
 	void prepare(const QString &title);
-	void paint(Painter &p);
+	void paint(QPainter &p);
 
-	const not_null<QAction*> _dummyAction;
 	const style::Menu &_st;
 	const style::icon &_icon;
 
@@ -87,7 +83,6 @@ ActionWithSubText::ActionWithSubText(
 	const QString &title,
 	QString subtext)
 	: ItemBase(parent, st),
-	  _dummyAction(new QAction(parent)),
 	  _st(st),
 	  _icon(icon),
 	  _subText(std::move(subtext)),
@@ -102,7 +97,7 @@ ActionWithSubText::ActionWithSubText(
 	paintRequest(
 	) | rpl::on_next([=]
 							 {
-								 Painter p(this);
+								 QPainter p(this);
 								 paint(p);
 							 },
 							 lifetime());
@@ -111,7 +106,7 @@ ActionWithSubText::ActionWithSubText(
 	prepare(title);
 }
 
-void ActionWithSubText::paint(Painter &p) {
+void ActionWithSubText::paint(QPainter &p) {
 	const auto selected = isSelected();
 	if (selected && _st.itemBgOver->c.alpha() < 255) {
 		p.fillRect(0, 0, width(), _height, _st.itemBg);
@@ -140,7 +135,8 @@ void ActionWithSubText::paint(Painter &p) {
 
 	p.setFont(st::ttlItemTimerFont);
 	p.setPen(selected ? _st.itemFgShortcutOver : _st.itemFgShortcut);
-	p.drawTextLeft(
+	Ui::DrawTextLeft(
+		p,
 		_st.itemPadding.left(),
 		st::ttlItemPadding.top() + _st.itemStyle.font->height,
 		width(),
@@ -169,14 +165,6 @@ void ActionWithSubText::prepare(const QString &title) {
 	_textWidth = w - (goodWidth - textWidth);
 	setMinWidth(w);
 	update();
-}
-
-bool ActionWithSubText::isEnabled() const {
-	return true;
-}
-
-not_null<QAction*> ActionWithSubText::action() const {
-	return _dummyAction;
 }
 
 QPoint ActionWithSubText::prepareRippleStartPosition() const {

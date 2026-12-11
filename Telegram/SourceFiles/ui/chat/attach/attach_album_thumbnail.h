@@ -7,12 +7,15 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
+#include "base/object_ptr.h"
 #include "ui/chat/attach/attach_controls.h"
 #include "ui/chat/attach/attach_send_files_way.h"
 #include "ui/effects/animations.h"
+#include "ui/effects/round_checkbox.h"
 #include "ui/grouped_layout.h"
 #include "ui/round_rect.h"
-#include "base/object_ptr.h"
+
+class QPainter;
 
 namespace style {
 struct ComposeControls;
@@ -37,11 +40,18 @@ public:
 		Fn<void()> editCallback,
 		Fn<void()> deleteCallback);
 
+	void setReorderOnly();
+	void setAlbumImage(QImage image);
 	void moveToLayout(const GroupMediaLayout &layout);
 	void animateLayoutToInitial();
 	void resetLayoutAnimation();
 
 	void setSpoiler(bool spoiler);
+	void setSelected(
+		bool selected,
+		anim::type animated = anim::type::normal);
+	[[nodiscard]] bool selected() const;
+	[[nodiscard]] bool selectable() const;
 	void setCaption(const TextWithTags &caption);
 	[[nodiscard]] bool hasSpoiler() const;
 
@@ -56,12 +66,12 @@ public:
 		float64 moveProgress,
 		bool showHighQualityBadge);
 	void paintPhoto(
-		Painter &p,
+		QPainter &p,
 		int left,
 		int top,
 		int outerWidth,
 		bool showHighQualityBadge);
-	void paintFile(Painter &p, int left, int top, int outerWidth);
+	void paintFile(QPainter &p, int left, int top, int outerWidth);
 
 	[[nodiscard]] QRect geometry() const;
 	[[nodiscard]] bool containsPoint(QPoint position) const;
@@ -85,6 +95,7 @@ public:
 	static constexpr auto kShrinkDuration = crl::time(150);
 
 private:
+	void prepareAlbumImage();
 	QRect countRealGeometry() const;
 	QRect countCurrentGeometry(float64 progress) const;
 	void prepareCache(QSize size, int shrink);
@@ -99,7 +110,8 @@ private:
 	const style::ComposeControls &_st;
 	GroupMediaLayout _layout;
 	std::optional<QRect> _animateFromGeometry;
-	const QImage _fullPreview;
+	QImage _fullPreview;
+	bool _reorderOnly = false;
 	const int _shrinkSize;
 	const bool _isPhoto;
 	const bool _isVideo;
@@ -134,6 +146,8 @@ private:
 	QImage _cornerCache;
 	Fn<void()> _repaint;
 	Fn<void(QRect)> _repaintRect;
+	RoundCheckbox _selectCheck;
+	const bool _selectable = false;
 
 	QRect _lastRectOfModify;
 	QRect _lastRectOfButtons;

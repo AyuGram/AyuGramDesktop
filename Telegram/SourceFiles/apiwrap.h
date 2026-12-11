@@ -9,9 +9,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "api/api_common.h"
 #include "base/timer.h"
-#include "mtproto/sender.h"
 #include "data/stickers/data_stickers_set.h"
-#include "data/data_messages.h"
+#include "mtproto/sender.h"
 
 class TaskQueue;
 class HistoryItem;
@@ -25,11 +24,18 @@ namespace Main {
 class Session;
 } // namespace Main
 
+namespace Media::Encode {
+struct VideoSource;
+} // namespace Media::Encode
+
 namespace Iv {
 struct RichPage;
 } // namespace Iv
 
 namespace Data {
+struct SharedContact;
+enum class LoadDirection : char;
+struct MessagePosition;
 struct ReactionId;
 struct UpdatedFileReferences;
 class WallPaper;
@@ -83,6 +89,9 @@ class ViewsManager;
 class ConfirmPhone;
 class PeerPhoto;
 class PeerColors;
+class ShareThemes;
+class Stories;
+class BotInfoLocalizations;
 class Polls;
 class TodoLists;
 class RichTasks;
@@ -91,9 +100,15 @@ class Communities;
 class UnreadThings;
 class Ringtones;
 class ComposeWithAi;
+class AiComposeStyles;
 class Transcribes;
 class Premium;
 class ReadMetrics;
+class FeedEvents;
+class NewsReadMark;
+class NewsInterests;
+class NewsSettings;
+class NewsVisit;
 class Usernames;
 class Websites;
 
@@ -189,6 +204,16 @@ public:
 		std::optional<TimeId> videoTimestamp = {});
 	QString exportDirectStoryLink(not_null<Data::Story*> item);
 
+	enum class InitialDialogs {
+		Waiting,
+		Pinned,
+		FirstPage,
+	};
+	[[nodiscard]] auto initialDialogs() const
+	-> const rpl::variable<InitialDialogs> & {
+		return _initialDialogs;
+	}
+
 	void requestContacts();
 	void requestDialogs(Data::Folder *folder = nullptr);
 	void requestPinnedDialogs(Data::Folder *folder = nullptr);
@@ -268,10 +293,10 @@ public:
 
 	void requestWebPageDelayed(not_null<WebPageData*> page);
 	void clearWebPageRequest(not_null<WebPageData*> page);
-	void clearWebPageRequests();
 
 	void scheduleStickerSetRequest(uint64 setId, uint64 access);
 	void requestStickerSets();
+	void clearRecentStickers(bool attached, Fn<void()> failed = nullptr);
 	void saveStickerSets(
 		const Data::StickersSetsOrder &localOrder,
 		const Data::StickersSetsOrder &localRemoved,
@@ -280,6 +305,7 @@ public:
 	void updateSavedGifs();
 	void updateMasks();
 	void updateCustomEmoji();
+	[[nodiscard]] rpl::producer<bool> featuredEmojiLoadingValue() const;
 	void requestSpecialStickersForce(
 		bool faved,
 		bool recent,
@@ -293,8 +319,21 @@ public:
 	[[nodiscard]] std::vector<not_null<DocumentData*>> *stickersByEmoji(
 		const QString &key);
 
-	void joinChannel(not_null<ChannelData*> channel);
-	void leaveChannel(not_null<ChannelData*> channel);
+	enum class JoinChannelMode {
+		Chats,
+		News,
+	};
+	void joinChannel(
+		not_null<ChannelData*> channel,
+		JoinChannelMode mode = JoinChannelMode::Chats,
+		Fn<void()> done = nullptr);
+	void leaveChannel(
+		not_null<ChannelData*> channel,
+		Fn<void()> done = nullptr,
+		Fn<void(const MTP::Error &)> fail = nullptr);
+	void moveChannelToNews(
+		not_null<ChannelData*> channel,
+		Fn<void()> done = nullptr);
 
 	void requestNotifySettings(const MTPInputNotifyPeer &peer);
 	void updateNotifySettingsDelayed(not_null<const Data::Thread*> thread);
@@ -311,12 +350,17 @@ public:
 		Dialogs::Key chat,
 		const QDate &date,
 		Fn<void(not_null<PeerData*>, MsgId)> callback);
+	void resolveJumpToTime(
+		Dialogs::Key chat,
+		TimeId when,
+		Fn<void(not_null<PeerData*>, MsgId)> callback);
 
 	using SliceType = Data::LoadDirection;
 	void requestHistory(
 		not_null<History*> history,
 		MsgId messageId,
-		SliceType slice);
+		SliceType slice,
+		Fn<void(const MTPmessages_Messages&)> received = nullptr);
 	void requestSharedMedia(
 		not_null<PeerData*> peer,
 		MsgId topicRootId,
@@ -324,6 +368,11 @@ public:
 		Storage::SharedMediaType type,
 		MsgId messageId,
 		SliceType slice);
+	void requestPinnedMessagesIfNeeded(
+		not_null<PeerData*> peer,
+		MsgId messageId,
+		MsgId topicRootId = 0,
+		PeerId monoforumPeerId = 0);
 	mtpRequestId requestGlobalMedia(
 		Storage::SharedMediaType type,
 		const QString &query,
@@ -338,11 +387,16 @@ public:
 		return _sendActions.events();
 	}
 	void sendAction(const SendAction &action);
-	void finishForwarding(const SendAction &action);
-	void forwardMessages(
+	void finishForwarding(const SendAction &action, bool forward = true);
+	FullMsgId forwardMessages(
 		Data::ResolvedForwardDraft &&draft,
 		SendAction action,
-		FnMut<void()> &&successCallback = nullptr);
+		FnMut<void()> &&successCallback = nullptr,
+		Fn<void(const MessageIdsList&)> sentCallback = nullptr);
+	void shareContact(
+		const Data::SharedContact &contact,
+		const SendAction &action,
+		const TextWithTags &caption);
 	void shareContact(
 		const QString &phone,
 		const QString &firstName,
@@ -352,7 +406,8 @@ public:
 	void shareContact(
 		not_null<UserData*> user,
 		const SendAction &action,
-		Fn<void(bool)> done = nullptr);
+		Fn<void(bool)> done = nullptr,
+		const TextWithTags &caption = {});
 	void applyAffectedMessages(
 		not_null<PeerData*> peer,
 		const MTPmessages_AffectedMessages &result);
@@ -362,6 +417,7 @@ public:
 		VoiceWaveform waveform,
 		crl::time duration,
 		bool video,
+		std::shared_ptr<Media::Encode::VideoSource> videoSource,
 		const SendAction &action);
 	void sendFiles(
 		Ui::PreparedList &&list,
@@ -403,12 +459,16 @@ public:
 		SendAction action);
 	void sendMessage(
 		MessageToSend &&message,
-		std::optional<MsgId> localMessageId = std::nullopt);
+		std::optional<MsgId> localMessageId = std::nullopt,
+		Fn<void(bool)> finished = nullptr,
+		bool commandOnly = false);
 	void sendBotStart(
 		std::shared_ptr<Ui::Show> show,
 		not_null<UserData*> bot,
 		PeerData *chat = nullptr,
-		const QString &startTokenForChat = QString());
+		const QString &startTokenForChat = QString(),
+		Fn<void(bool)> finished = nullptr,
+		bool commandOnly = false);
 	void sendInlineResult(
 		not_null<UserData*> bot,
 		not_null<InlineBots::Result*> data,
@@ -453,8 +513,14 @@ public:
 	[[nodiscard]] Api::ChatLinks &chatLinks();
 	[[nodiscard]] Api::ViewsManager &views();
 	[[nodiscard]] Api::ReadMetrics &readMetrics();
+	[[nodiscard]] Api::FeedEvents &feedEvents();
+	[[nodiscard]] Api::NewsReadMark &newsReadMark();
+	[[nodiscard]] Api::NewsInterests &newsInterests();
+	[[nodiscard]] Api::NewsSettings &newsSettings();
+	[[nodiscard]] Api::NewsVisit &newsVisit();
 	[[nodiscard]] Api::ConfirmPhone &confirmPhone();
 	[[nodiscard]] Api::PeerPhoto &peerPhoto();
+	[[nodiscard]] Api::Stories &stories();
 	[[nodiscard]] Api::Polls &polls();
 	[[nodiscard]] Api::TodoLists &todoLists();
 	[[nodiscard]] Api::RichTasks &richTasks();
@@ -463,13 +529,17 @@ public:
 	[[nodiscard]] Api::UnreadThings &unreadThings();
 	[[nodiscard]] Api::Ringtones &ringtones();
 	[[nodiscard]] Api::ComposeWithAi &composeWithAi();
+	[[nodiscard]] Api::AiComposeStyles &aiComposeStyles();
 	[[nodiscard]] Api::Transcribes &transcribes();
 	[[nodiscard]] Api::Premium &premium();
 	[[nodiscard]] Api::Usernames &usernames();
 	[[nodiscard]] Api::Websites &websites();
 	[[nodiscard]] Api::PeerColors &peerColors();
+	[[nodiscard]] Api::ShareThemes &shareThemes();
+	[[nodiscard]] Api::BotInfoLocalizations &botInfoLocalizations();
 
 	void updatePrivacyLastSeens();
+	void refreshFavedStickers();
 
 	static constexpr auto kJoinErrorDuration = 5 * crl::time(1000);
 
@@ -568,18 +638,18 @@ private:
 	void requestSavedGifs(TimeId now);
 	void readFeaturedSets();
 
-	void resolveJumpToHistoryDate(
+	void resolveJumpToHistoryTime(
 		not_null<PeerData*> peer,
 		MsgId topicRootId,
 		PeerId monoforumPeerId,
-		const QDate &date,
+		TimeId when,
 		Fn<void(not_null<PeerData*>, MsgId)> callback);
 	template <typename Callback>
-	void requestMessageAfterDate(
+	void requestMessageAfterTime(
 		not_null<PeerData*> peer,
 		MsgId topicRootId,
 		PeerId monoforumPeerId,
-		const QDate &date,
+		TimeId when,
 		Callback &&callback);
 
 	void sharedMediaDone(
@@ -588,16 +658,14 @@ private:
 		PeerId monoforumPeerId,
 		SharedMediaType type,
 		Api::SearchResult &&parsed);
-	void globalMediaDone(
-		SharedMediaType type,
-		FullMsgId messageId,
-		Api::GlobalMediaResult &&parsed);
 
 	void sendSharedContact(
 		const QString &phone,
 		const QString &firstName,
 		const QString &lastName,
 		UserId userId,
+		const QString &vcard,
+		const TextWithTags &caption,
 		const SendAction &action,
 		Fn<void(bool)> done);
 
@@ -704,9 +772,13 @@ private:
 	};
 	base::flat_map<NotifySettingsKey, mtpRequestId> _notifySettingRequests;
 
+	struct DraftSaveState {
+		mtpRequestId requestId = 0;
+		bool changedWhileSaving = false;
+	};
 	base::flat_map<
 		base::weak_ptr<Data::Thread>,
-		mtpRequestId> _draftsSaveRequestIds;
+		DraftSaveState> _draftSaves;
 	base::Timer _draftsSaveTimer;
 
 	base::flat_set<mtpRequestId> _stickerSetDisenableRequests;
@@ -725,7 +797,7 @@ private:
 	mtpRequestId _recentAttachedStickersUpdateRequest = 0;
 	mtpRequestId _favedStickersUpdateRequest = 0;
 	mtpRequestId _featuredStickersUpdateRequest = 0;
-	mtpRequestId _featuredEmojiUpdateRequest = 0;
+	rpl::variable<bool> _featuredEmojiLoading = false;
 	mtpRequestId _savedGifsUpdateRequest = 0;
 
 	base::Timer _featuredSetsReadTimer;
@@ -759,7 +831,9 @@ private:
 			const HistoryRequest&,
 			const HistoryRequest&) = default;
 	};
-	base::flat_set<HistoryRequest> _historyRequests;
+	base::flat_map<
+		HistoryRequest,
+		std::vector<Fn<void(const MTPmessages_Messages&)>>> _historyRequests;
 
 	struct GlobalMediaRequest {
 		SharedMediaType mediaType = {};
@@ -772,6 +846,7 @@ private:
 	};
 	base::flat_set<GlobalMediaRequest> _globalMediaRequests;
 
+	rpl::variable<InitialDialogs> _initialDialogs = InitialDialogs::Waiting;
 	std::unique_ptr<DialogsLoadState> _dialogsLoadState;
 	TimeId _dialogsLoadTill = 0;
 	rpl::variable<bool> _dialogsLoadMayBlockByDate = false;
@@ -834,8 +909,14 @@ private:
 	const std::unique_ptr<Api::ChatLinks> _chatLinks;
 	const std::unique_ptr<Api::ViewsManager> _views;
 	const std::unique_ptr<Api::ReadMetrics> _readMetrics;
+	const std::unique_ptr<Api::FeedEvents> _feedEvents;
+	const std::unique_ptr<Api::NewsReadMark> _newsReadMark;
+	const std::unique_ptr<Api::NewsInterests> _newsInterests;
+	const std::unique_ptr<Api::NewsSettings> _newsSettings;
+	const std::unique_ptr<Api::NewsVisit> _newsVisit;
 	const std::unique_ptr<Api::ConfirmPhone> _confirmPhone;
 	const std::unique_ptr<Api::PeerPhoto> _peerPhoto;
+	const std::unique_ptr<Api::Stories> _stories;
 	const std::unique_ptr<Api::Polls> _polls;
 	const std::unique_ptr<Api::TodoLists> _todoLists;
 	const std::unique_ptr<Api::RichTasks> _richTasks;
@@ -844,11 +925,14 @@ private:
 	const std::unique_ptr<Api::UnreadThings> _unreadThings;
 	const std::unique_ptr<Api::Ringtones> _ringtones;
 	const std::unique_ptr<Api::ComposeWithAi> _composeWithAi;
+	const std::unique_ptr<Api::AiComposeStyles> _aiComposeStyles;
 	const std::unique_ptr<Api::Transcribes> _transcribes;
 	const std::unique_ptr<Api::Premium> _premium;
 	const std::unique_ptr<Api::Usernames> _usernames;
 	const std::unique_ptr<Api::Websites> _websites;
 	const std::unique_ptr<Api::PeerColors> _peerColors;
+	const std::unique_ptr<Api::ShareThemes> _shareThemes;
+	const std::unique_ptr<Api::BotInfoLocalizations> _botInfoLocalizations;
 
 	mtpRequestId _wallPaperRequestId = 0;
 	QString _wallPaperSlug;

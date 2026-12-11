@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "iv/markdown/iv_markdown_button_row.h"
+
 #include "api/api_bot.h"
 #include "base/weak_ptr.h"
 #include "core/click_handler_types.h"
@@ -15,6 +16,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/effects/animation_value.h"
 #include "ui/style/style_core_scale.h"
 #include "ui/color_contrast.h"
+#include "ui/painter.h"
 
 #include "styles/style_chat.h"
 #include "styles/style_iv.h"
@@ -280,40 +282,19 @@ void ApplyButtonFallbackLadder(
 	};
 }
 
-void PaintButtonLabel(
-		QPainter &p,
-		const LaidOutButton &button,
-		QRect clip,
-		crl::time now,
-		const style::TextPalette *palette) {
-	if (button.labelRect.isEmpty() || button.label.isEmpty()) {
-		return;
-	}
-	const auto available = std::max(button.labelRect.width(), 1);
-	button.label.draw(p, {
-		.position = button.labelRect.topLeft(),
-		.availableWidth = available,
-		.geometry = Ui::Text::SimpleGeometry(available, 1, 0, false),
-		.clip = clip,
-		.palette = palette,
-		.now = now,
-		.elisionLines = 1,
-	});
-}
-
 void PaintButtonContent(
 		QPainter &p,
 		const LaidOutButton &button,
 		QColor fg,
-		QRect clip,
-		crl::time now,
 		int outerWidth,
-		const style::TextPalette *palette) {
+		const Ui::Text::PaintContext &label) {
 	if (button.icon) {
 		button.icon->paint(p, button.iconRect.topLeft(), outerWidth, fg);
 	}
 	p.setPen(fg);
-	PaintButtonLabel(p, button, clip, now, palette);
+	if (!button.labelRect.isEmpty() && !button.label.isEmpty()) {
+		button.label.draw(p, label);
+	}
 }
 
 void PaintButtonPill(
@@ -345,13 +326,12 @@ void PaintButtonPill(
 }
 
 void PaintPlainButton(
-		Painter &p,
+		QPainter &p,
 		const LaidOutButton &button,
 		const RichButtonPillColors &colors,
 		Ui::RippleAnimation *ripple,
 		const style::MarkdownButtonRow &st,
-		QRect clip,
-		crl::time now,
+		const Ui::Text::PaintContext &label,
 		int outerWidth,
 		bool disabled,
 		RichButtonLoadingState *loading) {
@@ -366,31 +346,22 @@ void PaintPlainButton(
 			? st.disabledPrimaryOpacity
 			: st.disabledOpacity));
 	}
-	PaintButtonContent(
-		p,
-		button,
-		colors.fg,
-		clip,
-		now,
-		outerWidth,
-		&p.textPalette());
+	PaintButtonContent(p, button, colors.fg, outerWidth, label);
 	if (disabled) {
 		p.setOpacity(was);
 	}
 }
 
 void PaintPrimaryButton(
-		Painter &p,
+		QPainter &p,
 		const LaidOutButton &button,
 		const RichButtonPillColors &colors,
 		Ui::RippleAnimation *ripple,
 		const style::MarkdownButtonRow &st,
-		QRect clip,
-		crl::time now,
+		const Ui::Text::PaintContext &label,
 		int outerWidth,
 		bool disabled,
 		RichButtonLoadingState *loading) {
-	const auto palette = &p.textPalette();
 	PaintPunchedOutPill(
 		p,
 		button.rect,
@@ -414,28 +385,31 @@ void PaintPrimaryButton(
 			}
 		},
 		[&](QPainter &q, QColor fg) {
-			PaintButtonContent(
-				q,
-				button,
-				fg,
-				clip,
-				now,
-				outerWidth,
-				palette);
+			PaintButtonContent(q, button, fg, outerWidth, label);
 		});
 }
 
 void PaintOneButton(
-		Painter &p,
+		QPainter &p,
 		const LaidOutButton &button,
 		const RichButtonPillColors &colors,
 		Ui::RippleAnimation *ripple,
 		const style::MarkdownButtonRow &st,
+		const style::TextPalette *palette,
 		QRect clip,
 		crl::time now,
 		int outerWidth,
 		bool disabled,
 		RichButtonLoadingState *loading) {
+	const auto label = Ui::Text::PaintContext{
+		.position = button.labelRect.topLeft(),
+		.availableWidth = std::max(button.labelRect.width(), 1),
+		.clip = clip,
+		.palette = palette,
+		.now = now,
+		.elisionLines = 1,
+		.useFullWidth = true,
+	};
 	if (colors.punchOut) {
 		PaintPrimaryButton(
 			p,
@@ -443,8 +417,7 @@ void PaintOneButton(
 			colors,
 			ripple,
 			st,
-			clip,
-			now,
+			label,
 			outerWidth,
 			disabled,
 			loading);
@@ -455,8 +428,7 @@ void PaintOneButton(
 			colors,
 			ripple,
 			st,
-			clip,
-			now,
+			label,
 			outerWidth,
 			disabled,
 			loading);
@@ -513,6 +485,12 @@ const style::icon *RichButtonIcon(ButtonType type) {
 	Unexpected("TypeIcon in Iv::Markdown::RichButtonIcon.");
 }
 
+QString RichButtonUrl(ButtonType type, const QByteArray &data) {
+	return (type == ButtonType::Url || type == ButtonType::Auth)
+		? QString::fromUtf8(data)
+		: QString();
+}
+
 QString RichButtonTooltip(
 		ButtonType type,
 		const QByteArray &data,
@@ -523,9 +501,7 @@ QString RichButtonTooltip(
 			lt_text,
 			st::wrap_rtl(QString::fromUtf8(data)));
 	}
-	const auto url = (type == ButtonType::Url || type == ButtonType::Auth)
-		? QString::fromUtf8(data)
-		: QString();
+	const auto url = RichButtonUrl(type, data);
 	if (url.isEmpty()) {
 		return elidedLabel;
 	} else if (elidedLabel.isEmpty()) {
@@ -852,7 +828,7 @@ RichButtonPillColors PrimaryPillColors(
 }
 
 void PaintButtonRow(
-		Painter &p,
+		QPainter &p,
 		const LaidOutBlock &block,
 		const style::Markdown &st,
 		const MarkdownArticlePaintContext &context,
@@ -892,6 +868,7 @@ void PaintButtonRow(
 			colors,
 			ripple,
 			style,
+			context.textPalette,
 			context.clip,
 			context.now,
 			outerWidth,
@@ -901,7 +878,7 @@ void PaintButtonRow(
 }
 
 void PaintRichButtonPreview(
-		Painter &p,
+		QPainter &p,
 		const LaidOutButton &button,
 		const style::Markdown &st,
 		QRect clip,
@@ -914,6 +891,7 @@ void PaintRichButtonPreview(
 		colors,
 		nullptr,
 		st.buttonRow,
+		&st.textPalette,
 		clip,
 		now,
 		outerWidth,

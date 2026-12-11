@@ -7,52 +7,53 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "ui/controls/userpic_button.h"
 
-#include "apiwrap.h"
 #include "api/api_peer_photo.h"
-#include "ui/effects/upload_progress_overlay.h"
+#include "api/api_peer_photo.h"
 #include "api/api_user_privacy.h"
+#include "apiwrap.h"
+#include "apiwrap.h"
 #include "base/call_delayed.h"
-#include "boxes/edit_privacy_box.h"
 #include "boxes/peers/edit_peer_info_box.h" // EditPeerInfoBox::Available.
-#include "ui/effects/ripple_animation.h"
-#include "ui/empty_userpic.h"
-#include "data/data_photo.h"
-#include "data/data_session.h"
-#include "data/data_changes.h"
-#include "data/data_user.h"
-#include "data/data_histories.h"
-#include "data/data_streaming.h"
-#include "data/data_file_origin.h"
-#include "data/data_photo_media.h"
-#include "history/history.h"
+#include "boxes/edit_privacy_box.h"
 #include "calls/calls_instance.h"
 #include "core/application.h"
+#include "data/data_changes.h"
+#include "data/data_file_origin.h"
+#include "data/data_histories.h"
+#include "data/data_photo.h"
+#include "data/data_photo_media.h"
+#include "data/data_session.h"
+#include "data/data_streaming.h"
+#include "data/data_user.h"
+#include "editor/video/video_editor_layer.h"
+#include "editor/photo_editor_common.h"
+#include "editor/photo_editor_layer_widget.h"
+#include "history/history.h"
+#include "info/userpic/info_userpic_emoji_builder_common.h"
+#include "info/userpic/info_userpic_emoji_builder_menu_item.h"
+#include "lang/lang_keys.h"
+#include "main/main_session.h"
+#include "media/streaming/media_streaming_document.h"
+#include "media/streaming/media_streaming_instance.h"
+#include "media/streaming/media_streaming_player.h"
+#include "settings/sections/settings_calls.h" // AddCameraSubsection.
+#include "settings/settings_privacy_controllers.h"
+#include "ui/boxes/confirm_box.h"
 #include "ui/effects/premium_graphics.h"
+#include "ui/effects/ripple_animation.h"
+#include "ui/effects/upload_progress_overlay.h"
 #include "ui/layers/generic_box.h"
-#include "ui/text/text_utilities.h"
 #include "ui/widgets/menu/menu_action.h"
+#include "ui/widgets/popup_menu.h"
+#include "ui/empty_userpic.h"
 #include "ui/painter.h"
 #include "ui/rect.h"
 #include "ui/ui_utility.h"
-#include "editor/photo_editor_common.h"
-#include "editor/photo_editor_layer_widget.h"
-#include "editor/video/video_editor_layer.h"
-#include "info/userpic/info_userpic_emoji_builder_common.h"
-#include "info/userpic/info_userpic_emoji_builder_menu_item.h"
-#include "media/streaming/media_streaming_instance.h"
-#include "media/streaming/media_streaming_player.h"
-#include "media/streaming/media_streaming_document.h"
-#include "settings/sections/settings_calls.h" // AddCameraSubsection.
-#include "settings/settings_privacy_controllers.h"
 #include "webrtc/webrtc_environment.h"
 #include "webrtc/webrtc_video_track.h"
-#include "ui/widgets/popup_menu.h"
 #include "window/window_controller.h"
 #include "window/window_session_controller.h"
-#include "lang/lang_keys.h"
-#include "main/main_session.h"
-#include "apiwrap.h"
-#include "api/api_peer_photo.h"
+
 #include "styles/style_chat.h"
 #include "styles/style_menu_icons.h"
 #include "styles/style_userpic_button.h"
@@ -130,7 +131,7 @@ QPixmap CreateSquarePixmap(int width, Callback &&paintCallback) {
 	image.setDevicePixelRatio(style::DevicePixelRatio());
 	image.fill(Qt::transparent);
 	{
-		Painter p(&image);
+		auto p = QPainter(&image);
 		paintCallback(p);
 	}
 	return Ui::PixmapFromImage(std::move(image));
@@ -286,21 +287,21 @@ bool UserpicButton::canSuggestPhoto(not_null<UserData*> user) const {
 
 bool UserpicButton::hasPersonalPhotoLocally() const {
 	if (const auto user = _peer->asUser()) {
-		return _overrideHasPersonalPhoto.value_or(user->hasPersonalPhoto());
+		return user->hasPersonalPhoto();
 	}
 	return false;
 }
 
 void UserpicButton::setClickHandlerByRole() {
-	requestSuggestAvailability();
-
 	switch (_role) {
 	case Role::ChoosePhoto:
 	case Role::ChangePhoto:
+		requestSuggestAvailability();
 		addClickHandler([=] { choosePhotoLocally(); });
 		break;
 
 	case Role::OpenPhoto:
+		requestSuggestAvailability();
 		addClickHandler([=] { openPeerPhoto(); });
 		break;
 	}
@@ -413,7 +414,7 @@ void UserpicButton::choosePhotoLocally() {
 						_window,
 						editorData(type),
 						callback(type),
-						qvariant_cast<QImage>(data->imageData()));
+						QGuiApplication::clipboard()->image());
 				});
 				_menu->addAction(
 					std::move(text)(tr::now),
@@ -445,7 +446,7 @@ void UserpicButton::choosePhotoLocally() {
 		addUserpicBuilder(ChosenType::Set);
 		if (hasPersonalPhotoLocally()) {
 			_menu->addSeparator(&st::expandedMenuSeparator);
-			_menu->addAction(makeResetToOriginalAction());
+			_menu->addAction(makeResetToOriginalAction(user));
 		}
 	} else {
 		const auto hasCamera = IsCameraAvailable();
@@ -501,15 +502,26 @@ void UserpicButton::choosePhotoLocally() {
 	_menu->popup(position);
 }
 
-auto UserpicButton::makeResetToOriginalAction()
+auto UserpicButton::makeResetToOriginalAction(not_null<UserData*> user)
 -> base::unique_qptr<Menu::ItemBase> {
 	auto item = base::make_unique_q<Menu::Action>(
 		_menu->menu(),
 		_menu->st().menu,
-		Menu::CreateAction(
-			_menu.get(),
-			tr::lng_profile_photo_reset(tr::now),
-			[=] { _resetPersonalRequests.fire({}); }),
+		tr::lng_profile_photo_reset(tr::now),
+		[=] {
+			auto box = Ui::MakeConfirmBox({
+				.text = tr::lng_profile_photo_reset_sure(
+					tr::now,
+					lt_user,
+					user->shortName()),
+				.confirmed = [user](Fn<void()> close) {
+					user->session().api().peerPhoto().clearPersonal(user);
+					close();
+				},
+				.confirmText = tr::lng_profile_photo_reset_button(tr::now),
+			});
+			_controller->show(std::move(box));
+		},
 		nullptr,
 		nullptr);
 	const auto icon = CreateChild<UserpicButton>(
@@ -603,7 +615,7 @@ void UserpicButton::setupPeerViewers() {
 }
 
 void UserpicButton::paintEvent(QPaintEvent *e) {
-	Painter p(this);
+	auto p = QPainter(this);
 
 	if (!_waiting && _notShownYet) {
 		_notShownYet = false;
@@ -644,7 +656,7 @@ void UserpicButton::paintEvent(QPaintEvent *e) {
 			_st.photoSize);
 	} else {
 		if (_a_appearance.animating()) {
-			p.drawPixmapLeft(photoPosition, width(), _oldUserpic);
+			Ui::DrawPixmapLeft(p, photoPosition, width(), _oldUserpic);
 			p.setOpacity(_a_appearance.value(1.));
 		}
 		paintUserpicFrame(p, photoPosition);
@@ -726,7 +738,7 @@ void UserpicButton::paintEvent(QPaintEvent *e) {
 	}
 }
 
-void UserpicButton::paintUserpicFrame(Painter &p, QPoint photoPosition) {
+void UserpicButton::paintUserpicFrame(QPainter &p, QPoint photoPosition) {
 	checkStreamedIsStarted();
 	if (_streamed
 		&& _streamed->player().ready()
@@ -782,7 +794,7 @@ void UserpicButton::paintUserpicFrame(Painter &p, QPoint photoPosition) {
 			_streamed->markFrameShown();
 		}
 	} else {
-		p.drawPixmapLeft(photoPosition, width(), _userpic);
+		Ui::DrawPixmapLeft(p, photoPosition, width(), _userpic);
 	}
 }
 
@@ -1160,7 +1172,7 @@ void UserpicButton::showCustom(QImage &&image) {
 					* Ui::ForumUserpicRadiusMultiplier()))
 			: Images::Circle(std::move(small)));
 	} else {
-		_userpic = CreateSquarePixmap(_st.photoSize, [&](Painter &p) {
+		_userpic = CreateSquarePixmap(_st.photoSize, [&](QPainter &p) {
 			fillShape(p, CreateDefaultGradientBrush(_st.photoSize));
 		});
 	}
@@ -1193,16 +1205,6 @@ void UserpicButton::showSource(Source source) {
 
 	prepareUserpicPixmap();
 	update();
-}
-
-void UserpicButton::overrideHasPersonalPhoto(bool has) {
-	Expects(_peer && _peer->isUser());
-
-	_overrideHasPersonalPhoto = has;
-}
-
-rpl::producer<> UserpicButton::resetPersonalRequests() const {
-	return _resetPersonalRequests.events();
 }
 
 void UserpicButton::showUploadProgress() {
@@ -1240,7 +1242,7 @@ void UserpicButton::showUploadProgress() {
 }
 
 void UserpicButton::fillShape(QPainter &p, QBrush brush) const {
-	PainterHighQualityEnabler hq(p);
+	auto hq = PainterHighQualityEnabler(p);
 	p.setPen(Qt::NoPen);
 	p.setBrush(brush);
 	const auto size = _st.photoSize;
@@ -1267,7 +1269,7 @@ void UserpicButton::prepareUserpicPixmap() {
 		: (_source == Source::NonPersonalPhoto
 			|| (_source == Source::NonPersonalIfHasPersonal
 				&& hasPersonalPhotoLocally()));
-	_userpic = CreateSquarePixmap(size, [&](Painter &p) {
+	_userpic = CreateSquarePixmap(size, [&](QPainter &p) {
 		if (_userpicHasImage) {
 			if (_showPeerUserpic) {
 				_peer->paintUserpic(p, _userpicView, {

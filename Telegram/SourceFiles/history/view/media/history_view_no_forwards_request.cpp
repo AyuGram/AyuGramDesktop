@@ -8,14 +8,14 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/view/media/history_view_no_forwards_request.h"
 
 #include "data/data_peer.h"
+#include "history/view/media/history_view_media_generic.h"
+#include "history/view/history_view_element.h"
 #include "history/history_item.h"
 #include "history/history_item_components.h"
-#include "history/view/history_view_element.h"
-#include "history/view/media/history_view_media_generic.h"
 #include "lang/lang_keys.h"
 #include "ui/chat/chat_style.h"
 #include "ui/painter.h"
-#include "ui/text/text_utilities.h"
+
 #include "styles/style_chat.h"
 
 namespace HistoryView {
@@ -28,7 +28,7 @@ public:
 		QMargins margins);
 
 	void draw(
-		Painter &p,
+		QPainter &p,
 		not_null<const MediaGeneric*> owner,
 		const PaintContext &context,
 		int outerWidth) const override;
@@ -58,7 +58,7 @@ BulletPointPart::BulletPointPart(
 }
 
 void BulletPointPart::draw(
-		Painter &p,
+		QPainter &p,
 		not_null<const MediaGeneric*> owner,
 		const PaintContext &context,
 		int outerWidth) const {
@@ -70,7 +70,7 @@ void BulletPointPart::draw(
 
 	p.setBrush(context.st->msgServiceFg());
 
-	PainterHighQualityEnabler hq(p);
+	auto hq = PainterHighQualityEnabler(p);
 	p.setPen(Qt::NoPen);
 	p.drawEllipse(_bulletLeft, top, size, size);
 }

@@ -12,22 +12,22 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/click_handler_types.h"
 #include "core/ui_integration.h"
 #include "data/data_session.h"
-#include "history/history_item_components.h"
 #include "history/history.h"
+#include "history/history_item_components.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "ui/boxes/about_cocoon_box.h"
 #include "ui/chat/chat_style.h"
 #include "ui/effects/ripple_animation.h"
 #include "ui/layers/generic_box.h"
-#include "ui/painter.h"
 #include "ui/power_saving.h"
 #include "ui/rect.h"
-#include "ui/text/text_options.h"
-#include "ui/text/text_utilities.h"
 #include "ui/ui_utility.h"
 #include "window/window_session_controller.h"
+
 #include "styles/style_chat.h"
+
+#include <QtGui/QPainter>
 
 namespace HistoryView {
 
@@ -100,7 +100,7 @@ QMargins SummaryHeader::margins() const {
 }
 
 void SummaryHeader::paint(
-		Painter &p,
+		QPainter &p,
 		not_null<const Element*> view,
 		const Ui::ChatPaintContext &context,
 		int x,
@@ -199,18 +199,23 @@ void SummaryHeader::paint(
 		const auto namew = textw;
 		if (namew > 0) {
 			p.setPen(nameColor);
-			_name.drawLeftElided(
+			_name.draw(
 				p,
-				x + st::historyReplyPadding.left(),
-				y + st::historyReplyPadding.top(),
-				namew,
-				w + 2 * x,
-				1);
+				{
+					.position = style::rtlpoint(
+						x + st::historyReplyPadding.left(),
+						y + st::historyReplyPadding.top(),
+						w + 2 * x - namew),
+					.availableWidth = namew,
+					.palette = context.textPalette,
+					.paused = context.paused,
+					.elisionLines = 1,
+				});
 
 			p.setPen(inBubble
 				? stm->historyTextFg
 				: st->msgImgReplyBarColor());
-			view->prepareCustomEmojiPaint(p, context, _text);
+			view->prepareCustomEmojiPaint(_text);
 			auto replyToTextPalette = &(!inBubble
 				? st->imgReplyTextPalette()
 				: stm->replyTextPalette);
@@ -226,7 +231,6 @@ void SummaryHeader::paint(
 					|| On(PowerSaving::kChatSpoiler)),
 				.elisionLines = 1,
 			});
-			p.setTextPalette(stm->textPalette);
 		}
 	}
 

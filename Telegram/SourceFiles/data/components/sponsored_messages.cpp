@@ -7,11 +7,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "data/components/sponsored_messages.h"
 
-#include "api/api_text_entities.h"
 #include "api/api_peer_search.h" // SponsoredSearchResult
+#include "api/api_text_entities.h"
 #include "apiwrap.h"
 #include "core/click_handler_types.h"
-#include "data/data_channel.h"
 #include "data/data_document.h"
 #include "data/data_file_origin.h"
 #include "data/data_media_preload.h"
@@ -19,12 +18,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_photo.h"
 #include "data/data_session.h"
 #include "data/data_user.h"
-#include "history/history.h"
 #include "history/view/history_view_element.h"
+#include "history/history.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "ui/chat/sponsored_message_bar.h"
-#include "ui/text/text_utilities.h" // tr::rich.
 
 // AyuGram includes
 #include "ayu/ayu_settings.h"
@@ -516,6 +514,28 @@ void SponsoredMessages::parseForVideo(
 	});
 }
 
+SponsoredForNews SponsoredMessages::parseForNews(
+		const MTPmessages_sponsoredMessages &list) const {
+	return list.match([&](const MTPDmessages_sponsoredMessages &data) {
+		_session->data().processUsers(data.vusers());
+		_session->data().processChats(data.vchats());
+
+		const auto &messages = data.vmessages().v;
+		const auto postsBetween = data.vposts_between().value_or_empty();
+		auto result = SponsoredForNews{
+			.firstAfter = data.vfirst_after_posts().value_or(postsBetween),
+			.postsBetween = postsBetween,
+		};
+		result.list.reserve(messages.size());
+		for (const auto &message : messages) {
+			result.list.push_back(parseMessage(message));
+		}
+		return result;
+	}, [](const MTPDmessages_sponsoredMessagesEmpty &) {
+		return SponsoredForNews();
+	});
+}
+
 SponsoredForVideo SponsoredMessages::prepareForVideo(
 		not_null<PeerData*> peer) {
 	const auto &settings = AyuSettings::getInstance();
@@ -585,10 +605,8 @@ rpl::producer<> SponsoredMessages::itemRemoved(const FullMsgId &fullId) {
 	) | rpl::filter(rpl::mappers::_1 == fullId) | rpl::to_empty;
 }
 
-void SponsoredMessages::append(
-		Fn<not_null<std::vector<Entry>*>()> entries,
-		not_null<History*> history,
-		const MTPSponsoredMessage &message) {
+SponsoredMessage SponsoredMessages::parseMessage(
+		const MTPSponsoredMessage &message) const {
 	const auto &data = message.data();
 	const auto randomId = data.vrandom_id().v;
 	auto mediaPhoto = (PhotoData*)nullptr;
@@ -632,7 +650,7 @@ void SponsoredMessages::append(
 		.mediaDocumentId = (mediaDocument ? mediaDocument->id : 0),
 		.backgroundEmojiId = BackgroundEmojiIdFromColor(data.vcolor()),
 		.colorIndex = ColorIndexFromColor(data.vcolor()).value_or(0),
-		.isLinkInternal = !UrlRequiresConfirmation(qs(data.vurl())),
+		.isLinkInternal = !UrlRequiresConfirmation(_session, qs(data.vurl())),
 		.isRecommended = data.is_recommended(),
 		.canReport = data.is_can_report(),
 	};
@@ -645,7 +663,7 @@ void SponsoredMessages::append(
 		: TextWithEntities();
 	auto additionalInfo = TextWithEntities::Simple(
 		data.vadditional_info() ? qs(*data.vadditional_info()) : QString());
-	auto sharedMessage = SponsoredMessage{
+	return SponsoredMessage{
 		.randomId = randomId,
 		.from = from,
 		.textWithEntities = {
@@ -654,13 +672,25 @@ void SponsoredMessages::append(
 				_session,
 				data.ventities().value_or_empty()),
 		},
-		.history = history,
 		.link = from.link,
 		.sponsorInfo = std::move(sponsorInfo),
 		.additionalInfo = std::move(additionalInfo),
 		.durationMin = data.vmin_display_duration().value_or_empty() * kMs,
 		.durationMax = data.vmax_display_duration().value_or_empty() * kMs,
 	};
+}
+
+void SponsoredMessages::append(
+		Fn<not_null<std::vector<Entry>*>()> entries,
+		not_null<History*> history,
+		const MTPSponsoredMessage &message) {
+	auto sharedMessage = parseMessage(message);
+	const auto mediaPhoto = sharedMessage.from.mediaPhotoId
+		? _session->data().photo(sharedMessage.from.mediaPhotoId).get()
+		: nullptr;
+	const auto mediaDocument = sharedMessage.from.mediaDocumentId
+		? _session->data().document(sharedMessage.from.mediaDocumentId).get()
+		: nullptr;
 	const auto itemId = FullMsgId(
 		history->peer->id,
 		_session->data().nextLocalMessageId());
@@ -780,6 +810,7 @@ SponsoredMessages::Details SponsoredMessages::lookupDetails(
 		const SponsoredMessage &data) const {
 	return {
 		.info = Prepare(data),
+		.text = data.textWithEntities,
 		.link = data.link,
 		.buttonText = data.from.buttonText,
 		.photoId = data.from.photoId,
@@ -846,7 +877,8 @@ SponsoredReportAction SponsoredMessages::createReportCallback(
 
 SponsoredReportAction SponsoredMessages::createReportCallback(
 		const QByteArray &randomId,
-		Fn<void()> erase) {
+		Fn<void()> erase,
+		bool eraseOnHidden) {
 	using TLChoose = MTPDchannels_sponsoredMessageReportResultChooseOption;
 	using TLAdsHidden = MTPDchannels_sponsoredMessageReportResultAdsHidden;
 	using TLReported = MTPDchannels_sponsoredMessageReportResultReported;
@@ -890,7 +922,10 @@ SponsoredReportAction SponsoredMessages::createReportCallback(
 					});
 				}
 				return Result{ .options = std::move(list), .title = t };
-			}, [](const TLAdsHidden &data) -> Result {
+			}, [&](const TLAdsHidden &data) -> Result {
+				if (eraseOnHidden) {
+					erase();
+				}
 				return { .result = Result::FinalStep::Hidden };
 			}, [&](const TLReported &data) -> Result {
 				erase();

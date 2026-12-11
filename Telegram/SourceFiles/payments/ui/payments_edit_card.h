@@ -7,9 +7,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
-#include "ui/rp_widget.h"
-#include "payments/ui/payments_panel_data.h"
 #include "base/object_ptr.h"
+#include "payments/ui/payments_panel_data.h"
+#include "ui/rp_widget.h"
 
 namespace Ui {
 class ScrollArea;
@@ -36,6 +36,7 @@ public:
 	void setFocus(CardField field);
 	void setFocusFast(CardField field);
 	void showError(CardField field);
+	[[nodiscard]] rpl::producer<bool> sensitiveTextPresent() const;
 
 private:
 	void resizeEvent(QResizeEvent *e) override;
@@ -64,6 +65,7 @@ private:
 	std::unique_ptr<Field> _country;
 	std::unique_ptr<Field> _zip;
 	Checkbox *_save = nullptr;
+	rpl::variable<bool> _hasSensitiveText;
 
 	CardField _focusField = CardField::Number;
 

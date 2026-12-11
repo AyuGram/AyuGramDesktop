@@ -13,14 +13,14 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/unixtime.h"
 #include "boxes/peer_list_box.h"
 #include "data/stickers/data_custom_emoji.h"
-#include "data/data_premium_limits.h"
 #include "data/data_channel.h"
 #include "data/data_cloud_themes.h"
+#include "data/data_premium_limits.h"
 #include "data/data_session.h"
 #include "lang/lang_keys.h"
+#include "main/session/session_show.h"
 #include "main/main_app_config.h"
 #include "main/main_session.h"
-#include "main/session/session_show.h"
 #include "ui/boxes/boost_box.h"
 #include "ui/boxes/confirm_box.h"
 #include "ui/chat/chat_style.h"
@@ -32,10 +32,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/widgets/labels.h"
 #include "ui/wrap/padding_wrap.h"
 #include "ui/wrap/vertical_layout.h"
-#include "ui/empty_userpic.h"
 #include "ui/dynamic_image.h"
+#include "ui/empty_userpic.h"
 #include "ui/painter.h"
 #include "ui/top_background_gradient.h"
+
 #include "styles/style_boxes.h"
 #include "styles/style_credits.h"
 #include "styles/style_premium.h"
@@ -168,7 +169,7 @@ PaintRoundImageCallback Row::generatePaintUserpicCallback(
 			u" "_q);
 	}
 	const auto empty = _empty;
-	return [=](Painter &p, int x, int y, int outerWidth, int size) {
+	return [=](QPainter &p, int x, int y, int outerWidth, int size) {
 		empty->paintCircle(p, x, y, outerWidth, size);
 	};
 }
@@ -183,7 +184,7 @@ PaintRoundImageCallback Row::peerPaintUserpicCallback() {
 		_userpic = peer->createUserpicView();
 	}
 	auto userpic = _userpic;
-	return [=](Painter &p, int x, int y, int outerWidth, int size) mutable {
+	return [=](QPainter &p, int x, int y, int outerWidth, int size) mutable {
 		peer->paintUserpicLeft(p, userpic, x, y, outerWidth, size);
 	};
 }
@@ -677,7 +678,7 @@ object_ptr<Ui::RpWidget> CreateUserpicsTransfer(
 		}
 		state->layer.fill(Qt::transparent);
 
-		auto q = Painter(&state->layer);
+		auto q = QPainter(&state->layer);
 		auto hq = PainterHighQualityEnabler(q);
 		const auto stroke = st->stroke;
 		const auto half = stroke / 2.;
@@ -1089,7 +1090,7 @@ object_ptr<Ui::RpWidget> CreateGiftTransfer(
 		}
 		state->layer.fill(Qt::transparent);
 
-		auto q = Painter(&state->layer);
+		auto q = QPainter(&state->layer);
 		auto hq = PainterHighQualityEnabler(q);
 		state->paintGift(
 			q,

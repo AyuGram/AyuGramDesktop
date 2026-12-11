@@ -8,8 +8,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #pragma once
 
 #include "history/view/history_view_element.h"
-#include "ui/effects/ministar_particles.h"
 #include "lottie/lottie_icon.h"
+#include "ui/effects/ministar_particles.h"
+
+class QPainter;
 
 namespace HistoryView {
 
@@ -30,7 +32,7 @@ public:
 	[[nodiscard]] QMargins margins() const;
 
 	void paint(
-		Painter &p,
+		QPainter &p,
 		not_null<const Element*> view,
 		const Ui::ChatPaintContext &context,
 		int x,

@@ -7,10 +7,13 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
-#include "ui/rp_widget.h"
-#include "ui/chat/attach/attach_send_files_way.h"
-#include "ui/text/text.h"
 #include "base/timer.h"
+#include "ui/chat/attach/attach_send_files_way.h"
+#include "ui/effects/animations.h"
+#include "ui/text/text.h"
+#include "ui/rp_widget.h"
+
+class QPainter;
 
 namespace style {
 struct ComposeControls;
@@ -32,6 +35,8 @@ public:
 		SendFilesWay way);
 	~AlbumPreview();
 
+	void setReorderOnly();
+	void setThumbnail(int index, QImage image);
 	void setSendWay(SendFilesWay way);
 	void setCaption(int index, const TextWithTags &caption);
 	[[nodiscard]] int indexFromPoint(QPoint position) const;
@@ -39,6 +44,8 @@ public:
 	[[nodiscard]] base::flat_set<int> collectSpoileredIndices();
 	[[nodiscard]] bool canHaveSpoiler(int index) const;
 	void toggleSpoilers(bool enabled);
+	void setSelectionMode(bool enabled);
+	void setSelected(int index, bool selected);
 	[[nodiscard]] std::vector<int> takeOrder();
 
 	[[nodiscard]] rpl::producer<int> thumbDeleted() const {
@@ -49,6 +56,9 @@ public:
 	}
 	[[nodiscard]] rpl::producer<int> thumbModified() const {
 		return _thumbModified.events();
+	}
+	[[nodiscard]] rpl::producer<int> thumbSelected() const {
+		return _thumbSelected.events();
 	}
 	[[nodiscard]] rpl::producer<> orderUpdated() const {
 		return _orderUpdated.events();
@@ -72,7 +82,6 @@ private:
 	void updateSize();
 	void updateFileRows();
 
-	AlbumThumbnail *thumbUnderCursor();
 	void deleteThumbByIndex(int index);
 	void changeThumbByIndex(int index);
 	void modifyThumbByIndex(int index);
@@ -81,10 +90,13 @@ private:
 		AttachButtonType type);
 
 	void switchToDrag();
+	[[nodiscard]] bool selectingByClick(
+		QMouseEvent *e,
+		not_null<AlbumThumbnail*> thumb) const;
 
-	void paintAlbum(Painter &p) const;
-	void paintPhotos(Painter &p, QRect clip) const;
-	void paintFiles(Painter &p, QRect clip) const;
+	void paintAlbum(QPainter &p) const;
+	void paintPhotos(QPainter &p, QRect clip) const;
+	void paintFiles(QPainter &p, QRect clip) const;
 
 	void applyCursor(style::cursor cursor);
 	int contentLeft() const;
@@ -101,7 +113,7 @@ private:
 	SendFilesWay _sendWay;
 	style::cursor _cursor = style::cur_default;
 	std::vector<int> _order;
-	std::vector<QSize> _itemsShownDimensions;
+	std::vector<QSize> _itemDimensions;
 	std::vector<std::unique_ptr<AlbumThumbnail>> _thumbs;
 	int _thumbsHeight = 0;
 	int _photosHeight = 0;
@@ -113,6 +125,8 @@ private:
 	AlbumThumbnail *_suggestedThumb = nullptr;
 	AlbumThumbnail *_paintedAbove = nullptr;
 	AlbumThumbnail *_pressedThumb = nullptr;
+	AlbumThumbnail *_selectPressedThumb = nullptr;
+	bool _selectionMode = false;
 	QPoint _draggedStartPosition;
 
 	base::Timer _dragTimer;
@@ -121,6 +135,7 @@ private:
 	rpl::event_stream<int> _thumbDeleted;
 	rpl::event_stream<int> _thumbChanged;
 	rpl::event_stream<int> _thumbModified;
+	rpl::event_stream<int> _thumbSelected;
 	rpl::event_stream<> _orderUpdated;
 
 	mutable Animations::Simple _thumbsHeightAnimation;

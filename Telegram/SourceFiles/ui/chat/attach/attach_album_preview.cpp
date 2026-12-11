@@ -11,8 +11,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/chat/attach/attach_prepare.h"
 #include "ui/effects/spoiler_mess.h"
 #include "ui/painter.h"
-#include "styles/style_chat.h"
+
 #include "styles/style_boxes.h"
+#include "styles/style_chat.h"
 #include "styles/style_layers.h"
 
 #include <QtWidgets/QApplication>
@@ -48,6 +49,17 @@ AlbumPreview::AlbumPreview(
 }
 
 AlbumPreview::~AlbumPreview() = default;
+
+void AlbumPreview::setReorderOnly() {
+	for (const auto &thumb : _thumbs) {
+		thumb->setReorderOnly();
+	}
+}
+
+void AlbumPreview::setThumbnail(int index, QImage image) {
+	_thumbs[index]->setAlbumImage(std::move(image));
+	update();
+}
 
 void AlbumPreview::setSendWay(SendFilesWay way) {
 	if (_sendWay != way) {
@@ -128,30 +140,56 @@ void AlbumPreview::toggleSpoilers(bool enabled) {
 	}
 }
 
+void AlbumPreview::setSelectionMode(bool enabled) {
+	_selectionMode = enabled;
+}
+
+void AlbumPreview::setSelected(int index, bool selected) {
+	if (index >= 0 && index < _order.size()) {
+		_thumbs[_order[index]]->setSelected(selected);
+	}
+}
+
 std::vector<int> AlbumPreview::takeOrder() {
 	//Expects(_thumbs.size() == _order.size());
-	//Expects(_itemsShownDimensions.size() == _order.size());
+	//Expects(_itemDimensions.size() == _order.size());
 
 	auto reordered = std::vector<std::unique_ptr<AlbumThumbnail>>();
-	auto reorderedShownDimensions = std::vector<QSize>();
+	auto reorderedDimensions = std::vector<QSize>();
 	reordered.reserve(_thumbs.size());
-	reorderedShownDimensions.reserve(_itemsShownDimensions.size());
+	reorderedDimensions.reserve(_itemDimensions.size());
 	for (auto index : _order) {
 		reordered.push_back(std::move(_thumbs[index]));
-		reorderedShownDimensions.push_back(_itemsShownDimensions[index]);
+		reorderedDimensions.push_back(_itemDimensions[index]);
 	}
 	_thumbs = std::move(reordered);
-	_itemsShownDimensions = std::move(reorderedShownDimensions);
+	_itemDimensions = std::move(reorderedDimensions);
 	return std::exchange(_order, defaultOrder());
 }
 
 auto AlbumPreview::generateOrderedLayout() const
 -> std::vector<GroupMediaLayout> {
+	auto sizes = std::vector<QSize>();
+	sizes.reserve(_order.size());
+	for (const auto index : _order) {
+		sizes.push_back(_itemDimensions[index]);
+	}
 	auto layout = LayoutMediaGroup(
-		_itemsShownDimensions,
-		st::sendMediaPreviewSize,
-		st::historyGroupWidthMin / 2,
-		st::historyGroupSkip / 2);
+		sizes,
+		st::historyGroupWidthMax,
+		st::historyGroupWidthMin,
+		st::historyGroupSkip);
+	auto width = 0;
+	for (const auto &part : layout) {
+		accumulate_max(width, part.geometry.right() + 1);
+	}
+	const auto factor = st::sendMediaPreviewSize / float64(width);
+	for (auto &part : layout) {
+		part.geometry = ScaleGroupMediaGeometry(
+			part,
+			factor,
+			st::historyGroupSkip);
+	}
 	Assert(layout.size() == _order.size());
 	return layout;
 }
@@ -165,10 +203,13 @@ std::vector<int> AlbumPreview::defaultOrder(int count) const {
 
 void AlbumPreview::prepareThumbs(gsl::span<Ui::PreparedFile> items) {
 	_order = defaultOrder(items.size());
-	_itemsShownDimensions = ranges::views::all(
+	_itemDimensions = ranges::views::all(
 		_order
 	) | ranges::views::transform([&](int index) {
-		return items[index].shownDimensions;
+		const auto &item = items[index];
+		return item.originalDimensions.isEmpty()
+			? item.shownDimensions
+			: item.originalDimensions;
 	}) | ranges::to_vector;
 
 	const auto count = int(_order.size());
@@ -184,12 +225,6 @@ void AlbumPreview::prepareThumbs(gsl::span<Ui::PreparedFile> items) {
 			this,
 			[=] { update(); },
 			[=](QRect rect) { update(rect); },
-			// Bound to the thumb that owns the button, not to whatever is
-			// under the cursor when the callback runs: editing is delayed by
-			// the ripple hide duration, and keyboard activation has no
-			// cursor over the thumb at all. Bound by pointer and not by
-			// index, because takeOrder() permutes _thumbs in place - so the
-			// slot this one was built in can hold another thumb later.
 			[=] { changeThumbByIndex(orderIndex(*self)); },
 			[=] { deleteThumbByIndex(orderIndex(*self)); }));
 		*self = _thumbs.back().get();
@@ -368,7 +403,7 @@ void AlbumPreview::updateSize() {
 }
 
 void AlbumPreview::paintEvent(QPaintEvent *e) {
-	Painter p(this);
+	auto p = QPainter(this);
 
 	if (!_sendWay.sendImagesAsPhotos()) {
 		paintFiles(p, e->rect());
@@ -379,7 +414,7 @@ void AlbumPreview::paintEvent(QPaintEvent *e) {
 	}
 }
 
-void AlbumPreview::paintAlbum(Painter &p) const {
+void AlbumPreview::paintAlbum(QPainter &p) const {
 	const auto shrink = _shrinkAnimation.value(_draggedThumb ? 1. : 0.);
 	const auto moveProgress = _finishDragAnimation.value(1.);
 	const auto left = contentLeft();
@@ -406,7 +441,7 @@ void AlbumPreview::paintAlbum(Painter &p) const {
 	}
 }
 
-void AlbumPreview::paintPhotos(Painter &p, QRect clip) const {
+void AlbumPreview::paintPhotos(QPainter &p, QRect clip) const {
 	const auto left = (st::boxWideWidth - st::sendMediaPreviewSize) / 2;
 	auto top = 0;
 	const auto outerWidth = width();
@@ -429,7 +464,7 @@ void AlbumPreview::paintPhotos(Painter &p, QRect clip) const {
 	}
 }
 
-void AlbumPreview::paintFiles(Painter &p, QRect clip) const {
+void AlbumPreview::paintFiles(QPainter &p, QRect clip) const {
 	const auto left = (st::boxWideWidth - st::sendMediaPreviewSize) / 2;
 	const auto outerWidth = width();
 	if (!_hasMixedFileHeights) {
@@ -465,10 +500,6 @@ void AlbumPreview::paintFiles(Painter &p, QRect clip) const {
 			thumb->paintFile(p, left, top, outerWidth);
 		}
 	}
-}
-
-AlbumThumbnail *AlbumPreview::thumbUnderCursor() {
-	return findThumb(mapFromGlobal(QCursor::pos()));
 }
 
 void AlbumPreview::deleteThumbByIndex(int index) {
@@ -515,6 +546,10 @@ void AlbumPreview::mousePressEvent(QMouseEvent *e) {
 	const auto position = e->pos();
 	cancelDrag();
 	if (const auto thumb = findThumb(position)) {
+		if (selectingByClick(e, thumb)) {
+			_selectPressedThumb = thumb;
+			return;
+		}
 		_draggedStartPosition = position;
 		_pressedThumb = thumb;
 		_pressedButtonType = thumb->buttonTypeFromPoint(position);
@@ -615,6 +650,12 @@ void AlbumPreview::updateSuggestedDrag(QPoint position) {
 }
 
 void AlbumPreview::mouseReleaseEvent(QMouseEvent *e) {
+	if (const auto thumb = base::take(_selectPressedThumb)) {
+		if (e->button() == Qt::LeftButton && findThumb(e->pos()) == thumb) {
+			_thumbSelected.fire(orderIndex(thumb));
+		}
+		return;
+	}
 	if (_draggedThumb) {
 		finishDrag();
 		_shrinkAnimation.start(
@@ -633,6 +674,16 @@ void AlbumPreview::mouseReleaseEvent(QMouseEvent *e) {
 		}
 	}
 	_pressedButtonType = AttachButtonType::None;
+}
+
+bool AlbumPreview::selectingByClick(
+		QMouseEvent *e,
+		not_null<AlbumThumbnail*> thumb) const {
+	return !_sendWay.sendImagesAsPhotos()
+		&& thumb->selectable()
+		&& (e->button() == Qt::LeftButton)
+		&& (_selectionMode
+			|| e->modifiers().testFlag(Qt::ControlModifier));
 }
 
 void AlbumPreview::switchToDrag() {

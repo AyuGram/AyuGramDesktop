@@ -19,6 +19,10 @@ namespace ChatHelpers {
 class Show;
 } // namespace ChatHelpers
 
+namespace Ui::Menu {
+class Menu;
+} // namespace Ui::Menu
+
 namespace Ui {
 class PopupMenu;
 class RpWidget;
@@ -49,6 +53,8 @@ enum class ActionType : uchar {
 	EditCover,
 	RemoveCover,
 	ChangePrice,
+	ReplyToForward,
+	AiCompose,
 };
 struct Action {
 	using Type = ActionType;
@@ -59,6 +65,18 @@ struct Action {
 [[nodiscard]] Fn<void(Action, Details)> DefaultCallback(
 	std::shared_ptr<ChatHelpers::Show> show,
 	Fn<void(Api::SendOptions)> send);
+
+void AddAlternateSendAction(
+	not_null<Ui::PopupMenu*> menu,
+	const style::ComposeIcons &icons,
+	std::optional<bool> silentByDefault,
+	Fn<void(Api::SendOptions)> send);
+
+void FillMediaEditActions(
+	not_null<Ui::Menu::Menu*> menu,
+	const style::ComposeIcons &icons,
+	Details details,
+	Fn<void(Action, Details)> action);
 
 FillMenuResult FillSendMenu(
 	not_null<Ui::PopupMenu*> menu,

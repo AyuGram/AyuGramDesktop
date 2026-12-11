@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "platform/mac/file_utilities_mac.h"
 
 #include "base/platform/mac/base_utilities_mac.h"
+#include "core/application.h"
 #include "lang/lang_keys.h"
 #include "styles/style_window.h"
 
@@ -81,6 +82,8 @@ QString strNeedToRefresh2() {
 	NSMutableArray *apps;
 
 	NSMenu *menu;
+
+	BOOL chooseProgram;
 
 }
 
@@ -173,6 +176,7 @@ QString strNeedToRefresh2() {
 
 - (BOOL) popupAt:(NSPoint)point {
 	if (![apps count] && !defName) return NO;
+	chooseProgram = NO;
 	menu = [[NSMenu alloc] initWithTitle:@"Open With"];
 
 	int index = 0;
@@ -196,7 +200,7 @@ QString strNeedToRefresh2() {
 
 	[menu popUpMenuPositioningItem:nil atLocation:point inView:nil];
 
-	return YES;
+	return chooseProgram ? NO : YES;
 }
 
 - (void) itemChosen:(id)sender {
@@ -215,8 +219,8 @@ QString strNeedToRefresh2() {
 	}
 	if (url) {
 		[[NSWorkspace sharedWorkspace] openFile:toOpen withApplication:[url path]];
-	} else if (!Platform::File::UnsafeShowOpenWith(NS2QString(toOpen))) {
-		Platform::File::UnsafeLaunch(NS2QString(toOpen));
+	} else {
+		chooseProgram = YES;
 	}
 }
 
@@ -515,7 +519,7 @@ bool UnsafeShowOpenWith(const QString &filepath) {
 		NSArray *appsPaths = [[NSFileManager defaultManager] URLsForDirectory:NSApplicationDirectory inDomains:NSLocalDomainMask];
 		if ([appsPaths count]) [openPanel setDirectoryURL:[appsPaths firstObject]];
 		[openPanel beginWithCompletionHandler:^(NSInteger result){
-			if (result == NSModalResponseOK) {
+			if (result == NSModalResponseOK && !Core::App().passcodeLocked()) {
 				if ([[openPanel URLs] count] > 0) {
 					NSURL *app = [[openPanel URLs] objectAtIndex:0];
 					NSString *path = [app path];
@@ -534,6 +538,11 @@ bool UnsafeShowOpenWith(const QString &filepath) {
 					}
 					[[NSWorkspace sharedWorkspace] openFile:file withApplication:[app path]];
 				}
+			} else if (result == NSModalResponseAbort) {
+				NSAlert *alert = [[NSAlert alloc] init];
+				[alert setMessageText:Q2NSString(tr::lng_mac_cant_open_chooser(tr::now))];
+				[alert runModal];
+				[alert release];
 			}
 			[selector release];
 			[button release];
@@ -546,7 +555,7 @@ bool UnsafeShowOpenWith(const QString &filepath) {
 		}];
 	}
 	@catch (NSException *exception) {
-		[[NSWorkspace sharedWorkspace] openFile:file];
+		return false;
 	}
 	@finally {
 	}

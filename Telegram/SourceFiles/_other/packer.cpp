@@ -11,6 +11,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include <QtCore/QDateTime>
 
+#include <limits>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -525,6 +526,7 @@ int EmbedV2Signatures() {
 		return -1;
 	}
 
+	const auto payload = envelope->payload();
 	const auto result = BuildV2Envelope(
 		envelope->channel,
 		envelope->target,
@@ -533,7 +535,7 @@ int EmbedV2Signatures() {
 		envelope->manifest,
 		envelope->manifestSignature,
 		signatures,
-		envelope->payload);
+		QByteArray::fromRawData(payload.data(), int(payload.size())));
 	const auto name = V2UnsignedFile.left(
 		V2UnsignedFile.size() - int(strlen(".unsigned")));
 	if (!VerifyPackedV2(result, *keys, envelope->channel, envelope->target)
@@ -658,7 +660,7 @@ int main(int argc, char *argv[])
 			: targetwin64
 			? Arch::X64
 			: Arch::X86;
-#elif defined Q_OS_MAC
+#elif defined Q_OS_MACOS
 		V2Target.os = Os::Mac;
 		V2Target.arch = targetarmac ? Arch::Arm : Arch::X64;
 #else
@@ -701,7 +703,7 @@ int main(int argc, char *argv[])
 	if (files.isEmpty() || remove.isEmpty() || version <= 1016 || version > 999999999) {
 #ifdef Q_OS_WIN
 		cout << "Usage: Packer.exe -path {file} -version {version} OR Packer.exe -path {dir} -version {version}\n";
-#elif defined Q_OS_MAC
+#elif defined Q_OS_MACOS
 		cout << "Usage: Packer.app -path {file} -version {version} OR Packer.app -path {dir} -version {version}\n";
 #else
 		cout << "Usage: Packer -path {file} -version {version} OR Packer -path {dir} -version {version}\n";
@@ -892,7 +894,10 @@ int main(int argc, char *argv[])
 
 	stream = LZMA_STREAM_INIT;
 
-	ret = lzma_stream_decoder(&stream, UINT64_MAX, LZMA_CONCATENATED);
+	ret = lzma_stream_decoder(
+		&stream,
+		std::numeric_limits<uint64_t>::max(),
+		LZMA_CONCATENATED);
 	if (ret != LZMA_OK) {
 		const char *msg;
 		switch (ret) {
@@ -1012,7 +1017,7 @@ int main(int argc, char *argv[])
 	RSA_free(pbKey);
 #ifdef Q_OS_WIN
 	QString outName((targetwinarm ? QString("tarm64upd%1") : targetwin64 ? QString("tx64upd%1") : QString("tupdate%1")).arg(AlphaVersion ? AlphaVersion : version));
-#elif defined Q_OS_MAC
+#elif defined Q_OS_MACOS
 	QString outName((targetarmac ? QString("tarmacupd%1") : QString("tmacupd%1")).arg(AlphaVersion ? AlphaVersion : version));
 #else
 	QString outName(QString("tlinuxupd%1").arg(AlphaVersion ? AlphaVersion : version));

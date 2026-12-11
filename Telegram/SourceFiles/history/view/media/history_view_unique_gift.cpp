@@ -13,7 +13,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/click_handler_types.h"
 #include "core/ui_integration.h"
 #include "data/stickers/data_custom_emoji.h"
-#include "data/data_birthday.h"
 #include "data/data_session.h"
 #include "data/data_star_gift.h"
 #include "data/data_web_page.h"
@@ -33,7 +32,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/effects/premium_stars_colored.h"
 #include "ui/effects/ripple_animation.h"
 #include "ui/effects/unique_gift_message_bubble.h"
-#include "ui/layers/generic_box.h"
 #include "ui/text/text_utilities.h"
 #include "ui/dynamic_image.h"
 #include "ui/dynamic_thumbnails.h"
@@ -42,6 +40,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/rect.h"
 #include "ui/top_background_gradient.h"
 #include "window/window_session_controller.h"
+
 #include "styles/style_chat.h"
 #include "styles/style_credits.h"
 #include "styles/style_polls.h"
@@ -59,7 +58,7 @@ public:
 		QColor bg = QColor(0, 0, 0, 0));
 
 	void draw(
-		Painter &p,
+		QPainter &p,
 		not_null<const MediaGeneric*> owner,
 		const PaintContext &context,
 		int outerWidth) const override;
@@ -100,7 +99,7 @@ public:
 		ClickHandlerPtr link);
 
 	void draw(
-		Painter &p,
+		QPainter &p,
 		not_null<const MediaGeneric*> owner,
 		const PaintContext &context,
 		int outerWidth) const override;
@@ -111,7 +110,7 @@ public:
 
 private:
 	void setupPen(
-		Painter &p,
+		QPainter &p,
 		not_null<const MediaGeneric*> owner,
 		const PaintContext &context) const override;
 	int elisionLines() const override;
@@ -130,7 +129,7 @@ public:
 		std::shared_ptr<Ui::DynamicImage> image);
 
 	void draw(
-		Painter &p,
+		QPainter &p,
 		not_null<const MediaGeneric*> owner,
 		const PaintContext &context,
 		int outerWidth) const override;
@@ -174,7 +173,7 @@ TextBubblePart::TextBubblePart(
 }
 
 void TextBubblePart::draw(
-		Painter &p,
+		QPainter &p,
 		not_null<const MediaGeneric*> owner,
 		const PaintContext &context,
 		int outerWidth) const {
@@ -207,7 +206,7 @@ TextState TextBubblePart::textState(
 }
 
 void TextBubblePart::setupPen(
-		Painter &p,
+		QPainter &p,
 		not_null<const MediaGeneric*> owner,
 		const PaintContext &context) const {
 	p.setPen(_backdrop.textColor);
@@ -238,7 +237,7 @@ UniqueGiftMessagePart::UniqueGiftMessagePart(
 }
 
 void UniqueGiftMessagePart::draw(
-		Painter &p,
+		QPainter &p,
 		not_null<const MediaGeneric*> owner,
 		const PaintContext &context,
 		int outerWidth) const {
@@ -261,7 +260,7 @@ void UniqueGiftMessagePart::draw(
 		textColor.setAlphaF(st::uniqueGiftMessagePlaceholderOpacity);
 	}
 	p.setPen(textColor);
-	_parent->prepareCustomEmojiPaint(p, context, _text);
+	_parent->prepareCustomEmojiPaint(_text);
 	_text.draw(p, {
 		.position = _layout.text.topLeft(),
 		.outerWidth = outerWidth,
@@ -346,11 +345,11 @@ ButtonPart::ButtonPart(
 }
 
 void ButtonPart::draw(
-		Painter &p,
+		QPainter &p,
 		not_null<const MediaGeneric*> owner,
 		const PaintContext &context,
 		int outerWidth) const {
-	PainterHighQualityEnabler hq(p);
+	auto hq = PainterHighQualityEnabler(p);
 
 	const auto customColors = (_bg.alpha() > 0);
 
@@ -403,10 +402,13 @@ void ButtonPart::draw(
 	p.setPen(fg);
 	_text.draw(
 		p,
-		0,
-		(_size.height() - _text.minHeight()) / 2,
-		_size.width(),
-		style::al_top);
+		{
+			.position = { 0, (_size.height() - _text.minHeight()) / 2 },
+			.availableWidth = _size.width(),
+			.align = style::al_top,
+			.palette = context.textPalette,
+			.paused = context.paused,
+		});
 
 	p.translate(-position);
 }
@@ -569,7 +571,8 @@ auto GenerateUniqueGiftMedia(
 				std::move(image)));
 		}
 
-		if (descriptor.skipViewAction) {
+		if (descriptor.skipViewAction
+			|| (parent->context() == Context::MediaEditor)) {
 			push(std::make_unique<LambdaGenericPart>(
 				QSize(0, st::chatUniqueButtonPadding.bottom()),
 				nullptr));
@@ -590,7 +593,7 @@ auto UniqueGiftBg(
 	std::shared_ptr<Data::UniqueGift> gift,
 	std::shared_ptr<UniqueGiftBgCache> cache)
 -> Fn<void(
-		Painter&,
+		QPainter&,
 		const Ui::ChatPaintContext&,
 		not_null<const MediaGeneric*>)> {
 	struct State {
@@ -607,7 +610,7 @@ auto UniqueGiftBg(
 	[[maybe_unused]] const auto preload = state->pattern->ready();
 
 	return [=](
-			Painter &p,
+			QPainter &p,
 			const Ui::ChatPaintContext &context,
 			not_null<const MediaGeneric*> media) {
 		auto hq = PainterHighQualityEnabler(p);
@@ -762,7 +765,7 @@ auto AuctionBg(
 	TimeId startDate,
 	TimeId endDate)
 -> Fn<void(
-		Painter&,
+		QPainter&,
 		const Ui::ChatPaintContext&,
 		not_null<const MediaGeneric*>)> {
 	struct State {
@@ -788,7 +791,7 @@ auto AuctionBg(
 	state->particles->setColor(backdrop.textColor);
 
 	return [=](
-			Painter &p,
+			QPainter &p,
 			const Ui::ChatPaintContext &context,
 			not_null<const MediaGeneric*> media) {
 		auto hq = PainterHighQualityEnabler(p);
@@ -825,7 +828,8 @@ auto AuctionBg(
 			p.setClipping(false);
 		}*/
 
-		if (state->particles) {
+		if (state->particles
+			&& (view->context() != Context::MediaEditor)) {
 			p.setClipRect(full);
 			state->particles->paint(p, full, context.now, context.paused);
 			p.setClipping(false);
@@ -834,7 +838,8 @@ auto AuctionBg(
 		const auto now = base::unixtime::now();
 		const auto startsIn = std::max(startDate - now, 0);
 		const auto left = std::max(endDate - now, 0);
-		if (startsIn > 0 || left > 0) {
+		if ((startsIn > 0 || left > 0)
+			&& (view->context() != Context::MediaEditor)) {
 			if (!state->timer) {
 				state->timer = std::make_unique<base::Timer>([=] {
 					view->repaint();
@@ -905,7 +910,7 @@ TextPartColored::TextPartColored(
 }
 
 void TextPartColored::setupPen(
-		Painter &p,
+		QPainter &p,
 		not_null<const MediaGeneric*> owner,
 		const PaintContext &context) const {
 	p.setPen(_color(context));
@@ -933,7 +938,7 @@ AttributeTable::AttributeTable(
 }
 
 void AttributeTable::draw(
-		Painter &p,
+		QPainter &p,
 		not_null<const MediaGeneric*> owner,
 		const PaintContext &context,
 		int outerWidth) const {

@@ -7,13 +7,15 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
-#include "base/timer.h"
-#include "base/object_ptr.h"
 #include "base/binary_guard.h"
-#include "ui/rp_widget.h"
-#include "ui/unread_badge.h"
+#include "base/object_ptr.h"
+#include "base/timer.h"
 #include "ui/controls/swipe_handler_data.h"
 #include "ui/layers/layer_widget.h"
+#include "ui/rp_widget.h"
+#include "ui/unread_badge.h"
+
+class QPainter;
 
 namespace base {
 enum class EventFilterResult;
@@ -85,7 +87,7 @@ private:
 	[[nodiscard]] base::EventFilterResult redirectToInnerChecked(
 		not_null<QEvent*> e);
 
-	void drawName(Painter &p);
+	void drawName(QPainter &p);
 
 	const not_null<SessionController*> _controller;
 	object_ptr<Ui::UserpicButton> _userpicButton;

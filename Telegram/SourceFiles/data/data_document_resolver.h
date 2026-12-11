@@ -18,7 +18,7 @@ class HistoryItem;
 
 namespace Core {
 class Settings;
-enum class NameType : uchar;
+struct LaunchType;
 } // namespace Core
 
 namespace Window {
@@ -50,10 +50,13 @@ struct ImageOpenCheck {
 
 [[nodiscard]] bool LauncherWouldWarn(
 	const Core::Settings &settings,
-	Core::NameType nameType,
-	bool isIpReveal,
-	const QString &extension,
+	const Core::LaunchType &type,
 	HistoryItem *item);
+
+void LaunchWithWarning(
+	const QString &name,
+	HistoryItem *item,
+	Fn<void()> launched = nullptr);
 
 base::binary_guard ReadBackgroundImageAsync(
 	not_null<Data::DocumentMedia*> media,
@@ -66,6 +69,7 @@ void ResolveDocument(
 	HistoryItem *item,
 	MsgId topicRootId,
 	PeerId monoforumPeerId,
-	bool showDrawButton);
+	bool showDrawButton,
+	Fn<void()> opened = nullptr);
 
 } // namespace Data

@@ -8,38 +8,41 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "boxes/sticker_creator_box.h"
 
 #include "api/api_stickers_creator.h"
+#include "boxes/sticker_destination_box.h"
+#include "boxes/sticker_set_box.h"
 #include "chat_helpers/compose/compose_show.h"
 #include "chat_helpers/emoji_picker_overlay.h"
 #include "core/file_utilities.h"
 #include "data/data_document.h"
 #include "data/data_document_media.h"
 #include "data/data_file_origin.h"
-#include "editor/editor_layer_widget.h"
-#include "editor/photo_editor.h"
-#include "editor/photo_editor_common.h"
 #include "editor/scene/scene.h"
 #include "editor/scene/scene_item_image.h"
 #include "editor/video/video_editor.h"
 #include "editor/video/video_editor_common.h"
 #include "editor/video/video_editor_layer.h"
+#include "editor/editor_layer_widget.h"
+#include "editor/photo_editor.h"
+#include "editor/photo_editor_common.h"
 #include "info/channel_statistics/boosts/giveaway/boost_badge.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "media/media_video_encode.h"
 #include "media/media_video_frames.h"
-#include "ui/emoji_config.h"
 #include "ui/image/image.h"
 #include "ui/image/image_prepare.h"
 #include "ui/layers/generic_box.h"
 #include "ui/layers/layer_widget.h"
+#include "ui/widgets/buttons.h"
+#include "ui/wrap/vertical_layout.h"
+#include "ui/emoji_config.h"
 #include "ui/painter.h"
 #include "ui/rect.h"
 #include "ui/rp_widget.h"
 #include "ui/vertical_list.h"
-#include "ui/widgets/buttons.h"
-#include "ui/wrap/vertical_layout.h"
 #include "window/window_controller.h"
 #include "window/window_session_controller.h"
+
 #include "styles/style_chat_helpers.h"
 #include "styles/style_layers.h"
 
@@ -293,7 +296,11 @@ void LoadDocumentMedia(
 	const auto state = std::make_shared<State>();
 	state->media = document->createMediaView();
 	if (document->sticker()) {
-		state->media->checkStickerLarge();
+		if (!state->media->loaded(true)) {
+			state->media->automaticLoad(
+				document->stickerSetOrigin(),
+				nullptr);
+		}
 	} else if (!state->media->loaded()) {
 		document->save(document->stickerOrGifOrigin(), QString());
 	}
@@ -318,11 +325,18 @@ void LoadStickerImage(
 		std::shared_ptr<ChatHelpers::Show> show,
 		not_null<DocumentData*> document,
 		Fn<void(QImage)> done) {
-	LoadDocumentMedia(show, document, [done = std::move(done)](
-			std::shared_ptr<Data::DocumentMedia> media) {
-		const auto large = media->getStickerLarge();
-		done(large ? large->original() : QImage());
-	});
+	const auto view = document->createMediaView();
+	if (const auto large = view->getStickerLargeNow()) {
+		done(large->original());
+		return;
+	}
+	LoadDocumentMedia(
+		show,
+		document,
+		[=](std::shared_ptr<Data::DocumentMedia> media) {
+			const auto large = media->getStickerLargeNow();
+			done(large ? large->original() : QImage());
+		});
 }
 
 struct StickerVideoSource {
@@ -371,15 +385,21 @@ struct StickerVideoSource {
 namespace Api {
 namespace {
 
+struct CreateMediaTarget {
+	StickerSetIdentifier set;
+	QString newSetTitle;
+	Fn<void(MTPmessages_StickerSet)> done;
+	Fn<void(PreparedSticker)> prepared;
+};
+
 struct CreateMediaArgs {
 	std::shared_ptr<ChatHelpers::Show> show;
-	StickerSetIdentifier set;
+	CreateMediaTarget target;
 	QImage image;
 	std::shared_ptr<StickerVideoSource> video;
 	Data::StickersType type = Data::StickersType::Stickers;
 	std::vector<EmojiPtr> emoji;
 	Fn<void(std::vector<EmojiPtr>)> back;
-	Fn<void(MTPmessages_StickerSet)> done;
 };
 
 void CreateMediaBox(
@@ -401,6 +421,9 @@ void CreateMediaBox(
 	const auto state = box->lifetime().make_state<State>();
 	const auto session = &show->session();
 
+	if (args.target.prepared) {
+		box->setCloseByOutsideClick(false);
+	}
 	box->setTitle(isEmoji
 		? tr::lng_emoji_create_image_title()
 		: tr::lng_stickers_create_image_title());
@@ -463,9 +486,7 @@ void CreateMediaBox(
 	Ui::AddSkip(inner);
 
 	const auto video = args.video;
-	const auto startUpload = [=,
-			set = std::move(args.set),
-			done = std::move(args.done)]() mutable {
+	const auto startUpload = [=, target = std::move(args.target)] {
 		if (state->uploading.current()) {
 			return;
 		}
@@ -487,18 +508,35 @@ void CreateMediaBox(
 				state->addButton->resizeToWidth(lockedWidth);
 			}
 		};
-		const auto upload = [=, doneCallback = done](
+		const auto upload = [=](
 				QByteArray bytes,
 				QSize dimensions,
 				crl::time videoDuration) {
+			if (target.prepared) {
+				const auto previewSide = std::min(kPreviewSide, side);
+				auto prepared = PreparedSticker{
+					.bytes = std::move(bytes),
+					.dimensions = dimensions,
+					.emoji = emoji,
+					.preview = image.scaled(
+						Size(previewSide),
+						Qt::KeepAspectRatio,
+						Qt::SmoothTransformation),
+					.videoDuration = videoDuration,
+				};
+				target.prepared(std::move(prepared));
+				box->closeBox();
+				return;
+			}
 			state->upload = std::make_unique<StickerUpload>(
 				session,
-				set,
+				target.set,
 				std::move(bytes),
 				dimensions,
 				emoji,
 				type,
-				videoDuration);
+				videoDuration,
+				target.newSetTitle);
 			state->upload->start(
 				crl::guard(box, [=](MTPmessages_StickerSet result) {
 					state->upload = nullptr;
@@ -506,10 +544,11 @@ void CreateMediaBox(
 					show->showToast(isEmoji
 						? tr::lng_emoji_added(tr::now)
 						: tr::lng_stickers_create_added(tr::now));
-					if (doneCallback) {
-						doneCallback(result);
-					}
+					const auto done = target.done;
 					box->closeBox();
+					if (done) {
+						done(result);
+					}
 				}),
 				crl::guard(box, [=](QString err) {
 					state->upload = nullptr;
@@ -605,35 +644,76 @@ void CreateMediaBox(
 	}, box->lifetime());
 }
 
+void OpenSavedStickerSet(
+		std::shared_ptr<ChatHelpers::Show> show,
+		const MTPmessages_StickerSet &result) {
+	if (result.type() != mtpc_messages_stickerSet) {
+		return;
+	}
+	const auto &data = result.c_messages_stickerSet().vset().data();
+	const auto identifier = StickerSetIdentifier{
+		.id = data.vid().v,
+		.accessHash = data.vaccess_hash().v,
+	};
+	auto box = Box<StickerSetBox>(
+		show,
+		identifier,
+		Data::StickersType::Stickers);
+	show->showBox(std::move(box), Ui::LayerOption::CloseOther);
+}
+
 void ShowEditorThenCreate(
 		std::shared_ptr<ChatHelpers::Show> show,
-		StickerSetIdentifier set,
+		CreateMediaTarget target,
 		std::shared_ptr<EditorState> state,
 		Data::StickersType type,
-		std::vector<EmojiPtr> emoji,
-		Fn<void(MTPmessages_StickerSet)> done) {
-	ShowPhotoEditor(show, state, [=](QImage &&prepared) {
-		show->showBox(Box(CreateMediaBox, CreateMediaArgs{
+		std::vector<EmojiPtr> emoji) {
+	const auto edited = [=](QImage &&prepared) {
+		if (!target.set && !target.prepared) {
+			auto selected = std::make_shared<std::vector<EmojiPtr>>(emoji);
+			const auto chosen = [=](StickerSetIdentifier set, QString title) {
+				auto args = CreateMediaArgs{
+					.show = show,
+					.target = {
+						.set = set,
+						.newSetTitle = title,
+						.done = [=](MTPmessages_StickerSet result) {
+							OpenSavedStickerSet(show, result);
+						},
+					},
+					.image = prepared,
+					.type = type,
+					.emoji = *selected,
+					.back = [=](std::vector<EmojiPtr> value) {
+						*selected = std::move(value);
+					},
+				};
+				show->showBox(Box(CreateMediaBox, std::move(args)));
+			};
+			ChooseStickerDestination(show, chosen);
+			return;
+		}
+		auto args = CreateMediaArgs{
 			.show = show,
-			.set = set,
+			.target = target,
 			.image = std::move(prepared),
 			.type = type,
 			.emoji = emoji,
 			.back = [=](std::vector<EmojiPtr> chosen) {
-				ShowEditorThenCreate(show, set, state, type, chosen, done);
+				ShowEditorThenCreate(show, target, state, type, chosen);
 			},
-			.done = done,
-		}));
-	});
+		};
+		show->showBox(Box(CreateMediaBox, std::move(args)));
+	};
+	ShowPhotoEditor(show, state, edited);
 }
 
 void ShowVideoEditorThenCreate(
 		std::shared_ptr<ChatHelpers::Show> show,
-		StickerSetIdentifier set,
+		CreateMediaTarget target,
 		std::shared_ptr<StickerVideoSource> video,
 		Data::StickersType type,
-		std::vector<EmojiPtr> emoji,
-		Fn<void(MTPmessages_StickerSet)> done) {
+		std::vector<EmojiPtr> emoji) {
 	const auto sessionController = show->resolveWindow();
 	if (!sessionController) {
 		show->showToast(tr::lng_stickers_create_open_failed(tr::now));
@@ -654,9 +734,9 @@ void ShowVideoEditorThenCreate(
 				dimensions,
 				kPreviewSide);
 			crl::on_main(weak, [=, preview = std::move(preview)]() mutable {
-				show->showBox(Box(CreateMediaBox, CreateMediaArgs{
+				auto args = CreateMediaArgs{
 					.show = show,
-					.set = set,
+					.target = target,
 					.image = std::move(preview),
 					.video = video,
 					.type = type,
@@ -664,14 +744,13 @@ void ShowVideoEditorThenCreate(
 					.back = [=](std::vector<EmojiPtr> chosen) {
 						ShowVideoEditorThenCreate(
 							show,
-							set,
+							target,
 							video,
 							type,
-							chosen,
-							done);
+							chosen);
 					},
-					.done = done,
-				}));
+				};
+				show->showBox(Box(CreateMediaBox, std::move(args)));
 			});
 		});
 	};
@@ -691,11 +770,10 @@ void ShowVideoEditorThenCreate(
 
 void RunVideoEditorAndCreate(
 		std::shared_ptr<ChatHelpers::Show> show,
-		StickerSetIdentifier set,
+		CreateMediaTarget target,
 		not_null<DocumentData*> document,
 		std::shared_ptr<Data::DocumentMedia> media,
-		Data::StickersType type,
-		Fn<void(MTPmessages_StickerSet)> done) {
+		Data::StickersType type) {
 	auto bytes = media->bytes();
 	auto file = std::shared_ptr<QTemporaryFile>();
 	auto path = QString();
@@ -731,70 +809,115 @@ void RunVideoEditorAndCreate(
 	}
 	ShowVideoEditorThenCreate(
 		std::move(show),
-		std::move(set),
+		std::move(target),
 		std::move(video),
 		type,
-		std::move(initial),
-		std::move(done));
+		std::move(initial));
 }
 
-void RunImageEditorAndCreate(
+bool RunImageEditorAndCreate(
 		std::shared_ptr<ChatHelpers::Show> show,
-		StickerSetIdentifier set,
+		CreateMediaTarget target,
 		QImage image,
-		Data::StickersType type,
-		Fn<void(MTPmessages_StickerSet)> done) {
+		Data::StickersType type) {
 	auto state = PrepareEditorState(std::move(image), kStickerSide);
 	if (!state) {
 		show->showToast(tr::lng_stickers_create_open_failed(tr::now));
-		return;
+		return false;
 	}
 	if (type != Data::StickersType::Stickers) {
 		state->originalRatio = 0.;
 	}
 	ShowEditorThenCreate(
 		std::move(show),
-		std::move(set),
+		std::move(target),
 		std::move(state),
 		type,
-		{},
-		std::move(done));
+		{});
+	return true;
+}
+
+bool RunFileEditorAndCreate(
+		std::shared_ptr<ChatHelpers::Show> show,
+		CreateMediaTarget target,
+		const QString &path,
+		Data::StickersType type,
+		std::shared_ptr<QTemporaryFile> file = nullptr) {
+	auto image = LoadImageFromFile(path);
+	if (image.isNull() && target.prepared) {
+		const auto info = Media::Video::ReadFileInfo(path);
+		if (info.valid()) {
+			auto video = std::make_shared<StickerVideoSource>();
+			video->file = std::move(file);
+			video->path = path;
+			video->info = info;
+			video->editorData = VideoStickerEditorData(type);
+			ShowVideoEditorThenCreate(
+				show,
+				std::move(target),
+				std::move(video),
+				type,
+				{});
+			return true;
+		}
+	}
+	return RunImageEditorAndCreate(
+		std::move(show),
+		std::move(target),
+		std::move(image),
+		type);
 }
 
 void ChooseImageThenCreate(
 		std::shared_ptr<ChatHelpers::Show> show,
-		StickerSetIdentifier set,
-		Data::StickersType type,
-		Fn<void(MTPmessages_StickerSet)> done) {
+		CreateMediaTarget target,
+		Data::StickersType type) {
 	const auto parent = QPointer<QWidget>(show->toastParent());
-
-	const auto onChosen = [=, set = std::move(set), done = std::move(done)](
+	const auto draft = bool(target.prepared);
+	const auto onChosen = [=, target = std::move(target)](
 			FileDialog::OpenResult &&result) mutable {
-		if (result.paths.isEmpty() && result.remoteContent.isEmpty()) {
-			return;
+		if (!result.paths.isEmpty()) {
+			RunFileEditorAndCreate(
+				show,
+				std::move(target),
+				result.paths.front(),
+				type);
+		} else if (!result.remoteContent.isEmpty()) {
+			auto image = QImage::fromData(result.remoteContent);
+			if (image.isNull() && draft) {
+				const auto file = WriteStickerTempFile(
+					result.remoteContent,
+					u"media"_q);
+				if (file) {
+					RunFileEditorAndCreate(
+						show,
+						std::move(target),
+						file->fileName(),
+						type,
+						file);
+					return;
+				}
+			}
+			RunImageEditorAndCreate(
+				show,
+				std::move(target),
+				std::move(image),
+				type);
 		}
-		const auto path = result.paths.isEmpty()
-			? QString()
-			: result.paths.front();
-		auto image = path.isEmpty()
-			? QImage::fromData(result.remoteContent)
-			: LoadImageFromFile(path);
-		RunImageEditorAndCreate(
-			show,
-			std::move(set),
-			std::move(image),
-			type,
-			std::move(done));
 	};
 
 	FileDialog::GetOpenPath(
 		parent,
-		tr::lng_stickers_create_choose_image(tr::now),
-		FileDialog::ImagesFilter(),
+		draft
+			? tr::lng_stickers_create_new(tr::now)
+			: tr::lng_stickers_create_choose_image(tr::now),
+		draft
+			? FileDialog::PhotoVideoFilesFilter()
+			: FileDialog::ImagesFilter(),
 		std::move(onChosen));
 }
 
-} // namespace
+}
 
 void OpenCreateStickerFlow(
 		std::shared_ptr<ChatHelpers::Show> show,
@@ -802,9 +925,18 @@ void OpenCreateStickerFlow(
 		Fn<void(MTPmessages_StickerSet)> done) {
 	ChooseImageThenCreate(
 		std::move(show),
-		std::move(set),
-		Data::StickersType::Stickers,
-		std::move(done));
+		{ .set = std::move(set), .done = std::move(done) },
+		Data::StickersType::Stickers);
+}
+
+void CreateStickerFromImage(
+		std::shared_ptr<ChatHelpers::Show> show,
+		QImage image) {
+	RunImageEditorAndCreate(
+		std::move(show),
+		{},
+		std::move(image),
+		Data::StickersType::Stickers);
 }
 
 void OpenCreateEmojiFlow(
@@ -813,9 +945,8 @@ void OpenCreateEmojiFlow(
 		Fn<void(MTPmessages_StickerSet)> done) {
 	ChooseImageThenCreate(
 		std::move(show),
-		std::move(set),
-		Data::StickersType::Emoji,
-		std::move(done));
+		{ .set = std::move(set), .done = std::move(done) },
+		Data::StickersType::Emoji);
 }
 
 bool AdaptStickerToEmoji(
@@ -856,11 +987,10 @@ bool AdaptStickerToEmoji(
 					std::shared_ptr<Data::DocumentMedia> media) mutable {
 				RunVideoEditorAndCreate(
 					show,
-					std::move(set),
+					{ .set = std::move(set), .done = std::move(done) },
 					document,
 					std::move(media),
-					Data::StickersType::Emoji,
-					std::move(done));
+					Data::StickersType::Emoji);
 			});
 		return true;
 	}
@@ -876,10 +1006,9 @@ bool AdaptStickerToEmoji(
 			}
 			RunImageEditorAndCreate(
 				show,
-				std::move(set),
+				{ .set = std::move(set), .done = std::move(done) },
 				std::move(image),
-				Data::StickersType::Emoji,
-				std::move(done));
+				Data::StickersType::Emoji);
 		});
 	return true;
 }
@@ -901,13 +1030,46 @@ bool AdaptGifToSet(
 				std::shared_ptr<Data::DocumentMedia> media) mutable {
 			RunVideoEditorAndCreate(
 				show,
-				std::move(set),
+				{ .set = std::move(set), .done = std::move(done) },
 				document,
 				std::move(media),
-				type,
-				std::move(done));
+				type);
 		});
 	return true;
+}
+
+void OpenPrepareStickerFlow(
+		std::shared_ptr<ChatHelpers::Show> show,
+		Data::StickersType type,
+		Fn<void(PreparedSticker)> prepared) {
+	ChooseImageThenCreate(
+		std::move(show),
+		{ .prepared = std::move(prepared) },
+		type);
+}
+
+void OpenPrepareStickerFlow(
+		std::shared_ptr<ChatHelpers::Show> show,
+		Data::StickersType type,
+		QImage image,
+		Fn<void(PreparedSticker)> prepared) {
+	RunImageEditorAndCreate(
+		std::move(show),
+		{ .prepared = std::move(prepared) },
+		std::move(image),
+		type);
+}
+
+bool OpenPrepareStickerFlow(
+		std::shared_ptr<ChatHelpers::Show> show,
+		Data::StickersType type,
+		QString path,
+		Fn<void(PreparedSticker)> prepared) {
+	return RunFileEditorAndCreate(
+		std::move(show),
+		{ .prepared = std::move(prepared) },
+		path,
+		type);
 }
 
 } // namespace Api

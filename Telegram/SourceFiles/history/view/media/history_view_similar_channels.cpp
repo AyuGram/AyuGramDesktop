@@ -8,14 +8,14 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/view/media/history_view_similar_channels.h"
 
 #include "api/api_chat_participants.h"
+#include "api/api_feed_events.h"
 #include "apiwrap.h"
-#include "boxes/peer_lists_box.h"
 #include "core/click_handler_types.h"
 #include "data/data_channel.h"
 #include "data/data_premium_limits.h"
 #include "data/data_session.h"
-#include "history/view/history_view_element.h"
 #include "history/view/history_view_cursor_state.h"
+#include "history/view/history_view_element.h"
 #include "history/history.h"
 #include "history/history_item.h"
 #include "info/similar_peers/info_similar_peers_widget.h"
@@ -27,11 +27,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/chat/chat_style.h"
 #include "ui/chat/chat_theme.h"
 #include "ui/effects/ripple_animation.h"
-#include "ui/text/text_utilities.h"
 #include "ui/dynamic_image.h"
 #include "ui/dynamic_thumbnails.h"
 #include "ui/painter.h"
 #include "window/window_session_controller.h"
+
 #include "styles/style_chat.h"
 #include "styles/style_chat_style.h"
 #include "styles/style_polls.h"
@@ -97,6 +97,18 @@ using Channels = Api::ChatParticipants::Peers;
 	});
 }
 
+[[nodiscard]] ClickHandlerPtr MakeOpenLink(not_null<ChannelData*> channel) {
+	const auto open = channel->openLink();
+	return std::make_shared<LambdaClickHandler>([=](ClickContext context) {
+		channel->session().api().feedEvents().add({
+			.peer = channel,
+			.action = Api::FeedAction::OpenChannel,
+			.tag = { .surface = Api::EventSurface::ChannelRec },
+		});
+		open->onClick(context);
+	});
+}
+
 } // namespace
 
 SimilarChannels::SimilarChannels(not_null<Element*> parent)
@@ -139,7 +151,7 @@ void SimilarChannels::clickHandlerPressedChanged(
 	}
 }
 
-void SimilarChannels::draw(Painter &p, const PaintContext &context) const {
+void SimilarChannels::draw(QPainter &p, const PaintContext &context) const {
 	if (!_toggled) {
 		return;
 	}
@@ -191,7 +203,7 @@ void SimilarChannels::draw(Painter &p, const PaintContext &context) const {
 				}
 			});
 		}
-		auto cachedp = std::optional<Painter>();
+		auto cachedp = std::optional<QPainter>();
 		const auto cached = (geometry.x() < padding.left())
 			|| (right > width() - padding.right());
 		if (cached) {
@@ -326,7 +338,8 @@ void SimilarChannels::draw(Painter &p, const PaintContext &context) const {
 	}
 	p.setPen(stm->historyTextFg);
 	p.setFont(st::chatSimilarTitle);
-	p.drawTextLeft(
+	Ui::DrawTextLeft(
+		p,
 		st::chatSimilarTitlePosition.x(),
 		st::chatSimilarTitlePosition.y(),
 		width(),
@@ -339,7 +352,8 @@ void SimilarChannels::draw(Painter &p, const PaintContext &context) const {
 		: st::normalFont);
 	p.setPen(stm->textPalette.linkFg);
 	const auto add = st::normalFont->ascent - st::chatSimilarTitle->ascent;
-	p.drawTextRight(
+	Ui::DrawTextRight(
+		p,
 		st::chatSimilarTitlePosition.x(),
 		st::chatSimilarTitlePosition.y() + add,
 		width(),
@@ -574,7 +588,7 @@ QSize SimilarChannels::countOptimalSize() {
 		auto &last = _channels.back();
 		last.link = moreCounter
 			? MakeViewAllLink(parent()->history()->peer->asChannel(), true)
-			: channel->openLink();
+			: MakeOpenLink(channel);
 
 		const auto counter = moreCounter
 			? moreCounter

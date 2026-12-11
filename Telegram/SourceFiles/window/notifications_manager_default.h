@@ -7,16 +7,18 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
-#include "window/notifications_manager.h"
+#include "base/binary_guard.h"
+#include "base/object_ptr.h"
+#include "base/timer.h"
 #include "ui/effects/animations.h"
 #include "ui/text/text.h"
 #include "ui/rp_widget.h"
 #include "ui/userpic_view.h"
-#include "base/timer.h"
-#include "base/binary_guard.h"
-#include "base/object_ptr.h"
+#include "window/notifications_manager.h"
 
 #include <QtCore/QTimer>
+
+class QPainter;
 
 namespace Ui {
 class IconButton;
@@ -266,8 +268,8 @@ private:
 	void updateGeometry(int x, int y, int width, int height) override;
 	void actionsOpacityCallback();
 	void repaintText();
-	void paintTitle(Painter &p);
-	void paintText(Painter &p);
+	void paintTitle(QPainter &p);
+	void paintText(QPainter &p);
 	void customEmojiCallback();
 
 	[[nodiscard]] Notifications::Manager::NotificationId myId() const;

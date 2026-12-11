@@ -7,16 +7,17 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "ui/chat/requests_bar.h"
 
-#include "ui/chat/group_call_userpics.h"
-#include "ui/widgets/shadow.h"
-#include "ui/text/text_options.h"
-#include "ui/painter.h"
 #include "lang/lang_keys.h"
+#include "styles/palette.h"
+#include "ui/chat/group_call_userpics.h"
+#include "ui/text/text_options.h"
+#include "ui/widgets/shadow.h"
+
 #include "styles/style_chat_helpers.h"
 #include "styles/style_info.h" // st::topBarArrowPadding, like TopBarWidget.
 #include "styles/style_window.h" // st::columnMinimalWidthLeft
-#include "styles/palette.h"
 
+#include <QtGui/QPainter>
 #include <QtGui/QtEvents>
 
 namespace Ui {
@@ -107,7 +108,7 @@ void RequestsBar::setupInner() {
 	_inner->resize(0, st::historyRequestsHeight);
 	_inner->paintRequest(
 	) | rpl::on_next([=](QRect rect) {
-		auto p = Painter(_inner);
+		auto p = QPainter(_inner);
 		paint(p);
 	}, _inner->lifetime());
 
@@ -134,7 +135,7 @@ void RequestsBar::setupInner() {
 	}, _inner->lifetime());
 }
 
-void RequestsBar::paint(Painter &p) {
+void RequestsBar::paint(QPainter &p) {
 	p.fillRect(_inner->rect(), st::historyComposeAreaBg);
 
 	const auto userpicsSize = st::historyRequestsUserpics.size;

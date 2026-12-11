@@ -7,47 +7,47 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "boxes/peers/edit_participant_box.h"
 
-#include "boxes/peers/edit_tag_control.h"
+#include "apiwrap.h"
+#include "base/unixtime.h"
+#include "boxes/peers/add_bot_to_chat_box.h"
+#include "boxes/peers/channel_ownership_transfer.h"
 #include "boxes/peers/edit_participants_box.h"
+#include "boxes/peers/edit_peer_info_box.h"
+#include "boxes/peers/edit_peer_permissions_box.h"
+#include "boxes/peers/edit_tag_control.h"
+#include "boxes/peers/replace_boost_box.h"
+#include "boxes/stacked_box_actions.h"
+#include "chat_helpers/emoji_suggestions_widget.h"
+#include "data/data_changes.h"
+#include "data/data_channel.h"
+#include "data/data_chat.h"
+#include "data/data_peer_values.h"
+#include "data/data_user.h"
 #include "history/view/history_view_message.h"
 #include "lang/lang_keys.h"
-#include "ui/controls/userpic_button.h"
-#include "ui/vertical_list.h"
-#include "ui/wrap/vertical_layout.h"
-#include "ui/wrap/padding_wrap.h"
-#include "ui/wrap/slide_wrap.h"
-#include "ui/widgets/checkbox.h"
-#include "ui/widgets/labels.h"
-#include "ui/widgets/buttons.h"
-#include "ui/widgets/fields/input_field.h"
-#include "ui/widgets/box_content_divider.h"
-#include "ui/layers/generic_box.h"
-#include "ui/toast/toast.h"
-#include "ui/text/text_utilities.h"
-#include "ui/text/text_options.h"
-#include "ui/painter.h"
-#include "chat_helpers/emoji_suggestions_widget.h"
+#include "main/main_session.h"
 #include "settings/sections/settings_privacy_security.h"
+#include "settings/settings_common.h"
 #include "ui/boxes/choose_date_time.h"
 #include "ui/boxes/confirm_box.h"
-#include "boxes/peers/channel_ownership_transfer.h"
-#include "boxes/peers/add_bot_to_chat_box.h"
-#include "boxes/peers/edit_peer_permissions_box.h"
-#include "boxes/peers/edit_peer_info_box.h"
-#include "boxes/peers/replace_boost_box.h"
-#include "settings/settings_common.h"
-#include "data/data_peer_values.h"
-#include "data/data_channel.h"
-#include "data/data_changes.h"
-#include "data/data_chat.h"
-#include "data/data_user.h"
-#include "base/unixtime.h"
-#include "apiwrap.h"
-#include "main/main_session.h"
-#include "styles/style_edit_peer_members.h"
-#include "styles/style_layers.h"
+#include "ui/controls/userpic_button.h"
+#include "ui/layers/generic_box.h"
+#include "ui/text/text_options.h"
+#include "ui/widgets/fields/input_field.h"
+#include "ui/widgets/box_content_divider.h"
+#include "ui/widgets/buttons.h"
+#include "ui/widgets/checkbox.h"
+#include "ui/widgets/labels.h"
+#include "ui/wrap/padding_wrap.h"
+#include "ui/wrap/slide_wrap.h"
+#include "ui/wrap/vertical_layout.h"
+#include "ui/painter.h"
+#include "ui/vertical_list.h"
+
 #include "styles/style_boxes.h"
+#include "styles/style_edit_peer_members.h"
 #include "styles/style_info.h"
+#include "styles/style_layers.h"
 #include "styles/style_premium.h"
 #include "styles/style_settings.h"
 
@@ -72,7 +72,7 @@ constexpr auto kSecondsInWeek = 7 * kSecondsInDay;
 		not_null<UserData*> replacement,
 		Fn<void(Fn<void()>)> confirmed) {
 	return Box([=](not_null<Ui::GenericBox*> box) {
-		box->setStyle(st::guardBotReplaceBox);
+		auto actions = Ui::StackedBoxActions(box);
 		const auto content = box->verticalLayout();
 		const auto weak = base::make_weak(box);
 		content->add(
@@ -106,27 +106,18 @@ constexpr auto kSecondsInWeek = 7 * kSecondsInDay;
 				st::boxPadding.right(),
 				st::boxPadding.bottom()));
 		Ui::AddSkip(content);
-		const auto use = content->add(
-			object_ptr<Ui::RoundButton>(
-				content,
-				rpl::single(tr::lng_guard_bot_replace_confirm(
+		const auto use = actions.add(
+			rpl::single(
+				tr::lng_guard_bot_replace_confirm(
 					tr::now,
 					lt_bot,
-					replacement->shortName())),
-				st::defaultLightButton),
-			st::boxRowPadding,
-			style::al_justify);
-		Ui::AddSkip(content);
-		const auto keep = content->add(
-			object_ptr<Ui::RoundButton>(
-				content,
-				rpl::single(tr::lng_guard_bot_replace_cancel(
+					replacement->shortName())));
+		const auto keep = actions.add(
+			rpl::single(
+				tr::lng_guard_bot_replace_cancel(
 					tr::now,
 					lt_bot,
-					current->shortName())),
-				st::defaultLightButton),
-			st::boxRowPadding,
-			style::al_justify);
+					current->shortName())));
 		use->setClickedCallback([=] {
 			confirmed(crl::guard(weak, [=] { weak->closeBox(); }));
 		});
@@ -307,7 +298,7 @@ int EditParticipantBox::Inner::resizeGetHeight(int newWidth) {
 }
 
 void EditParticipantBox::Inner::paintEvent(QPaintEvent *e) {
-	Painter p(this);
+	auto p = QPainter(this);
 
 	p.fillRect(e->rect(), st::boxBg);
 
@@ -338,7 +329,8 @@ void EditParticipantBox::Inner::paintEvent(QPaintEvent *e) {
 	}();
 	p.setFont(st::contactsStatusFont);
 	p.setPen(st::contactsStatusFg);
-	p.drawTextLeft(
+	Ui::DrawTextLeft(
+		p,
 		namex,
 		st::rightsPhotoMargin.top() + st::rightsStatusTop,
 		width(),
@@ -1263,7 +1255,7 @@ void EditRestrictedBox::createUntilVariants() {
 	addVariant(kUntilOneDay, tr::lng_rights_chat_banned_day(tr::now, lt_count, 1));
 	addCurrentVariant(nextDay, nextWeek);
 	addVariant(kUntilOneWeek, tr::lng_rights_chat_banned_week(tr::now, lt_count, 1));
-	addCurrentVariant(nextWeek, INT_MAX);
+	addCurrentVariant(nextWeek, std::numeric_limits<TimeId>::max());
 	addVariant(kUntilCustom, tr::lng_rights_chat_banned_custom(tr::now));
 }
 
