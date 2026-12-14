@@ -147,6 +147,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 // AyuGram includes
 #include "ayu/ayu_settings.h"
+#include "ayu/features/forward/ayu_forward.h"
 #include "data/data_ai_compose_tones.h"
 
 
@@ -4502,7 +4503,16 @@ void SetupRestrictionView(
 	) | rpl::distinct_until_changed(
 	) | rpl::on_next([=](Controls::WriteRestriction value) {
 		using Type = Controls::WriteRestriction::Type;
-		if (value.type == Type::Frozen) {
+		if (AyuForward::isForwarding(peer->id)) {
+			state->icon = nullptr;
+			state->unlock = nullptr;
+			state->label = nullptr;
+			state->button = AyuForwardWriteRestriction(
+				widget,
+				peer->id,
+				peer->session());
+			state->button->show();
+		} else if (value.type == Type::Frozen) {
 			state->icon = nullptr;
 			state->unlock = nullptr;
 			state->label = nullptr;

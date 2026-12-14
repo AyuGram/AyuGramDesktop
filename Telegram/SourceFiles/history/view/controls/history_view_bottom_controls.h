@@ -71,6 +71,7 @@ public:
 	void updateReportMessagesText(int selectedCount);
 
 	[[nodiscard]] bool isButtonActive() const;
+	[[nodiscard]] bool isMuteUnmuteHidden() const;
 	[[nodiscard]] bool botStartShown() const;
 	[[nodiscard]] bool canSendTexts() const;
 	[[nodiscard]] bool hasOpenChatButton() const;
@@ -100,6 +101,7 @@ private:
 	void refreshMuteUnmuteText();
 	void refreshGiftToChannelShown();
 	void refreshDirectMessageShown();
+	void refreshBotStartText();
 
 	void recomputeContentHeight();
 
@@ -108,6 +110,8 @@ private:
 	[[nodiscard]] bool isJoinChannel() const;
 	[[nodiscard]] bool isJoinGroup() const;
 	[[nodiscard]] bool isMuteUnmute() const;
+	[[nodiscard]] bool isMuteUnmutePeer() const;
+	[[nodiscard]] bool hasDiscussionGroup() const;
 	[[nodiscard]] bool isReportMessages() const;
 	[[nodiscard]] bool isChoosingTheme() const;
 
@@ -126,6 +130,7 @@ private:
 	std::unique_ptr<ChannelBarButton> _joinChannel;
 	std::unique_ptr<Ui::FlatButton> _joinGroup;
 	std::unique_ptr<ChannelBarButton> _muteUnmute;
+	std::unique_ptr<Ui::FlatButton> _discuss;
 	std::unique_ptr<Ui::FlatButton> _reportMessages;
 	QPointer<Ui::IconButton> _giftToChannel;
 	QPointer<Ui::IconButton> _directMessage;
