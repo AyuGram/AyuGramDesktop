@@ -523,6 +523,7 @@ public:
 		QPoint position,
 		const TextState &replyState) const;
 	void toggleFavoriteReaction(not_null<Element*> view) const;
+	void forceClicked(QPoint globalPosition);
 
 
 	[[nodiscard]] auto scrollKeyEvents() const
@@ -1131,6 +1132,7 @@ private:
 	Qt::CursorShape _cursor = style::cur_default;
 
 	bool _isChatWide = false;
+	bool _wasForceClickPreview = false;
 	bool _refreshingViewer = false;
 	bool _firstContentShown = false;
 	bool _showFinished = false;

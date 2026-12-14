@@ -602,26 +602,14 @@ void HistoryInner::forceClicked(QPoint globalPosition) {
 		toggleFavoriteReaction(view);
 		return;
 	}
-	const auto itemId = view->data()->fullId();
+	const auto origin = Data::FileOrigin(view->data()->fullId());
 	if (const auto preview = media->document()) {
-		if (!preview->sticker()) {
-			if (const auto mediaView = preview->activeMediaView()) {
-				const auto state = Data::VideoPreviewState(mediaView.get());
-				if (!state.loaded()) {
-					preview->loadVideoThumbnail(itemId);
-					preview->loadThumbnail(itemId);
-					return;
-				}
-			}
-		}
 		_wasForceClickPreview = _controller->uiShow()->showMediaPreview(
-			(preview->sticker()
-				? preview->stickerSetOrigin()
-				: Data::FileOrigin(itemId)),
+			(preview->sticker() ? preview->stickerSetOrigin() : origin),
 			preview);
 	} else if (const auto photo = media->photo()) {
 		_wasForceClickPreview = _controller->uiShow()->showMediaPreview(
-			Data::FileOrigin(),
+			origin,
 			photo);
 	}
 	if (!_wasForceClickPreview) {

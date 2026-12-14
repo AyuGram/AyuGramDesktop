@@ -534,10 +534,9 @@ bool MainWindow::closeLayerByBackButton() {
 bool MainWindow::showMediaPreview(
 		Data::FileOrigin origin,
 		not_null<DocumentData*> document) {
-	const auto media = document->activeMediaView();
-	const auto preview = Data::VideoPreviewState(media.get());
 	if (!document->sticker()
-		&& (!document->isAnimation() || !preview.loaded())) {
+		&& !document->isAnimation()
+		&& !document->isVideoFile()) {
 		return false;
 	}
 	if (!_mediaPreview) {

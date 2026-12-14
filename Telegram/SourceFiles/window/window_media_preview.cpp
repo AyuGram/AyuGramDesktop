@@ -203,8 +203,9 @@ void MediaPreviewWidget::showPreview(
 		Data::FileOrigin origin,
 		not_null<DocumentData*> document) {
 	if (!document
-		|| (!document->isAnimation() && !document->sticker())
-		|| document->isVideoMessage()) {
+		|| (!document->isAnimation()
+			&& !document->sticker()
+			&& !document->isVideoFile())) {
 		hidePreview();
 		return;
 	}
@@ -383,6 +384,9 @@ QSize MediaPreviewWidget::currentDimensions() const {
 			if (_document->isPremiumSticker()) {
 				result = (box /= kPremiumDownscale);
 			}
+		} else if (_document->isVideoFile()) {
+			const auto skip = st::mediaPreviewPhotoSkip;
+			box = QSize(width() - 2 * skip, height() - 2 * skip);
 		} else {
 			box = QSize(2 * max, 2 * max);
 		}
@@ -503,25 +507,38 @@ QPixmap MediaPreviewWidget::currentImage() const {
 			const auto &gif = (_gif && _gif->started())
 				? _gif
 				: _gifThumbnail;
+			const auto round = _document->isVideoMessage();
 			if (gif && gif->started()) {
 				const auto paused = _controller->isGifPausedAtLeastFor(
 					Window::GifPauseReason::MediaPreview);
 				return QPixmap::fromImage(
 					gif->current(
-						{ .frame = currentDimensions(), .keepAlpha = webm },
+						{
+							.frame = currentDimensions(),
+							.radius = (round
+								? ImageRoundRadius::Ellipse
+								: ImageRoundRadius::None),
+							.keepAlpha = webm,
+						},
 						paused ? 0 : crl::now()),
 					Qt::ColorOnly);
 			}
 			if (_cacheStatus != CacheThumbLoaded
 				&& _document->hasThumbnail()) {
 				const auto s = currentDimensions();
+				auto args = _document->isVideoFile()
+					? Images::PrepareArgs()
+					: blur;
+				if (round) {
+					args.options |= Images::Option::RoundCircle;
+				}
 				const auto thumbnail = _documentMedia->thumbnail();
 				if (thumbnail) {
-					_cache = thumbnail->pix(s, blur);
+					_cache = thumbnail->pix(s, args);
 					_cacheStatus = CacheThumbLoaded;
 				} else if (const auto blurred
 						= _documentMedia->thumbnailInline()) {
-					_cache = blurred->pix(s, blur);
+					_cache = blurred->pix(s, args.blurred());
 					_cacheStatus = CacheThumbLoaded;
 				}
 			}
@@ -560,7 +577,14 @@ QPixmap MediaPreviewWidget::currentImage() const {
 
 void MediaPreviewWidget::startGifAnimation(
 		const Media::Clip::ReaderPointer &gif) {
-	gif->start({ .frame = currentDimensions(), .keepAlpha = _gifWithAlpha });
+	const auto round = _document && _document->isVideoMessage();
+	gif->start({
+		.frame = currentDimensions(),
+		.radius = (round
+			? ImageRoundRadius::Ellipse
+			: ImageRoundRadius::None),
+		.keepAlpha = _gifWithAlpha,
+	});
 }
 
 void MediaPreviewWidget::validateGifAnimation() {
