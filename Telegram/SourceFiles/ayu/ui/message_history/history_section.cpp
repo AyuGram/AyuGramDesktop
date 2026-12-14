@@ -585,6 +585,7 @@ void Widget::showAnimatedHook(
 
 void Widget::showFinishedHook() {
 	_fixedBar->setAnimatingMode(false);
+	_selectionBar->setVisible(!_inner->getSelectedIds().empty());
 }
 
 bool Widget::floatPlayerHandleWheelEvent(QEvent *e) {

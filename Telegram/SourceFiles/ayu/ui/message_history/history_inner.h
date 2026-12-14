@@ -9,10 +9,13 @@
 #include "ayu/ui/message_history/history_item.h"
 #include "ayu/ui/message_history/history_section.h"
 #include "base/timer.h"
+#include "history/history_message_selection.h"
+#include "history/view/history_view_cursor_state.h"
 #include "history/view/history_view_element.h"
 #include "menu/menu_antispam_validator.h"
 #include "mtproto/sender.h"
 #include "ui/effects/animations.h"
+#include "ui/widgets/scroll_area.h"
 #include "ui/widgets/tooltip.h"
 #include "ui/dragging_scroll_manager.h"
 #include "ui/rp_widget.h"
@@ -186,6 +189,7 @@ protected:
 	void enterEventHook(QEnterEvent *e) override;
 	void leaveEventHook(QEvent *e) override;
 	void contextMenuEvent(QContextMenuEvent *e) override;
+	bool eventHook(QEvent *e) override;
 
 	// Resizes content and counts natural widget height for the desired width.
 	int resizeGetHeight(int newWidth) override;
@@ -243,6 +247,14 @@ private:
 	QPoint mapPointToItem(QPoint point, const Element *view) const;
 
 	void showContextMenu(QContextMenuEvent *e, bool showFromTouch = false);
+
+	void touchEvent(QTouchEvent *e);
+	void touchScrollUpdated(const QPoint &screenPos);
+	void touchResetSpeed();
+	void touchUpdateSpeed();
+	void touchDeaccelerate(int32 elapsed);
+	void onTouchSelect();
+	void onTouchScrollTimer();
 	void savePhotoToFile(not_null<PhotoData*> photo);
 	void saveDocumentToFile(not_null<DocumentData*> document);
 	void copyContextImage(not_null<PhotoData*> photo);
@@ -294,6 +306,7 @@ private:
 		Direction direction,
 		const std::vector<AyuMessageBase> &messages);
 	Element *viewForItem(const HistoryItem *item);
+	[[nodiscard]] bool myView(not_null<const Element*> view) const;
 
 	void toggleScrollDateShown();
 	void repaintScrollDateCallback();
@@ -301,6 +314,7 @@ private:
 	bool displayScrollDate() const;
 	void scrollDateHide();
 	void scrollDateCheck();
+	void scrollDateCheckDownward();
 	void scrollDateHideByTimer();
 
 	// This function finds all history items that are displayed and calls template method
@@ -356,6 +370,22 @@ private:
 	int _visibleTopFromItem = 0;
 
 	bool _scrollDateShown = false;
+	bool _scrollDateAfterDayCrossing = false;
+	bool _beingDestroyed = false;
+
+	base::Timer _touchSelectTimer;
+	base::Timer _touchScrollTimer;
+	bool _touchScroll = false;
+	bool _touchSelect = false;
+	bool _touchInProgress = false;
+	QPoint _touchStart, _touchPrevPos, _touchPos;
+	Ui::TouchScrollState _touchScrollState = Ui::TouchScrollState::Manual;
+	bool _touchPrevPosValid = false;
+	bool _touchWaitingAcceleration = false;
+	QPoint _touchSpeed;
+	crl::time _touchSpeedTime = 0;
+	crl::time _touchAccelerationTime = 0;
+	crl::time _touchTime = 0;
 	Ui::Animations::Simple _scrollDateOpacity;
 	SingleQueuedInvokation _scrollDateCheck;
 	base::Timer _scrollDateHideTimer;
@@ -382,11 +412,11 @@ private:
 	QPoint _mousePosition;
 	Element *_mouseActionItem = nullptr;
 	CursorState _mouseCursorState = CursorState();
-	uint16 _mouseTextSymbol = 0;
+	TextState _mouseTextAnchor;
 	bool _pressWasInactive = false;
 
 	Element *_selectedItem = nullptr;
-	TextSelection _selectedText;
+	HistoryView::MessageSelection _selectedTextSelection;
 	bool _wasSelectedText = false; // was some text selected in current drag action
 	Qt::CursorShape _cursor = style::cur_default;
 
