@@ -306,6 +306,8 @@ set(ayugram_sqlite_definitions
 )
 set_source_files_properties(${src_loc}/ayu/libs/sqlite/sqlite3.c PROPERTIES
     COMPILE_DEFINITIONS "${ayugram_sqlite_definitions}")
+set_source_files_properties(${src_loc}/ayu/data/ayu_database.cpp PROPERTIES
+    COMPILE_DEFINITIONS SQLITE_ORM_OMITS_CODECVT)
 
 if (NOT DESKTOP_APP_DISABLE_SWIFT6)
     telegram_add_apple_swift_runtime(Telegram)
