@@ -1388,6 +1388,7 @@ struct DialogInfo {
 	Type type = Type::Unknown;
 	Utf8String name;
 	Utf8String lastName;
+	Utf8String username;
 
 	MTPInputPeer input = MTP_inputPeerEmpty();
 	int32 topMessageId = 0;
