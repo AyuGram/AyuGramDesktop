@@ -1,0 +1,115 @@
+name: Windows Release
+
+on:
+  push:
+    branches:
+      - dev
+    paths:
+      - '.github/workflows/windows-release.yml'
+      - 'CMakeLists.txt'
+      - 'Telegram/**'
+      - 'cmake/**'
+      - '.gitmodules'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: windows-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-windows:
+    name: Build Windows x64
+    runs-on: windows-2025
+    timeout-minutes: 360
+    steps:
+      - name: Checkout source and submodules
+        uses: actions/checkout@v4
+        with:
+          ref: dev
+          path: tdesktop
+          submodules: recursive
+          fetch-depth: 1
+
+      - name: Enable long paths
+        shell: pwsh
+        run: git config --global core.longpaths true
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+
+      - name: Initialize MSVC x64 toolchain
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+          toolset: '14.44'
+
+      - name: Prepare dependencies
+        shell: cmd
+        working-directory: ${{ github.workspace }}
+        run: |
+          if not exist Libraries mkdir Libraries
+          if not exist ThirdParty mkdir ThirdParty
+          call tdesktop\Telegram\build\prepare\win.bat
+          if errorlevel 1 exit /b 1
+
+      - name: Configure AyuGram
+        shell: cmd
+        working-directory: ${{ github.workspace }}\tdesktop\Telegram
+        run: |
+          call configure.bat x64 -D TDESKTOP_API_ID=2040 -D TDESKTOP_API_HASH=b18441a1ff607e10a989891a5462e627
+          if errorlevel 1 exit /b 1
+
+      - name: Build Release
+        shell: pwsh
+        working-directory: ${{ github.workspace }}\tdesktop
+        run: |
+          cmake --build out --config Release --target Telegram --parallel 4
+          if ($LASTEXITCODE -ne 0) { throw "AyuGram Release build failed." }
+
+      - name: Package portable build
+        shell: pwsh
+        working-directory: ${{ github.workspace }}\tdesktop
+        run: |
+          $source = Join-Path $PWD 'out/Release'
+          if (-not (Test-Path $source)) { throw "Release output directory not found: $source" }
+          $executables = @(Get-ChildItem $source -Filter '*.exe' -File -Recurse)
+          if ($executables.Count -eq 0) { throw 'No executable was produced.' }
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          $package = Join-Path $PWD 'dist/AyuGramDesktop-Windows-x64'
+          New-Item -ItemType Directory -Force -Path $package | Out-Null
+          Copy-Item -Path (Join-Path $source '*') -Destination $package -Recurse -Force
+          Copy-Item LEGAL $package
+          if (Test-Path LICENSE) { Copy-Item LICENSE $package }
+          Compress-Archive -Path (Join-Path $package '*') -DestinationPath (Join-Path $PWD 'dist/AyuGramDesktop-Windows-x64.zip') -CompressionLevel Optimal
+          Get-Item (Join-Path $PWD 'dist/AyuGramDesktop-Windows-x64.zip') | Format-List Name,Length
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: AyuGramDesktop-Windows-x64
+          path: tdesktop/dist/AyuGramDesktop-Windows-x64.zip
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish GitHub Release
+        if: success()
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ayugram-7.5.1-windows-build-${{ github.run_number }}
+          target_commitish: dev
+          name: AyuGram Desktop 7.5.1 — Windows x64 build ${{ github.run_number }}
+          body: |
+            Windows x64 portable build from the KBRDevUz/AyuGramDesktop fork.
+
+            - Based on AyuGram Desktop 7.5.1.
+            - Built from the `dev` branch by GitHub Actions.
+            - Source code is available in this repository under GPL-3.0.
+          files: tdesktop/dist/AyuGramDesktop-Windows-x64.zip
+          fail_on_unmatched_files: true
+          draft: false
+          prerelease: true
