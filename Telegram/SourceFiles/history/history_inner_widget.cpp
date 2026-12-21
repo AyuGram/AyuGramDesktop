@@ -6768,6 +6768,7 @@ auto HistoryInner::accessibleElements() const
 
 void HistoryInner::invalidateAccessibleElements() {
 	_accessibleElements = std::nullopt;
+	_accessibilityIdentities.invalidateIndices();
 	_accessibilityUnreadBar = nullptr;
 }
 
@@ -7107,36 +7108,17 @@ quintptr HistoryInner::accessibilityChildIdentity(int index) const {
 	if (elementIndex < 0 || elementIndex >= int(elements.size())) {
 		return 0;
 	}
-	const auto item = elements[elementIndex]->data();
-	const auto i = _accessibilityIdentities.find(item);
-	if (i != _accessibilityIdentities.end()) {
-		return i->second;
-	}
-	const auto token = ++_accessibilityIdentityCounter;
-	_accessibilityIdentities.emplace(item, token);
-	return token;
+	return _accessibilityIdentities.ensure(
+		elements[elementIndex]->data(),
+		elementIndex);
 }
 
 int HistoryInner::accessibilityChildIndexByIdentity(
 		quintptr identity) const {
-	// One pass over the elements looking each item up in the issued
-	// tokens map: only an item that was already handed out a token can
-	// match, so rows never seen by the accessibility layer just do not
-	// compare equal.
-	if (!identity) {
-		return -1;
-	}
-	const auto &elements = accessibleElements();
-	const auto barIndex = accessibilityUnreadBarIndex();
-	for (auto i = 0, n = int(elements.size()); i != n; ++i) {
-		const auto j = _accessibilityIdentities.find(
-			elements[i]->data());
-		if (j != _accessibilityIdentities.end()
-			&& j->second == identity) {
-			return (barIndex >= 0 && i >= barIndex) ? (i + 1) : i;
-		}
-	}
-	return -1;
+	return _accessibilityIdentities.indexOf(
+		identity,
+		accessibleElements(),
+		accessibilityUnreadBarIndex());
 }
 
 void HistoryInner::applyAccessibilityFocus(

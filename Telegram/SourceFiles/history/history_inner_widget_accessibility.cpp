@@ -27,6 +27,65 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 namespace HistoryView {
 
+quintptr AccessibilityIdentities::ensure(
+		not_null<const HistoryItem*> item,
+		int index) {
+	const auto [i, inserted] = _tokens.try_emplace(item, 0);
+	if (inserted) {
+		i->second = ++_counter;
+		if (_indices) {
+			_indices->emplace(i->second, index);
+		}
+	}
+	return i->second;
+}
+
+int AccessibilityIdentities::indexOf(
+		quintptr identity,
+		const std::vector<Element*> &elements,
+		int barIndex) {
+	if (!identity) {
+		return -1;
+	}
+	if (!_indices) {
+		auto &indices = _indices.emplace();
+		indices.reserve(_tokens.size());
+		for (auto i = 0, n = int(elements.size()); i != n; ++i) {
+			const auto j = _tokens.find(elements[i]->data());
+			if (j != _tokens.end()) {
+				indices.emplace(j->second, i);
+			}
+		}
+	}
+	const auto i = _indices->find(identity);
+	if (i == _indices->end()) {
+		return -1;
+	}
+	const auto index = i->second;
+	return (barIndex >= 0 && index >= barIndex) ? (index + 1) : index;
+}
+
+void AccessibilityIdentities::invalidateIndices() {
+	_indices = std::nullopt;
+}
+
+void AccessibilityIdentities::remove(not_null<const HistoryItem*> item) {
+	if (const auto i = _tokens.find(item); i != _tokens.end()) {
+		if (_indices) {
+			_indices->erase(i->second);
+		}
+		_tokens.erase(i);
+	}
+}
+
+void AccessibilityIdentities::prune(
+		Fn<bool(not_null<const HistoryItem*>)> keep) {
+	std::erase_if(_tokens, [&](const auto &entry) {
+		return !keep(entry.first);
+	});
+	invalidateIndices();
+}
+
 QString MessageAccessibilityName(
 		not_null<const Element*> view,
 		not_null<History*> history) {

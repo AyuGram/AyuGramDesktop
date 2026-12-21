@@ -1144,10 +1144,7 @@ private:
 	bool _announceFirstMessages = false;
 	HistoryItem *_accessibilityFocusedItem = nullptr;
 	HistoryItem *_accessibilitySelectionAnchor = nullptr;
-	mutable base::flat_map<
-		not_null<const HistoryItem*>,
-		quintptr> _accessibilityIdentities;
-	mutable quintptr _accessibilityIdentityCounter = 0;
+	mutable HistoryView::AccessibilityIdentities _accessibilityIdentities;
 	mutable std::optional<std::vector<Element*>> _accessibleElements;
 	mutable const Element *_accessibilityUnreadBar = nullptr;
 	mutable int _accessibilityUnreadBarIndex = -1;
