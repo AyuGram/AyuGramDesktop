@@ -3134,6 +3134,9 @@ if (APPLE AND NOT build_macstore)
 endif()
 
 if (WIN32)
+    set_property(SOURCE "${res_loc}/winrc/Telegram.rc" APPEND PROPERTY
+        OBJECT_DEPENDS "${res_loc}/art/icon256.ico"
+    )
     # message(${CMAKE_GENERATOR})
     # mt.exe -manifest "${res_loc}/winrc/Telegram.manifest" "-inputresource:\"$<TARGET_FILE:Telegram>\";#1" "-outputresource:\"$<TARGET_FILE:Telegram>\";#1" >NUL
     # set(hash_symbol "#")
