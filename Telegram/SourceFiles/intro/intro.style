@@ -122,6 +122,7 @@ introPhone: InputField(introCountry) {
 	width: 225px;
 }
 introQrLoginLinkTop: 368px;
+introBotLoginLinkTop: 392px;
 introName: introCountry;
 introPassword: introCountry;
 introPasswordTop: 74px;

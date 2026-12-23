@@ -24,13 +24,9 @@ constexpr auto kFirstSharedMediaLimit = 0;
 constexpr auto kHistoryLimit = 50;
 constexpr auto kDefaultSearchTimeoutMs = crl::time(200);
 
-struct HistoryWindow {
-	int offsetId = 0;
-	int addOffset = 0;
-	int limit = 0;
-};
+} // namespace
 
-[[nodiscard]] HistoryWindow PrepareHistoryWindow(
+HistoryWindow PrepareHistoryWindow(
 		MsgId messageId,
 		Data::LoadDirection direction) {
 	const auto limit = kHistoryLimit;
@@ -60,8 +56,6 @@ struct HistoryWindow {
 		.limit = limit,
 	};
 }
-
-} // namespace
 
 MTPMessagesFilter PrepareSearchFilter(Storage::SharedMediaType type) {
 	using Type = Storage::SharedMediaType;
@@ -326,27 +320,6 @@ SearchResult ParseSearchResult(
 		}();
 	}
 	return result;
-}
-
-HistoryRequest PrepareHistoryRequest(
-		not_null<PeerData*> peer,
-		MsgId messageId,
-		Data::LoadDirection direction) {
-	const auto window = PrepareHistoryWindow(messageId, direction);
-	const auto minId = 0;
-	const auto maxId = 0;
-	const auto hash = uint64(0);
-	const auto offsetDate = int32(0);
-
-	return MTPmessages_GetHistory(
-		peer->input(),
-		MTP_int(window.offsetId),
-		MTP_int(offsetDate),
-		MTP_int(window.addOffset),
-		MTP_int(window.limit),
-		MTP_int(maxId),
-		MTP_int(minId),
-		MTP_long(hash));
 }
 
 HistoryResult ParseHistoryResult(

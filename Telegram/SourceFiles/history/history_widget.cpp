@@ -233,6 +233,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 // AyuGram includes
 #include "ayu/ayu_settings.h"
+#include "ayu/features/bot_session/bot_session.h"
 #include "ayu/features/filters/filters_cache_controller.h"
 #include "ayu/features/forward/ayu_forward.h"
 #include "ayu/features/message_shot/message_shot.h"
@@ -5384,32 +5385,26 @@ void HistoryWidget::firstLoadMessages() {
 		}
 	}
 
-	const auto offsetDate = 0;
-	const auto maxId = 0;
-	const auto minId = 0;
-	const auto historyHash = uint64(0);
-
 	const auto history = from;
 	const auto type = Data::Histories::RequestType::History;
 	auto &histories = history->owner().histories();
 	_firstLoadRequest = histories.sendRequest(history, type, [=](
 			Fn<void()> finish) {
-		return history->session().api().request(MTPmessages_GetHistory(
-			history->peer->input(),
-			MTP_int(offsetId),
-			MTP_int(offsetDate),
-			MTP_int(offset),
-			MTP_int(loadCount),
-			MTP_int(maxId),
-			MTP_int(minId),
-			MTP_long(historyHash)
-		)).done([=](const MTPmessages_Messages &result) {
+		const auto done = [=](const MTPmessages_Messages &result) {
 			messagesReceived(history->peer, result, _firstLoadRequest);
 			finish();
-		}).fail([=](const MTP::Error &error) {
+		};
+		const auto fail = [=](const MTP::Error &error) {
 			messagesFailed(error, _firstLoadRequest);
 			finish();
-		}).send();
+		};
+		return Ayu::RequestHistory(
+			history,
+			offsetId,
+			offset,
+			loadCount,
+			done,
+			fail);
 	});
 }
 
@@ -5436,10 +5431,6 @@ void HistoryWidget::loadMessages() {
 	const auto loadCount = offsetId
 		? kMessagesPerPage
 		: kMessagesPerPageFirst;
-	const auto offsetDate = 0;
-	const auto maxId = 0;
-	const auto minId = 0;
-	const auto historyHash = uint64(0);
 
 	DEBUG_LOG(("JumpToEnd(%1, %2, %3): Loading up before %4."
 		).arg(_history->peer->name()
@@ -5452,22 +5443,21 @@ void HistoryWidget::loadMessages() {
 	auto &histories = history->owner().histories();
 	_preloadRequest = histories.sendRequest(history, type, [=](
 			Fn<void()> finish) {
-		return history->session().api().request(MTPmessages_GetHistory(
-			history->peer->input(),
-			MTP_int(offsetId),
-			MTP_int(offsetDate),
-			MTP_int(addOffset),
-			MTP_int(loadCount),
-			MTP_int(maxId),
-			MTP_int(minId),
-			MTP_long(historyHash)
-		)).done([=](const MTPmessages_Messages &result) {
+		const auto done = [=](const MTPmessages_Messages &result) {
 			messagesReceived(history->peer, result, _preloadRequest);
 			finish();
-		}).fail([=](const MTP::Error &error) {
+		};
+		const auto fail = [=](const MTP::Error &error) {
 			messagesFailed(error, _preloadRequest);
 			finish();
-		}).send();
+		};
+		return Ayu::RequestHistory(
+			history,
+			offsetId,
+			addOffset,
+			loadCount,
+			done,
+			fail);
 	});
 }
 
@@ -5536,10 +5526,6 @@ void HistoryWidget::loadMessagesDown() {
 		++offsetId;
 		++addOffset;
 	}
-	const auto offsetDate = 0;
-	const auto maxId = 0;
-	const auto minId = 0;
-	const auto historyHash = uint64(0);
 
 	DEBUG_LOG(("JumpToEnd(%1, %2, %3): Loading down after %4."
 		).arg(_history->peer->name()
@@ -5552,22 +5538,21 @@ void HistoryWidget::loadMessagesDown() {
 	auto &histories = history->owner().histories();
 	_preloadDownRequest = histories.sendRequest(history, type, [=](
 			Fn<void()> finish) {
-		return history->session().api().request(MTPmessages_GetHistory(
-			history->peer->input(),
-			MTP_int(offsetId + 1),
-			MTP_int(offsetDate),
-			MTP_int(addOffset),
-			MTP_int(loadCount),
-			MTP_int(maxId),
-			MTP_int(minId),
-			MTP_long(historyHash)
-		)).done([=](const MTPmessages_Messages &result) {
+		const auto done = [=](const MTPmessages_Messages &result) {
 			messagesReceived(history->peer, result, _preloadDownRequest);
 			finish();
-		}).fail([=](const MTP::Error &error) {
+		};
+		const auto fail = [=](const MTP::Error &error) {
 			messagesFailed(error, _preloadDownRequest);
 			finish();
-		}).send();
+		};
+		return Ayu::RequestHistory(
+			history,
+			offsetId + 1,
+			addOffset,
+			loadCount,
+			done,
+			fail);
 	});
 }
 
@@ -5622,32 +5607,27 @@ void HistoryWidget::delayedShowAt(
 			offsetId = -_delayedShowAtMsgId;
 		}
 	}
-	const auto offsetDate = 0;
-	const auto maxId = 0;
-	const auto minId = 0;
-	const auto historyHash = uint64(0);
 
 	const auto history = from;
 	const auto type = Data::Histories::RequestType::History;
 	auto &histories = history->owner().histories();
 	_delayedShowAtRequest = histories.sendRequest(history, type, [=](
 			Fn<void()> finish) {
-		return history->session().api().request(MTPmessages_GetHistory(
-			history->peer->input(),
-			MTP_int(offsetId),
-			MTP_int(offsetDate),
-			MTP_int(offset),
-			MTP_int(loadCount),
-			MTP_int(maxId),
-			MTP_int(minId),
-			MTP_long(historyHash)
-		)).done([=](const MTPmessages_Messages &result) {
+		const auto done = [=](const MTPmessages_Messages &result) {
 			messagesReceived(history->peer, result, _delayedShowAtRequest);
 			finish();
-		}).fail([=](const MTP::Error &error) {
+		};
+		const auto fail = [=](const MTP::Error &error) {
 			messagesFailed(error, _delayedShowAtRequest);
 			finish();
-		}).send();
+		};
+		return Ayu::RequestHistory(
+			history,
+			offsetId,
+			offset,
+			loadCount,
+			done,
+			fail);
 	});
 }
 

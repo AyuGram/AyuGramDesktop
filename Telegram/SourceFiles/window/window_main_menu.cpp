@@ -705,6 +705,7 @@ void MainMenu::setupMenu() {
 	const auto &settings = AyuSettings::getInstance();
 
 	const auto controller = _controller;
+	const auto bot = controller->session().isBot();
 	const auto addAction = [&](
 			rpl::producer<QString> text,
 			IconDescriptor &&descriptor) {
@@ -759,7 +760,7 @@ void MainMenu::setupMenu() {
 			object_ptr<Ui::PlainShadow>(_menu),
 			{ 0, st::mainMenuSkip, 0, st::mainMenuSkip });
 
-		if (settings.showNewGroupInDrawer())
+		if (!bot && settings.showNewGroupInDrawer())
 		AddMyChannelsBox(addAction(
 			tr::lng_create_group_title(),
 			{ &st::menuIconGroups }
@@ -769,7 +770,7 @@ void MainMenu::setupMenu() {
 			}
 		});
 
-		if (settings.showNewChannelInDrawer())
+		if (!bot && settings.showNewChannelInDrawer())
 		AddMyChannelsBox(addAction(
 			tr::lng_create_channel_title(),
 			{ &st::menuIconChannel }
@@ -779,21 +780,21 @@ void MainMenu::setupMenu() {
 			}
 		});
 
-		if (settings.showContactsInDrawer())
+		if (!bot && settings.showContactsInDrawer())
 		addAction(
 			tr::lng_menu_contacts(),
 			{ &st::menuIconUserShow }
 		)->setClickedCallback([=] {
 			controller->show(PrepareContactsBox(controller));
 		});
-		if (settings.showCallsInDrawer())
+		if (!bot && settings.showCallsInDrawer())
 		addAction(
 			tr::lng_menu_calls(),
 			{ &st::menuIconPhone }
 		)->setClickedCallback([=] {
 			::Calls::ShowCallsBox(controller);
 		});
-		if (settings.showSavedMessagesInDrawer())
+		if (!bot && settings.showSavedMessagesInDrawer())
 		addAction(
 			tr::lng_saved_messages(),
 			{ &st::menuIconSavedMessages }
@@ -801,7 +802,7 @@ void MainMenu::setupMenu() {
 			controller->showPeerHistory(controller->session().user());
 		});
 
-		if (settings.showLReadToggleInDrawer()) {
+		if (!bot && settings.showLReadToggleInDrawer()) {
 			addAction(
 				tr::ayu_LReadMessages(),
 				{ &st::ayuLReadMenuIcon }
@@ -817,7 +818,7 @@ void MainMenu::setupMenu() {
 			});
 		}
 
-		if (settings.showSReadToggleInDrawer()) {
+		if (!bot && settings.showSReadToggleInDrawer()) {
 			const auto callback = [=](Fn<void()> &&close) {
 				auto &ghost = AyuSettings::ghost(&controller->session());
 				const auto prev = ghost.sendReadMessages();
@@ -848,7 +849,7 @@ void MainMenu::setupMenu() {
 		}
 
 		const auto session = &controller->session();
-		if (settings.showMoneyInDrawer())
+		if (!bot && settings.showMoneyInDrawer())
 		addBadgedAction(
 			tr::lng_wallet_menu(),
 			{ &st::walletMenuIcon },

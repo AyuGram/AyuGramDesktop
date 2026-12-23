@@ -40,6 +40,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ayu/ayu_settings.h"
 #include "ayu/ayu_worker.h"
 #include "ayu/data/messages_storage.h"
+#include "ayu/features/bot_session/bot_session.h"
 #include "ayu/utils/telegram_helpers.h"
 
 
@@ -497,6 +498,21 @@ void Histories::sendDialogRequests() {
 			}
 		}
 	};
+	if (session().isBot()) {
+		const auto left = std::make_shared<int>(int(histories.size()));
+		for (const auto &history : histories) {
+			const auto state = lookup(history);
+			if (state && state->sentReadTill && state->sentReadDone) {
+				history->setInboxReadTill(state->sentReadTill);
+			}
+			session().botSession().requestDialogEntry(history, [=] {
+				if (!--*left) {
+					finalize();
+				}
+			});
+		}
+		return;
+	}
 	session().api().request(MTPmessages_GetPeerDialogs(
 		MTP_vector(std::move(peers))
 	)).done([=](const MTPmessages_PeerDialogs &result) {
@@ -643,16 +659,7 @@ void Histories::requestGroupAround(not_null<HistoryItem*> item) {
 	constexpr auto kMaxAlbumCount = 10;
 	const auto requestId = sendRequest(history, RequestType::History, [=](
 			Fn<void()> finish) {
-		return session().api().request(MTPmessages_GetHistory(
-			history->peer->input(),
-			MTP_int(id),
-			MTP_int(0), // offset_date
-			MTP_int(-kMaxAlbumCount),
-			MTP_int(2 * kMaxAlbumCount - 1),
-			MTP_int(0), // max_id
-			MTP_int(0), // min_id
-			MTP_long(0) // hash
-		)).done([=](const MTPmessages_Messages &result) {
+		const auto done = [=](const MTPmessages_Messages &result) {
 			_owner->processExistingMessages(
 				history->peer->asChannel(),
 				result);
@@ -661,10 +668,18 @@ void Histories::requestGroupAround(not_null<HistoryItem*> item) {
 				history->peer->id,
 				result);
 			finish();
-		}).fail([=] {
+		};
+		const auto fail = [=](const MTP::Error &) {
 			_chatListGroupRequests.remove(key);
 			finish();
-		}).send();
+		};
+		return Ayu::RequestHistory(
+			history,
+			id,
+			-kMaxAlbumCount,
+			2 * kMaxAlbumCount - 1,
+			done,
+			fail);
 	});
 	_chatListGroupRequests.emplace(
 		key,
@@ -1139,6 +1154,7 @@ int Histories::sendRequest(
 				id,
 				PostponedHistoryRequest{ std::move(sent.generator) });
 			session().api().request(sent.id).cancel();
+			session().botSession().cancelHistory(sent.id);
 			return true;
 		};
 		state.sent.erase(
@@ -1421,6 +1437,7 @@ void Histories::finishSentRequest(
 	const auto i = state->sent.find(id);
 	if (i != end(state->sent)) {
 		session().api().request(i->second.id).cancel();
+		session().botSession().cancelHistory(i->second.id);
 		state->sent.erase(i);
 	}
 	if (!state->postponed.empty() && !postponeHistoryRequest(*state)) {

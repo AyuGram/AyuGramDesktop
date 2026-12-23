@@ -962,7 +962,8 @@ void UserData::setBirthday(const tl::conditional<MTPBirthday> &value) {
 }
 
 bool UserData::hasCalls() const {
-	return (callsStatus() != CallsStatus::Disabled)
+	return !session().isBot()
+		&& (callsStatus() != CallsStatus::Disabled)
 		&& (callsStatus() != CallsStatus::Unknown);
 }
 

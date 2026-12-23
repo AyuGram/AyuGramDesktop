@@ -30,6 +30,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "styles/style_intro.h"
 
+// AyuGram includes
+#include "intro/intro_bot_token.h"
+
+
 namespace Intro {
 namespace details {
 namespace {
@@ -98,6 +102,7 @@ PhoneWidget::PhoneWidget(
 	}, lifetime());
 	setErrorCentered(true);
 	setupQrLogin();
+	setupBotLogin();
 
 	if (!_country->chooseCountry(getData()->country)) {
 		_country->chooseCountry(u"US"_q);
@@ -129,6 +134,24 @@ void PhoneWidget::setupQrLogin() {
 	qrLogin->setClickedCallback([=] {
 		goNextOrBack<QrWidget>();
 	});
+}
+
+void PhoneWidget::setupBotLogin() {
+	const auto botLogin = Ui::CreateChild<Ui::LinkButton>(
+		this,
+		tr::ayu_BotLoginLink(tr::now));
+	botLogin->show();
+
+	rpl::combine(
+		sizeValue(),
+		botLogin->widthValue()
+	) | rpl::on_next([=](QSize size, int botLoginWidth) {
+		botLogin->moveToLeft(
+			(size.width() - botLoginWidth) / 2,
+			contentTop() + st::introBotLoginLinkTop);
+	}, botLogin->lifetime());
+
+	botLogin->setClickedCallback([=] { goNext<BotTokenWidget>(); });
 }
 
 void PhoneWidget::resizeEvent(QResizeEvent *e) {

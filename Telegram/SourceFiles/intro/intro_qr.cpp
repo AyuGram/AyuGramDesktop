@@ -35,6 +35,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_intro.h"
 
 // AyuGram includes
+#include "intro/intro_bot_token.h"
 #include "main/main_domain.h"
 
 
@@ -378,6 +379,22 @@ void QrWidget::setupControls() {
 	}, _skip->lifetime());
 
 	_skip->setClickedCallback([=] { submit(); });
+
+	const auto botLogin = Ui::CreateChild<Ui::LinkButton>(
+		this,
+		tr::ayu_BotLoginLink(tr::now));
+	rpl::combine(
+		sizeValue(),
+		botLogin->widthValue()
+	) | rpl::on_next([=](QSize size, int botLoginWidth) {
+		botLogin->moveToLeft(
+			(size.width() - botLoginWidth) / 2,
+			(contentTop()
+				+ st::introQrSkipTop
+				+ 3 * st::normalFont->height));
+	}, botLogin->lifetime());
+
+	botLogin->setClickedCallback([=] { goNext<BotTokenWidget>(); });
 }
 
 void QrWidget::setupPasskeyLink() {

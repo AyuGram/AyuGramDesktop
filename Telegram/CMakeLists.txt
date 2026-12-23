@@ -256,6 +256,8 @@ set(ayugram_files
         ayu/features/message_shot/message_shot.h
         ayu/features/message_shot/message_shot_theme_state.cpp
         ayu/features/message_shot/message_shot_theme_state.h
+        ayu/features/bot_session/bot_session.cpp
+        ayu/features/bot_session/bot_session.h
         ayu/features/forward/ayu_forward.cpp
         ayu/features/forward/ayu_forward.h
         ayu/features/forward/ayu_forward_rich.cpp
@@ -1816,6 +1818,8 @@ PRIVATE
     inline_bots/inline_results_inner.h
     inline_bots/inline_results_widget.cpp
     inline_bots/inline_results_widget.h
+    intro/intro_bot_token.cpp
+    intro/intro_bot_token.h
     intro/intro_code.cpp
     intro/intro_code.h
     intro/intro_email.cpp

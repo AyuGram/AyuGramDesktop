@@ -75,6 +75,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 // AyuGram includes
 #include "api/api_blocked_peers.h"
 #include "ayu/ayu_settings.h"
+#include "ayu/features/bot_session/bot_session.h"
 
 
 namespace Main {
@@ -161,6 +162,7 @@ Session::Session(
 , _downloader(std::make_unique<Storage::DownloadManagerMtproto>(_api.get()))
 , _uploader(std::make_unique<Storage::Uploader>(_api.get()))
 , _storage(std::make_unique<Storage::Facade>())
+, _botSession(std::make_unique<Ayu::BotSession>(this))
 , _data(std::make_unique<Data::Session>(this))
 , _user(_data->processUser(user))
 , _emojiStickersPack(std::make_unique<Stickers::EmojiPack>(this))
@@ -375,6 +377,7 @@ void Session::finishLogout() {
 	unlockTerms();
 	data().stories().drafts().clear();
 	data().stories().editSources().clear();
+	_botSession->finishBeforeDataClear();
 	data().clear();
 	data().clearLocalStorage();
 }
@@ -382,6 +385,7 @@ void Session::finishLogout() {
 Session::~Session() {
 	Wallet::CloseWallet(this);
 	unlockTerms();
+	_botSession->finishBeforeDataClear();
 	data().clear();
 	ClickHandler::clearActive();
 	ClickHandler::unpressed();
@@ -413,6 +417,10 @@ void Session::notifyDownloaderTaskFinished() {
 
 rpl::producer<> Session::downloaderTaskFinished() const {
 	return downloader().taskFinished();
+}
+
+bool Session::isBot() const {
+	return _user->isBot();
 }
 
 bool Session::premium() const {

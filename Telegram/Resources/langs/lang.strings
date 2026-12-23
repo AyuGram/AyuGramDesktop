@@ -10057,3 +10057,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "ayu_AboutText1" = "ToS breaking Telegram client based on {api_link}.";
 "ayu_UpdateAyuGram" = "Update AyuGram";
 "ayu_UtilityRestartRequired" = "The app will close in 5 seconds.";
+"ayu_BotLoginLink" = "Log in as a bot";
+"ayu_BotLoginTitle" = "Bot Token";
+"ayu_BotLoginDescription" = "Enter the token you received from @BotFather.";
+"ayu_BotLoginToken" = "Token";
+"ayu_BotLoginInvalid" = "This bot token is invalid or was revoked.";
