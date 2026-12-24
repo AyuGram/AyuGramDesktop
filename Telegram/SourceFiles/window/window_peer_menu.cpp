@@ -3865,8 +3865,8 @@ base::weak_qptr<Ui::BoxContent> ShowForwardMessagesBox(
 		Data::ForwardDraft{
 			.ids = std::move(items),
 			.options = (base::IsExtendedContextMenuModifierPressed()
-				? Data::ForwardOptions::NoSenderNames
-				: Data::ForwardOptions::PreserveInfo),
+				? Data::ForwardOptions::PreserveInfo
+				: Data::ForwardOptions::NoSenderNames),
 		},
 		std::move(successCallback));
 }

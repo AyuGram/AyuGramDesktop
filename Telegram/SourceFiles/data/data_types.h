@@ -400,7 +400,7 @@ enum class ViewRemovalReason : uchar {
 
 struct ForwardDraft {
 	MessageIdsList ids;
-	ForwardOptions options = ForwardOptions::PreserveInfo;
+	ForwardOptions options = ForwardOptions::NoSenderNames;
 
 	friend inline auto operator<=>(
 		const ForwardDraft&,
@@ -409,7 +409,7 @@ struct ForwardDraft {
 
 struct ResolvedForwardDraft {
 	HistoryItemsList items;
-	ForwardOptions options = ForwardOptions::PreserveInfo;
+	ForwardOptions options = ForwardOptions::NoSenderNames;
 };
 
 } // namespace Data

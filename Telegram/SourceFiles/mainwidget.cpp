@@ -110,6 +110,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 // AyuGram includes
 #include "ayu/features/forward/ayu_forward.h"
+#include "history/view/controls/history_view_forward_panel.h"
 
 
 namespace {
@@ -631,6 +632,10 @@ bool MainWidget::setForwardDraft(
 		return false;
 	}
 
+	draft.options = HistoryView::Controls::NormalizeForwardOptions(
+		&session(),
+		items,
+		draft.options);
 	history->setForwardDraft(topicRootId, monoforumPeerId, std::move(draft));
 	_controller->showThread(
 		thread,

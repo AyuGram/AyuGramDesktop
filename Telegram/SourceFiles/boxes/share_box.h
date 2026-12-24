@@ -138,7 +138,7 @@ public:
 			int sendersCount = 0;
 			int captionsCount = 0;
 			bool show = false;
-			bool dropNames = false;
+			bool dropNames = true;
 		} forwardOptions;
 
 		using MoneyRestrictionError = RecipientMoneyRestrictionError;

@@ -2482,7 +2482,7 @@ void FastShareMessage(
 			.captionsCount = ItemsForwardCaptionsCount(items),
 			.show = !hasOnlyForcedForwardedInfo
 				&& canShowRichForwardOptions,
-			.dropNames = base::IsExtendedContextMenuModifierPressed(),
+			.dropNames = !base::IsExtendedContextMenuModifierPressed(),
 		},
 		.moneyRestrictionError = ShareMessageMoneyRestrictionError(),
 	};

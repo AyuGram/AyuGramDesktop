@@ -996,6 +996,7 @@ void FormattedDateClickHandler::onClick(ClickContext context) const {
 						session->api().forwardMessages(
 							Data::ResolvedForwardDraft{
 								.items = { item },
+								.options = Data::ForwardOptions::PreserveInfo,
 							},
 							action,
 							[=] { DoneSetReminder(show); });
