@@ -120,6 +120,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 // AyuGram includes
 #include "ayu/ayu_settings.h"
 #include "ayu/ayu_worker.h"
+#include "ayu/features/bot_session/bot_session.h"
 #include "ayu/features/forward/ayu_forward.h"
 #include "ayu/utils/telegram_helpers.h"
 
@@ -446,6 +447,9 @@ void ApiWrap::requestTermsUpdate() {
 		}
 	}).fail([=] {
 		_termsUpdateRequestId = 0;
+		if (_session->isBot()) {
+			return;
+		}
 		_termsUpdateSendAt = crl::now() + kTermsUpdateTimeoutMin;
 		requestTermsUpdate();
 	}).send();
@@ -1009,6 +1013,11 @@ void ApiWrap::requestDialogs(Data::Folder *folder) {
 }
 
 void ApiWrap::requestMoreDialogs(Data::Folder *folder) {
+	if (_session->isBot()) {
+		_dialogsLoadState = nullptr;
+		_session->botSession().start();
+		return;
+	}
 	const auto state = dialogsLoadState(folder);
 	if (!state) {
 		return;
@@ -3843,13 +3852,11 @@ void ApiWrap::requestHistory(
 		return;
 	}
 
-	const auto prepared = Api::PrepareHistoryRequest(peer, messageId, slice);
+	const auto window = Api::PrepareHistoryWindow(messageId, slice);
 	auto &histories = history->owner().histories();
 	const auto requestType = Data::Histories::RequestType::History;
 	histories.sendRequest(history, requestType, [=](Fn<void()> finish) {
-		return request(
-			std::move(prepared)
-		).done([=](const Api::HistoryRequestResult &result) {
+		const auto done = [=](const Api::HistoryRequestResult &result) {
 			const auto callbacks = _historyRequests.take(key);
 			auto parsed = Api::ParseHistoryResult(
 				peer,
@@ -3872,7 +3879,8 @@ void ApiWrap::requestHistory(
 				parsed.fullCount,
 				searchedRange);
 			finish();
-		}).fail([=](const MTP::Error &error) {
+		};
+		const auto fail = [=](const MTP::Error &error) {
 			_historyRequests.remove(key);
 			if (error.type() == u"CHANNEL_PRIVATE"_q
 				&& peer->isChannel()
@@ -3884,7 +3892,14 @@ void ApiWrap::requestHistory(
 				history->owner().notifyHistoryAccessLost(history);
 			}
 			finish();
-		}).send();
+		};
+		return Ayu::RequestHistory(
+			history,
+			window.offsetId,
+			window.addOffset,
+			window.limit,
+			done,
+			fail);
 	});
 }
 

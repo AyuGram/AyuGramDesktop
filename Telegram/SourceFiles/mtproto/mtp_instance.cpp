@@ -109,6 +109,7 @@ public:
 	[[nodiscard]] QString dctransport(ShiftedDcId shiftedDcId = 0);
 	void ping();
 	void cancel(mtpRequestId requestId);
+	void setRejectedRequests(base::flat_set<mtpTypeId> types);
 	[[nodiscard]] int32 state(mtpRequestId requestId); // < 0 means waiting for such count of ms
 	void killSession(ShiftedDcId shiftedDcId);
 	void killSessionsByShift(int shift);
@@ -133,6 +134,9 @@ public:
 		mtpRequestId afterRequestId);
 	void registerRequest(mtpRequestId requestId, ShiftedDcId shiftedDcId);
 	void unregisterRequest(mtpRequestId requestId);
+	void storeCallbacks(
+		mtpRequestId requestId,
+		ResponseHandler &&callbacks);
 	void storeRequest(
 		mtpRequestId requestId,
 		const SerializedRequest &request,
@@ -272,6 +276,7 @@ private:
 	// holds dcWithShift for request to this dc or -dc for request to main dc
 	std::map<mtpRequestId, ShiftedDcId> _requestsByDc;
 	mutable QMutex _requestByDcLock;
+	base::flat_set<mtpTypeId> _rejectedRequests;
 
 	// holds target bare dc id for auth export request
 	std::map<mtpRequestId, DcId> _authExportRequests;
@@ -1047,6 +1052,11 @@ void Instance::Private::checkDelayedRequests() {
 	}
 }
 
+void Instance::Private::setRejectedRequests(
+		base::flat_set<mtpTypeId> types) {
+	_rejectedRequests = std::move(types);
+}
+
 void Instance::Private::sendRequest(
 		mtpRequestId requestId,
 		SerializedRequest &&request,
@@ -1055,6 +1065,24 @@ void Instance::Private::sendRequest(
 		crl::time msCanWait,
 		bool needsLayer,
 		mtpRequestId afterRequestId) {
+	const auto type = mtpTypeId(
+		(*request)[SerializedRequest::kMessageBodyPosition]);
+	if (_rejectedRequests.contains(type)) {
+		// WHY: the server would refuse it anyway, so fail it without sending,
+		// asynchronously as callers expect. It is kept out of _requestMap,
+		// so nothing can wait on it through "invokeAfter".
+		storeCallbacks(requestId, std::move(callbacks));
+		crl::on_main(_instance, [=, instance = _instance] {
+			auto response = Response{ .requestId = requestId };
+			MTPRpcError(MTP_rpc_error(
+				MTP_int(400),
+				MTP_string("BOT_METHOD_INVALID: not sent")
+			)).write(response.reply);
+			instance->processCallback(response);
+		});
+		return;
+	}
+
 	const auto session = getSession(shiftedDcId);
 
 	request->requestId = requestId;
@@ -1149,14 +1177,20 @@ void Instance::Private::unregisterRequest(mtpRequestId requestId) {
 	}
 }
 
-void Instance::Private::storeRequest(
+void Instance::Private::storeCallbacks(
 		mtpRequestId requestId,
-		const SerializedRequest &request,
 		ResponseHandler &&callbacks) {
 	if (callbacks.done || callbacks.fail) {
 		QMutexLocker locker(&_parserMapLock);
 		_parserMap.emplace(requestId, std::move(callbacks));
 	}
+}
+
+void Instance::Private::storeRequest(
+		mtpRequestId requestId,
+		const SerializedRequest &request,
+		ResponseHandler &&callbacks) {
+	storeCallbacks(requestId, std::move(callbacks));
 	{
 		QWriteLocker locker(&_requestMapLock);
 		_requestMap.emplace(requestId, request);
@@ -2278,6 +2312,10 @@ void Instance::keyWasPossiblyDestroyed(ShiftedDcId shiftedDcId) {
 
 void Instance::keyDestroyedOnServer(ShiftedDcId shiftedDcId, uint64 keyId) {
 	_private->keyDestroyedOnServer(shiftedDcId, keyId);
+}
+
+void Instance::setRejectedRequests(base::flat_set<mtpTypeId> types) {
+	_private->setRejectedRequests(std::move(types));
 }
 
 void Instance::sendRequest(

@@ -3102,6 +3102,9 @@ void SessionController::startOrJoinGroupCall(not_null<PeerData*> peer) {
 void SessionController::startOrJoinGroupCall(
 		not_null<PeerData*> peer,
 		Calls::StartGroupCallArgs args) {
+	if (session().isBot()) {
+		return;
+	}
 	Core::App().calls().startOrJoinGroupCall(uiShow(), peer, args);
 }
 

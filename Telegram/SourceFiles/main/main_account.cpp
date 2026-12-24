@@ -29,6 +29,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/ui_utility.h"
 #include "window/window_controller.h"
 
+// AyuGram includes
+#include "ayu/features/bot_session/bot_session.h"
+
+
 namespace Main {
 namespace {
 
@@ -151,9 +155,12 @@ void Account::createSession(
 	DEBUG_LOG(("sessionUserSerialized.size: %1").arg(serialized.size()));
 	QDataStream peekStream(serialized);
 	const auto phone = Serialize::peekUserPhone(streamVersion, peekStream);
-	const auto flags = MTPDuser::Flag::f_self | (phone.isEmpty()
-		? MTPDuser::Flag()
-		: MTPDuser::Flag::f_phone);
+	// Only bots are saved without a phone, see Storage::Account::writeMap.
+	const auto flags = MTPDuser::Flag::f_self | (!phone.isEmpty()
+		? MTPDuser::Flag::f_phone
+		: !serialized.isEmpty()
+		? MTPDuser::Flag::f_bot
+		: MTPDuser::Flag());
 
 	createSession(
 		MTP_user(
@@ -193,6 +200,12 @@ void Account::createSession(
 	Expects(_session == nullptr);
 	Expects(_sessionValue.current() == nullptr);
 
+	user.match([&](const MTPDuser &data) {
+		if (data.is_bot()) {
+			_mtp->setRejectedRequests(Ayu::BotRejectedRequests());
+		}
+	}, [](const MTPDuserEmpty &) {
+	});
 	_session = std::make_unique<Session>(this, user, std::move(settings));
 	if (!serialized.isEmpty()) {
 		local().readSelf(_session.get(), serialized, streamVersion);
@@ -220,6 +233,9 @@ void Account::destroySession(DestroyReason reason) {
 		_session->finishLogout();
 	}
 	_session = nullptr;
+	if (_mtp) {
+		_mtp->setRejectedRequests({});
+	}
 	_destroyingSession = false;
 }
 

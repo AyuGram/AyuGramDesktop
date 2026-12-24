@@ -96,6 +96,7 @@ public:
 	QString dctransport(ShiftedDcId shiftedDcId = 0);
 	void ping();
 	void cancel(mtpRequestId requestId);
+	void setRejectedRequests(base::flat_set<mtpTypeId> types);
 	int32 state(mtpRequestId requestId); // < 0 means waiting for such count of ms
 
 	// Main thread.

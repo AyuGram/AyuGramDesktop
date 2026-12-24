@@ -1091,7 +1091,9 @@ void Updates::updateOnline(crl::time lastNonIdleTime, bool gotOtherOffline) {
 	const auto &ghost = AyuSettings::ghost(_session);
 	const auto &config = _session->serverConfig();
 	const auto isOnlineOrig = Core::App().hasActiveWindow(&session());
-	auto isOnline = ghost.sendOnlinePackets() && isOnlineOrig;
+	auto isOnline = ghost.sendOnlinePackets()
+		&& isOnlineOrig
+		&& !_session->isBot();
 
 	int updateIn = config.onlineUpdatePeriod;
 	Assert(updateIn >= 0);

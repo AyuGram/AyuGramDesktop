@@ -543,7 +543,7 @@ void AddDeleteOwnMessagesAction(
 		Data::ForumTopic *topic,
 		not_null<Window::SessionController*> sessionController,
 		const Window::PeerMenuCallback &addCallback) {
-	if (topic) {
+	if (topic || sessionController->session().isBot()) {
 		return;
 	}
 	if (const auto chat = peerData->asChat()) {

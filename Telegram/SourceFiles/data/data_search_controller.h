@@ -34,8 +34,13 @@ using SearchRequest = MTPmessages_Search;
 using SearchRequestResult = MTPmessages_Messages;
 
 using HistoryResult = SearchResult;
-using HistoryRequest = MTPmessages_GetHistory;
 using HistoryRequestResult = MTPmessages_Messages;
+
+struct HistoryWindow {
+	int offsetId = 0;
+	int addOffset = 0;
+	int limit = 0;
+};
 
 using GlobalMediaRequest = MTPmessages_SearchGlobal;
 struct GlobalMediaResult {
@@ -77,8 +82,7 @@ struct GlobalMediaResult {
 	Data::LoadDirection direction,
 	const SearchRequestResult &data);
 
-[[nodiscard]] HistoryRequest PrepareHistoryRequest(
-	not_null<PeerData*> peer,
+[[nodiscard]] HistoryWindow PrepareHistoryWindow(
 	MsgId messageId,
 	Data::LoadDirection direction);
 

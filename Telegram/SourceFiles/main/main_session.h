@@ -13,6 +13,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 class ApiWrap;
 
+namespace Ayu {
+class BotSession;
+} // namespace Ayu
+
 namespace Api {
 class Updates;
 class SendProgressManager;
@@ -144,6 +148,8 @@ public:
 	[[nodiscard]] not_null<UserData*> user() const {
 		return _user;
 	}
+	// Is known only after the session is constructed.
+	[[nodiscard]] bool isBot() const;
 	bool validateSelf(UserId id);
 
 	[[nodiscard]] Data::Changes &changes() const {
@@ -199,6 +205,9 @@ public:
 	}
 	[[nodiscard]] Api::Updates &updates() const {
 		return *_updates;
+	}
+	[[nodiscard]] Ayu::BotSession &botSession() const {
+		return *_botSession;
 	}
 	[[nodiscard]] Api::SendProgressManager &sendProgressManager() const {
 		return *_sendProgressManager;
@@ -329,6 +338,8 @@ private:
 	const std::unique_ptr<Storage::DownloadManagerMtproto> _downloader;
 	const std::unique_ptr<Storage::Uploader> _uploader;
 	const std::unique_ptr<Storage::Facade> _storage;
+
+	const std::unique_ptr<Ayu::BotSession> _botSession;
 
 	// _data depends on _downloader / _uploader.
 	const std::unique_ptr<Data::Session> _data;
