@@ -153,6 +153,8 @@ set(ayugram_files
         ayu/ayu_infra.h
         ayu/utils/ayu_mapper.cpp
         ayu/utils/ayu_mapper.h
+        ayu/utils/birthdays_export.cpp
+        ayu/utils/birthdays_export.h
         ayu/utils/qt_key_modifiers_extended.h
         ayu/utils/metadata_parsers.cpp
         ayu/utils/metadata_parsers.h
@@ -214,6 +216,8 @@ set(ayugram_files
         ayu/ui/message_history/history_section.h
         ayu/ui/boxes/edit_mark_box.cpp
         ayu/ui/boxes/edit_mark_box.h
+        ayu/ui/boxes/birthdays_box.cpp
+        ayu/ui/boxes/birthdays_box.h
         ayu/ui/boxes/font_selector.cpp
         ayu/ui/boxes/font_selector.h
         ayu/ui/boxes/import_filters_box.cpp
