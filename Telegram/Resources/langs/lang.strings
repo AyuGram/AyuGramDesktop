@@ -9794,6 +9794,14 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "ayu_MessageFieldElementVoice" = "Voice";
 "ayu_DrawerElementsHeader" = "Drawer Elements";
 "ayu_TrayElementsHeader" = "Tray Elements";
+"ayu_BirthdaysEmpty" = "None of your contacts share their birthday with you.";
+"ayu_BirthdaysExportTitle" = "Export Birthdays";
+"ayu_BirthdaysExportAll" = "Export All";
+"ayu_BirthdaysExportCalendar" = "Google, Outlook, Apple Calendar (.ics)";
+"ayu_BirthdaysExportExcel" = "Excel (.xlsx)";
+"ayu_BirthdaysExportDone#one" = "{count} birthday saved to {file}.";
+"ayu_BirthdaysExportDone#other" = "{count} birthdays saved to {file}.";
+"ayu_BirthdaysExportError" = "Could not save birthdays.";
 "ayu_MessageBubbleRadius" = "Message Bubble Radius";
 "ayu_SettingsWideMultiplier" = "Wide Messages Multiplier";
 "ayu_SettingsWideMultiplierDescription" = "You can change message width for better display on wide monitors.";

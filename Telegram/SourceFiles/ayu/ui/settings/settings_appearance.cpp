@@ -324,6 +324,13 @@ void BuildDrawerElements(SectionBuilder &builder, AyuSectionBuilder &ayu) {
 		.icon = { &st::menuIconUserShow },
 	});
 	ayu.addSettingToggle({
+		.id = u"ayu/showBirthdaysInDrawer"_q,
+		.title = tr::lng_gift_subtitle_birthdays(),
+		.getter = &AyuSettings::showBirthdaysInDrawer,
+		.setter = &AyuSettings::setShowBirthdaysInDrawer,
+		.icon = { &st::ayuBirthdaysMenuIcon },
+	});
+	ayu.addSettingToggle({
 		.id = u"ayu/showCallsInDrawer"_q,
 		.title = tr::lng_menu_calls(),
 		.getter = &AyuSettings::showCallsInDrawer,

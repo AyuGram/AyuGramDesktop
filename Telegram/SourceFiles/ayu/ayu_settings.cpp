@@ -920,6 +920,12 @@ void AyuSettings::setShowContactsInDrawer(bool val) {
 	save();
 }
 
+void AyuSettings::setShowBirthdaysInDrawer(bool val) {
+	if (_showBirthdaysInDrawer.current() == val) return;
+	_showBirthdaysInDrawer = val;
+	save();
+}
+
 void AyuSettings::setShowCallsInDrawer(bool val) {
 	if (_showCallsInDrawer.current() == val) return;
 	_showCallsInDrawer = val;
@@ -1212,6 +1218,7 @@ void to_json(nlohmann::json &j, const AyuSettings &s) {
 		{"showNewGroupInDrawer", s._showNewGroupInDrawer.current()},
 		{"showNewChannelInDrawer", s._showNewChannelInDrawer.current()},
 		{"showContactsInDrawer", s._showContactsInDrawer.current()},
+		{"showBirthdaysInDrawer", s._showBirthdaysInDrawer.current()},
 		{"showCallsInDrawer", s._showCallsInDrawer.current()},
 		{"showSavedMessagesInDrawer", s._showSavedMessagesInDrawer.current()},
 		{"showLReadToggleInDrawer", s._showLReadToggleInDrawer.current()},
@@ -1328,6 +1335,7 @@ void from_json(const nlohmann::json &j, AyuSettings &s) {
 	s._showNewGroupInDrawer = ValueOr(j, "showNewGroupInDrawer", defaults._showNewGroupInDrawer.current());
 	s._showNewChannelInDrawer = ValueOr(j, "showNewChannelInDrawer", defaults._showNewChannelInDrawer.current());
 	s._showContactsInDrawer = ValueOr(j, "showContactsInDrawer", defaults._showContactsInDrawer.current());
+	s._showBirthdaysInDrawer = ValueOr(j, "showBirthdaysInDrawer", defaults._showBirthdaysInDrawer.current());
 	s._showCallsInDrawer = ValueOr(j, "showCallsInDrawer", defaults._showCallsInDrawer.current());
 	s._showSavedMessagesInDrawer = ValueOr(j, "showSavedMessagesInDrawer", defaults._showSavedMessagesInDrawer.current());
 	s._showLReadToggleInDrawer = ValueOr(j, "showLReadToggleInDrawer", defaults._showLReadToggleInDrawer.current());

@@ -88,6 +88,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 // AyuGram includes
 #include "ayu/ayu_settings.h"
+#include "ayu/ui/boxes/birthdays_box.h"
 #include "ayu/ui/settings/settings_main.h"
 #include "ayu/utils/telegram_helpers.h"
 #include "boxes/abstract_box.h"
@@ -786,6 +787,17 @@ void MainMenu::setupMenu() {
 		)->setClickedCallback([=] {
 			controller->show(PrepareContactsBox(controller));
 		});
+		if (settings.showBirthdaysInDrawer()) {
+			AddButtonWithLabel(
+				_menu,
+				tr::lng_gift_subtitle_birthdays(),
+				Ui::BirthdaysTodayLabel(&controller->session()),
+				st::mainMenuButton,
+				{ &st::ayuBirthdaysMenuIcon }
+			)->setClickedCallback([=] {
+				controller->show(Ui::PrepareBirthdaysBox(controller));
+			});
+		}
 		if (settings.showCallsInDrawer())
 		addAction(
 			tr::lng_menu_calls(),
