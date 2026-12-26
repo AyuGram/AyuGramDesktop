@@ -495,6 +495,10 @@ muteBoxTimeField: InputField(scheduleDateField) {
 }
 muteBoxTimeFieldPadding: margins(5px, 0px, 5px, 0px);
 
+albumReorderHint: FlatLabel(boxDividerLabel) {
+	align: align(center);
+}
+
 boxAttentionDividerLabel: FlatLabel(boxDividerLabel) {
 	textFg: boxTextFgError;
 }
@@ -781,7 +785,7 @@ ownedStickerSetsMenu: PopupMenu(popupMenuWithIcons) {
 	maxHeight: 320px;
 }
 
-futureOwnerBox: Box(defaultBox) {
+stackedActionsBox: Box(defaultBox) {
 	buttonPadding: margins(0px, 0px, 0px, 14px);
 	buttonHeight: 0px;
 }

@@ -517,6 +517,8 @@ newsRowForwardIcon: IconEmoji {
 	icon: icon {{ "mini_forward", windowFg }};
 	padding: margins(0px, 2px, 2px, 0px);
 }
+newsRowTranslateIcon: icon {{ "menu/translate-16x16", dialogsDateFg }};
+newsRowTranslateIconSkip: 3px;
 newsInterestsHeadingFont: semiboldFont;
 newsInterestsPillHeight: 28px;
 newsInterestsPillPadding: margins(10px, 0px, 12px, 0px);
@@ -545,6 +547,39 @@ newsInterestsSaveBadgePadding: 4px;
 newsInterestsSaveBadgeFont: font(12px semibold);
 newsInterestsSaveBadgeSkip: 7px;
 newsInterestsSaveBottom: 19px;
+newsTranslateOfferAccept: RoundButton(defaultActiveButton) {
+	width: -24px;
+	height: newsInterestsPillHeight;
+	textTop: 5px;
+	fullRadius: true;
+}
+newsTranslateOfferNotNow: RoundButton(newsTranslateOfferAccept) {
+	textFg: newsInterestsPillFg;
+	textFgOver: newsInterestsPillFg;
+	textBg: newsInterestsPillBg;
+	textBgOver: newsInterestsPillBg;
+	ripple: newsInterestsPillRipple;
+}
+newsTranslateOfferHeading: FlatLabel(defaultFlatLabel) {
+	minWidth: 32px;
+	align: align(top);
+	textFg: dialogsNameFg;
+	style: semiboldTextStyle;
+}
+newsSourcesYes: RoundButton(defaultActiveButton) {
+	width: 68px;
+	height: newsInterestsPillHeight;
+	textTop: 5px;
+	fullRadius: true;
+}
+newsSourcesNo: RoundButton(newsSourcesYes) {
+	textFg: newsInterestsPillFg;
+	textFgOver: newsInterestsPillFg;
+	textBg: newsInterestsPillBg;
+	textBgOver: newsInterestsPillBg;
+	ripple: newsInterestsPillRipple;
+}
+newsSourcesButtonSkip: 9px;
 newsHiddenCardPadding: margins(10px, 10px, 10px, 10px);
 newsHiddenCardRadius: 16px;
 newsHiddenCardBg: windowBgOver;
@@ -575,6 +610,9 @@ newsExpandIcon: icon {{ "top_bar_news_expand-32x32", menuIconFg }};
 newsExpandIconOver: icon {{ "top_bar_news_expand-32x32", menuIconFgOver }};
 newsCollapseIcon: icon {{ "top_bar_news_collapse-32x32", menuIconFg }};
 newsCollapseIconOver: icon {{ "top_bar_news_collapse-32x32", menuIconFgOver }};
+newsSettingsSavedTooltip: ImportantTooltip(defaultImportantTooltip) {
+	arrowSkipMin: 11px;
+}
 
 dialogsUnreadMediaDotEmoji: IconEmoji {
 	icon: icon{{ "dialogs/dialogs_unread_media_dot", dialogsTextFgService }};

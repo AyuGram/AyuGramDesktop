@@ -12,6 +12,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "tgw/tgw_runtime.h"
 #include "tgw/tgw_theme.h"
 
+class QPainter;
+
 namespace HistoryView {
 
 struct HtmlWidgetGeometry {
@@ -40,7 +42,7 @@ public:
 		Element *replacing);
 	~HtmlWidget();
 
-	void draw(Painter &p, const PaintContext &context) const override;
+	void draw(QPainter &p, const PaintContext &context) const override;
 	TextState textState(QPoint point, StateRequest request) const override;
 	void updatePressed(QPoint point) override;
 
@@ -87,9 +89,9 @@ private:
 	[[nodiscard]] Tgw::RuntimeDescriptor runtimeDescriptor();
 	[[nodiscard]] bool runAllowed() const;
 	[[nodiscard]] QRect runButtonRect() const;
-	void drawRunButton(Painter &p, const PaintContext &context) const;
+	void drawRunButton(QPainter &p, const PaintContext &context) const;
 	void drawRuntime(
-		Painter &p,
+		QPainter &p,
 		const PaintContext &context,
 		QRect card) const;
 	void runWidget();
@@ -119,7 +121,7 @@ private:
 	void pressCard();
 	void releaseCard();
 	void drawStopped(
-		Painter &p,
+		QPainter &p,
 		const PaintContext &context,
 		QRect card) const;
 	void runtimeHeightChanged();

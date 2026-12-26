@@ -208,7 +208,7 @@ QImage addPadding(const QImage &original) {
 	paddedImage.setDevicePixelRatio(style::DevicePixelRatio());
 	paddedImage.fill(Qt::transparent);
 
-	auto painter = Painter(&paddedImage);
+	auto painter = QPainter(&paddedImage);
 	painter.drawImage(
 		st::messageShotPadding,
 		st::messageShotPadding,
@@ -479,7 +479,7 @@ void Make(
 			not_null<PeerData*>,
 			Ui::PeerUserpicView>();
 
-		auto p = Painter(&image);
+		auto p = QPainter(&image);
 
 		// draw the messages
 		auto y = 0;

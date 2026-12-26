@@ -338,8 +338,12 @@ void CalendarBox::Context::applyMonth(const QDate &month, bool forced) {
 	_daysShift = DaysShiftForMonth(month, _min, _firstDayOfWeek);
 	_rowsCount = RowsCountForMonth(month, _min, _max, _firstDayOfWeek);
 	_highlightedIndex = month.daysTo(_highlighted);
-	_minDayIndex = _min.isNull() ? INT_MIN : month.daysTo(_min);
-	_maxDayIndex = _max.isNull() ? INT_MAX : month.daysTo(_max);
+	_minDayIndex = _min.isNull()
+		? std::numeric_limits<int>::min()
+		: month.daysTo(_min);
+	_maxDayIndex = _max.isNull()
+		? std::numeric_limits<int>::max()
+		: month.daysTo(_max);
 	const auto shift = was.isNull() ? 0 : month.daysTo(was);
 	auto updated = false;
 	const auto update = [&](const QDate &date, int &index) {
@@ -585,7 +589,8 @@ private:
 
 	Fn<void(QDate)> _dateChosenCallback;
 
-	static constexpr auto kEmptySelection = INT_MIN / 2;
+	static constexpr auto kEmptySelection
+		= std::numeric_limits<int>::min() / 2;
 	int _selected = kEmptySelection;
 	int _pressed = kEmptySelection;
 	bool _pointerCursor = false;
@@ -1143,7 +1148,7 @@ protected:
 private:
 	void setTextFromMonth(QDate month);
 	void setText(QString text);
-	void paintDayNames(Painter &p, QRect clip);
+	void paintDayNames(QPainter &p, QRect clip);
 
 	const style::CalendarSizes &_st;
 	const style::CalendarColors &_styleColors;
@@ -1205,7 +1210,7 @@ void CalendarBox::Title::setText(QString text) {
 }
 
 void CalendarBox::Title::paintEvent(QPaintEvent *e) {
-	Painter p(this);
+	auto p = QPainter(this);
 
 	const auto clip = e->rect();
 
@@ -1225,7 +1230,8 @@ void CalendarBox::Title::paintEvent(QPaintEvent *e) {
 
 	p.setFont(st::calendarTitleFont);
 	p.setPen(_styleColors.titleTextColor);
-	p.drawTextLeft(
+	Ui::DrawTextLeft(
+		p,
 		_textLeft + triangleSize * 2,
 		(st::calendarTitleHeight - st::calendarTitleFont->height) / 2,
 		width(),
@@ -1235,7 +1241,7 @@ void CalendarBox::Title::paintEvent(QPaintEvent *e) {
 	paintDayNames(p, clip);
 }
 
-void CalendarBox::Title::paintDayNames(Painter &p, QRect clip) {
+void CalendarBox::Title::paintDayNames(QPainter &p, QRect clip) {
 	p.setFont(st::calendarDaysFont);
 	p.setPen(st::calendarDaysFg);
 	auto y = st::calendarTitleHeight + _st.padding.top();

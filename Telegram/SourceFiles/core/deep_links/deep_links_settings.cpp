@@ -5,75 +5,75 @@ the official desktop application for the Telegram messaging service.
 For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
-#include "core/deep_links/deep_links_router.h"
-
+#include "api/api_cloud_password.h"
 #include "apiwrap.h"
 #include "base/binary_guard.h"
+#include "boxes/peers/edit_peer_color_box.h"
 #include "boxes/add_contact_box.h"
+#include "boxes/connection_box.h"
+#include "boxes/edit_privacy_box.h"
 #include "boxes/gift_credits_box.h"
 #include "boxes/language_box.h"
-#include "boxes/stickers_box.h"
+#include "boxes/star_gift_box.h"
+#include "boxes/username_box.h"
+#include "calls/calls_box_controller.h"
 #include "chat_helpers/emoji_sets_manager.h"
-#include "boxes/edit_privacy_box.h"
-#include "boxes/peers/edit_peer_color_box.h"
+#include "core/deep_links/deep_links_router.h"
+#include "core/application.h"
+#include "core/click_handler_types.h"
+#include "core/core_cloud_password.h"
+#include "data/components/passkeys.h"
+#include "data/notify/data_notify_settings.h"
+#include "data/data_user.h"
+#include "history/view/history_view_version_preview.h"
 #include "info/bot/earn/info_bot_earn_widget.h"
 #include "info/bot/starref/info_bot_starref_common.h"
 #include "info/bot/starref/info_bot_starref_join_widget.h"
-#include "settings/settings_privacy_controllers.h"
-#include "ui/chat/chat_style.h"
-#include "boxes/star_gift_box.h"
-#include "ui/boxes/confirm_box.h"
-#include "ui/text/text_utilities.h"
-#include "ui/widgets/buttons.h"
-#include "boxes/username_box.h"
-#include "core/application.h"
-#include "core/click_handler_types.h"
-#include "data/data_user.h"
-#include "data/notify/data_notify_settings.h"
-#include "info/info_memento.h"
 #include "info/peer_gifts/info_peer_gifts_widget.h"
 #include "info/settings/info_settings_widget.h"
 #include "info/stories/info_stories_widget.h"
+#include "info/info_memento.h"
 #include "lang/lang_keys.h"
-#include "ui/boxes/peer_qr_box.h"
-#include "ui/layers/generic_box.h"
 #include "main/main_domain.h"
 #include "main/main_session.h"
-#include "storage/storage_domain.h"
+#include "mainwindow.h"
+#include "settings/cloud_password/settings_cloud_password_email_confirm.h"
+#include "settings/cloud_password/settings_cloud_password_input.h"
+#include "settings/cloud_password/settings_cloud_password_login_email.h"
+#include "settings/cloud_password/settings_cloud_password_start.h"
 #include "settings/sections/settings_active_sessions.h"
 #include "settings/sections/settings_advanced.h"
 #include "settings/sections/settings_blocked_peers.h"
 #include "settings/sections/settings_business.h"
 #include "settings/sections/settings_calls.h"
 #include "settings/sections/settings_chat.h"
-#include "settings/sections/settings_passkeys.h"
-#include "data/components/passkeys.h"
-#include "calls/calls_box_controller.h"
 #include "settings/sections/settings_credits.h"
 #include "settings/sections/settings_folders.h"
 #include "settings/sections/settings_global_ttl.h"
-#include "settings/sections/settings_local_storage.h"
 #include "settings/sections/settings_information.h"
 #include "settings/sections/settings_local_passcode.h"
+#include "settings/sections/settings_local_storage.h"
 #include "settings/sections/settings_main.h"
-#include "settings/cloud_password/settings_cloud_password_email_confirm.h"
-#include "settings/cloud_password/settings_cloud_password_input.h"
-#include "settings/cloud_password/settings_cloud_password_start.h"
-#include "settings/cloud_password/settings_cloud_password_login_email.h"
-#include "api/api_cloud_password.h"
-#include "core/core_cloud_password.h"
 #include "settings/sections/settings_notifications.h"
 #include "settings/sections/settings_notifications_type.h"
-#include "settings/settings_power_saving.h"
-#include "settings/settings_search.h"
-#include "settings/settings_experimental.h"
+#include "settings/sections/settings_passkeys.h"
 #include "settings/sections/settings_premium.h"
-#include "ui/power_saving.h"
 #include "settings/sections/settings_privacy_security.h"
 #include "settings/sections/settings_shortcuts.h"
+#include "settings/sections/settings_stickers.h"
 #include "settings/sections/settings_websites.h"
-#include "boxes/connection_box.h"
-#include "mainwindow.h"
+#include "settings/settings_experimental.h"
+#include "settings/settings_power_saving.h"
+#include "settings/settings_privacy_controllers.h"
+#include "settings/settings_search.h"
+#include "storage/storage_domain.h"
+#include "ui/boxes/confirm_box.h"
+#include "ui/boxes/peer_qr_box.h"
+#include "ui/chat/chat_style.h"
+#include "ui/layers/generic_box.h"
+#include "ui/text/text_utilities.h"
+#include "ui/widgets/buttons.h"
+#include "ui/power_saving.h"
 #include "window/window_controller.h"
 #include "window/window_session_controller.h"
 
@@ -318,10 +318,15 @@ Result ShowNotificationType(
 	if (!ctx.controller) {
 		return Result::NeedsAuth;
 	}
+	const auto section = ::Settings::NotificationsType::Id(type);
 	if (!highlightId.isEmpty()) {
+		if (ctx.preview.showSettingsControl
+			&& ctx.preview.showSettingsControl(section, highlightId)) {
+			return Result::Handled;
+		}
 		ctx.controller->setHighlightControlId(highlightId);
 	}
-	ctx.controller->showSettings(::Settings::NotificationsType::Id(type));
+	ctx.controller->showSettings(section);
 	return Result::Handled;
 }
 
@@ -357,9 +362,23 @@ Result ShowPrivacyBox(
 	return Result::Handled;
 }
 
+Result ShowVersion(const Context &ctx) {
+	if (ctx.preview.showVersion) {
+		ctx.preview.showVersion();
+		return Result::Handled;
+	}
+	return HistoryView::ShowVersionBox(ctx.controller)
+		? Result::Handled
+		: Result::NotFound;
+}
+
 } // namespace
 
 void RegisterSettingsHandlers(Router &router) {
+	router.add(
+		u"version"_q,
+		{ .action = CodeBlock{ ShowVersion }, .requiresAuth = false });
+
 	router.add(u"settings"_q, {
 		.path = QString(),
 		.action = SettingsSection{ ::Settings::MainId() },
@@ -536,7 +555,13 @@ void RegisterSettingsHandlers(Router &router) {
 			? ctx.path.mid(slash + 1).trimmed().toLower()
 			: QString();
 		if (!key.isEmpty()) {
-			ctx.controller->setHighlightControlId(u"experimental/"_q + key);
+			const auto id = u"experimental/"_q + key;
+			const auto section = ::Settings::Experimental::Id();
+			if (ctx.preview.showSettingsControl
+				&& ctx.preview.showSettingsControl(section, id)) {
+				return Result::Handled;
+			}
+			ctx.controller->setHighlightControlId(id);
 		}
 		ctx.controller->showSettings(::Settings::Experimental::Id());
 		return Result::Handled;
@@ -1456,52 +1481,50 @@ void RegisterSettingsHandlers(Router &router) {
 		.action = AliasTo{ u"settings"_q, u"power-saving"_q },
 	});
 
-	router.add(u"settings"_q, {
-		.path = u"appearance/stickers-and-emoji"_q,
-		.action = SettingsControl{
-			::Settings::ChatId(),
-			u"chat/stickers-emoji"_q,
-		},
-	});
+	router.add(
+		u"settings"_q,
+		{
+			.path = u"appearance/stickers-and-emoji"_q,
+			.action = SettingsSection{ ::Settings::StickersId() },
+		});
 
-	router.add(u"settings"_q, {
-		.path = u"appearance/stickers-and-emoji/edit"_q,
-		.action = CodeBlock{ [](const Context &ctx) {
-			if (!ctx.controller) {
-				return Result::NeedsAuth;
-			}
-			ctx.controller->show(Box<StickersBox>(
-				ctx.controller->uiShow(),
-				StickersBox::Section::Installed));
-			return Result::Handled;
-		}},
-	});
+	router.add(
+		u"settings"_q,
+		{
+			.path = u"appearance/stickers-and-emoji/edit"_q,
+			.action = SettingsControl{
+				::Settings::StickersId(),
+				u"chat/my-stickers"_q,
+			},
+		});
 
-	router.add(u"settings"_q, {
-		.path = u"appearance/stickers-and-emoji/trending"_q,
-		.action = CodeBlock{ [](const Context &ctx) {
-			if (!ctx.controller) {
-				return Result::NeedsAuth;
-			}
-			ctx.controller->show(Box<StickersBox>(
-				ctx.controller->uiShow(),
-				StickersBox::Section::Featured));
-			return Result::Handled;
-		}},
-	});
+	router.add(
+		u"settings"_q,
+		{
+			.path = u"appearance/stickers-and-emoji/trending"_q,
+			.action = SettingsSection{ ::Settings::TrendingStickersId() },
+		});
 
-	router.add(u"settings"_q, {
-		.path = u"appearance/stickers-and-emoji/archived"_q,
-		.action = CodeBlock{ [](const Context &ctx) {
-			if (!ctx.controller) {
-				return Result::NeedsAuth;
-			}
-			ctx.controller->show(Box<StickersBox>(
-				ctx.controller->uiShow(),
-				StickersBox::Section::Archived));
-			return Result::Handled;
-		}},
-	});
+	router.add(
+		u"settings"_q,
+		{
+			.path = u"appearance/stickers-and-emoji/archived"_q,
+			.action = SettingsSection{ ::Settings::ArchivedStickersId() },
+		});
+
+	router.add(
+		u"settings"_q,
+		{
+			.path = u"appearance/stickers-and-emoji/emoji-packs"_q,
+			.action = SettingsSection{ ::Settings::EmojiPacksId() },
+		});
+
+	router.add(
+		u"settings"_q,
+		{
+			.path = u"appearance/stickers-and-emoji/emoji-packs/archived"_q,
+			.action = SettingsSection{ ::Settings::ArchivedEmojiPacksId() },
+		});
 
 	router.add(u"settings"_q, {
 		.path = u"appearance/stickers-and-emoji/emoji"_q,
@@ -1515,13 +1538,15 @@ void RegisterSettingsHandlers(Router &router) {
 		}},
 	});
 
-	router.add(u"settings"_q, {
-		.path = u"appearance/stickers-and-emoji/emoji/suggest"_q,
-		.action = SettingsControl{
-			::Settings::ChatId(),
-			u"chat/suggest-animated-emoji"_q,
-		},
-	});
+	router.add(
+		u"settings"_q,
+		{
+			.path = u"appearance/stickers-and-emoji/emoji/suggest"_q,
+			.action = SettingsControl{
+				::Settings::EmojiPacksId(),
+				u"chat/suggest-animated-emoji"_q,
+			},
+		});
 
 	router.add(u"settings"_q, {
 		.path = u"appearance/stickers-and-emoji/emoji/quick-reaction"_q,
@@ -1539,21 +1564,25 @@ void RegisterSettingsHandlers(Router &router) {
 		},
 	});
 
-	router.add(u"settings"_q, {
-		.path = u"appearance/stickers-and-emoji/suggest-by-emoji"_q,
-		.action = SettingsControl{
-			::Settings::ChatId(),
-			u"chat/suggest-by-emoji"_q,
-		},
-	});
+	router.add(
+		u"settings"_q,
+		{
+			.path = u"appearance/stickers-and-emoji/suggest-by-emoji"_q,
+			.action = SettingsControl{
+				::Settings::StickersId(),
+				u"chat/suggest-by-emoji"_q,
+			},
+		});
 
-	router.add(u"settings"_q, {
-		.path = u"appearance/stickers-and-emoji/emoji/large"_q,
-		.action = SettingsControl{
-			::Settings::ChatId(),
-			u"chat/large-emoji"_q,
-		},
-	});
+	router.add(
+		u"settings"_q,
+		{
+			.path = u"appearance/stickers-and-emoji/emoji/large"_q,
+			.action = SettingsControl{
+				::Settings::StickersId(),
+				u"chat/large-emoji"_q,
+			},
+		});
 
 	router.add(u"settings"_q, {
 		.path = u"language"_q,

@@ -113,10 +113,13 @@ Show::operator bool() const {
 Controller::Controller() : Controller(CreateArgs{ nullptr }) {
 }
 
-Controller::Controller(SeparateId id, MsgId showAtMsgId)
+Controller::Controller(
+	SeparateId id,
+	MsgId showAtMsgId,
+	const MessageHighlightId &highlight)
 : Controller(CreateArgs{ id }) {
 	if (id) {
-		showAccount(id.account, showAtMsgId);
+		showAccount(id.account, showAtMsgId, highlight);
 	}
 }
 
@@ -153,12 +156,13 @@ Main::Account &Controller::account() const {
 }
 
 void Controller::showAccount(not_null<Main::Account*> account) {
-	showAccount(account, ShowAtUnreadMsgId);
+	showAccount(account, ShowAtUnreadMsgId, {});
 }
 
 void Controller::showAccount(
 		not_null<Main::Account*> account,
-		MsgId singlePeerShowAtMsgId) {
+		MsgId singlePeerShowAtMsgId,
+		const MessageHighlightId &highlight) {
 	Expects(isPrimary() || _id.account == account);
 
 	const auto prevAccount = _id.account;
@@ -200,7 +204,10 @@ void Controller::showAccount(
 		_widget.updateWindowIcon();
 		if (session) {
 			setupSideBar();
-			setupMain(singlePeerShowAtMsgId, std::move(oldContentCache));
+			setupMain(
+				singlePeerShowAtMsgId,
+				highlight,
+				std::move(oldContentCache));
 
 			session->updates().isIdleValue(
 			) | rpl::filter([=](bool idle) {
@@ -430,10 +437,14 @@ void Controller::setupIntro(
 
 void Controller::setupMain(
 		MsgId singlePeerShowAtMsgId,
+		const MessageHighlightId &highlight,
 		QPixmap oldContentCache) {
 	Expects(_sessionController != nullptr);
 
-	_widget.setupMain(singlePeerShowAtMsgId, std::move(oldContentCache));
+	_widget.setupMain(
+		singlePeerShowAtMsgId,
+		highlight,
+		std::move(oldContentCache));
 
 	if (const auto id = Ui::Emoji::NeedToSwitchBackToId()) {
 		Ui::Emoji::LoadAndSwitchTo(&_sessionController->session(), id);

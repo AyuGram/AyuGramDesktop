@@ -36,12 +36,14 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "mainwindow.h"
 #include "settings.h"
 #include "storage/storage_account.h"
+#include "storage/storage_domain.h"
 #include "storage/storage_shared_media.h"
 #include "ui/layers/layer_widget.h"
 #include "ui/wrap/fade_wrap.h"
 #include "ui/ui_utility.h"
 #include "window/window_columns.h"
 #include "window/window_controller.h"
+#include "window/window_lock_widgets.h"
 #include "window/window_restore_shell.h"
 #include "window/window_session_controller.h"
 
@@ -81,6 +83,7 @@ constexpr auto kAskedKey = std::string_view("windows_state.asked");
 	case SeparateType::Community:
 	case SeparateType::SavedSublist:
 	case SeparateType::SharedMedia:
+	case SeparateType::News:
 		return true;
 	}
 	return false;
@@ -93,6 +96,7 @@ constexpr auto kAskedKey = std::string_view("windows_state.asked");
 	case SeparateType::Chat:
 	case SeparateType::Forum:
 	case SeparateType::SavedSublist:
+	case SeparateType::News:
 		return true;
 	case SeparateType::Community:
 	case SeparateType::SharedMedia:
@@ -103,7 +107,16 @@ constexpr auto kAskedKey = std::string_view("windows_state.asked");
 
 [[nodiscard]] bool NeedsThread(SeparateType type) {
 	return (type != SeparateType::Primary)
-		&& (type != SeparateType::Archive);
+		&& (type != SeparateType::Archive)
+		&& (type != SeparateType::News);
+}
+
+[[nodiscard]] bool LockedNews(
+		SeparateType type,
+		not_null<Main::Session*> session) {
+	return (type == SeparateType::News)
+		&& (Core::App().passcodeLocked()
+			|| session->termsLocked().has_value());
 }
 
 [[nodiscard]] SeparateId StepSeparateId(
@@ -114,7 +127,8 @@ constexpr auto kAskedKey = std::string_view("windows_state.asked");
 	case SeparateType::Primary:
 		return SeparateId(not_null(&session->account()));
 	case SeparateType::Archive:
-		return SeparateId(SeparateType::Archive, session);
+	case SeparateType::News:
+		return SeparateId(data.type, session);
 	case SeparateType::Chat:
 		return windowThread
 			? SeparateId(SeparateType::Chat, windowThread)
@@ -478,7 +492,7 @@ uint64 SavedAccessHash(not_null<PeerData*> peer) {
 struct SavedWindows::Step {
 	SavedWindow data;
 	Main::Session *session = nullptr;
-	std::vector<Data::Thread*> slots;
+	std::vector<base::weak_ptr<Data::Thread>> slots;
 	std::unique_ptr<RestoreShell> shell;
 	SeparateId createdId = SeparateId(nullptr);
 	int id = 0;
@@ -641,6 +655,11 @@ QByteArray SavedWindows::collect() const {
 	}
 	if (list.size() > kMaxSavedWindows) {
 		list.resize(kMaxSavedWindows);
+	}
+	if (_app->domain().local().hasLocalPasscode()) {
+		for (auto &window : list) {
+			window.title = QString();
+		}
 	}
 	return Serialize(list);
 }
@@ -1022,7 +1041,7 @@ void SavedWindows::startStep(SavedWindow &&data) {
 	step->id = ++_stepIdCounter;
 	step->data = std::move(data);
 	step->session = session;
-	step->slots.resize(1 + step->data.chats.size(), nullptr);
+	step->slots.resize(1 + step->data.chats.size());
 	const auto stepId = step->id;
 	session->account().sessionChanges(
 	) | rpl::on_next([=](Main::Session *) {
@@ -1032,10 +1051,9 @@ void SavedWindows::startStep(SavedWindow &&data) {
 		}
 	}, step->lifetime);
 
-	if (!NeedsThread(step->data.type)) {
-		const auto id = (step->data.type == SeparateType::Primary)
-			? SeparateId(not_null(&session->account()))
-			: SeparateId(SeparateType::Archive, session);
+	if (!NeedsThread(step->data.type)
+		&& !LockedNews(step->data.type, session)) {
+		const auto id = StepSeparateId(step->data, session, nullptr);
 		ensureStepWindow(step, id, step->data.position);
 	}
 
@@ -1076,36 +1094,50 @@ SavedWindows::Step *SavedWindows::stepById(int stepId) const {
 	return nullptr;
 }
 
-QString SavedWindows::shellTitle(
+rpl::producer<QString> SavedWindows::shellTitleValue(
 		const SavedWindow &data,
 		not_null<Main::Session*> session) const {
-	const auto settings = _app->settings().windowTitleContent();
-	const auto name = settings.hideChatName
-		? QString()
-		: st::wrap_rtl(data.title);
-	if (data.type == SeparateType::SharedMedia
-		&& data.sharedMediaType >= 0
-		&& data.sharedMediaType < Storage::kSharedMediaTypeCount) {
-		const auto media = Info::Media::SharedMediaTitle(
-			Storage::SharedMediaType(data.sharedMediaType))(tr::now);
-		return name.isEmpty() ? media : (name + u" @ "_q + media);
-	}
-	const auto user = (!settings.hideAccountName
-		&& _app->domain().accountsAuthedCount() > 1)
-		? st::wrap_rtl(session->user()->name())
-		: QString();
-	return name.isEmpty()
-		? (user.isEmpty() ? u"Telegram"_q : user)
-		: user.isEmpty()
-		? name
-		: (name + u" @ "_q + user);
+	const auto title = data.title;
+	const auto type = data.type;
+	const auto sharedMediaType = data.sharedMediaType;
+	const auto weak = base::make_weak(session);
+	const auto &settings = _app->settings();
+	return rpl::single(
+		settings.windowTitleContent()
+	) | rpl::then(
+		settings.windowTitleContentChanges()
+	) | rpl::map([=](Core::WindowTitleContent content) {
+		const auto strong = weak.get();
+		if (!strong) {
+			return QString();
+		}
+		const auto name = (content.hideChatName || title.isEmpty())
+			? QString()
+			: st::wrap_rtl(title);
+		if (type == SeparateType::SharedMedia
+			&& sharedMediaType >= 0
+			&& sharedMediaType < Storage::kSharedMediaTypeCount) {
+			const auto media = Info::Media::SharedMediaTitle(
+				Storage::SharedMediaType(sharedMediaType))(tr::now);
+			return name.isEmpty() ? media : (name + u" @ "_q + media);
+		}
+		const auto user = (!content.hideAccountName
+			&& strong->domain().accountsAuthedCount() > 1)
+			? st::wrap_rtl(strong->user()->name())
+			: QString();
+		return name.isEmpty()
+			? (user.isEmpty() ? u"Telegram"_q : user)
+			: user.isEmpty()
+			? name
+			: (name + u" @ "_q + user);
+	});
 }
 
 void SavedWindows::createShell(not_null<Step*> step) {
 	Expects(step->shell == nullptr);
 
 	step->shell = std::make_unique<RestoreShell>(
-		shellTitle(step->data, step->session),
+		shellTitleValue(step->data, step->session),
 		step->data.position);
 	const auto stepId = step->id;
 	step->shell->closeRequests(
@@ -1142,10 +1174,12 @@ void SavedWindows::finishStep(not_null<Step*> step) {
 		&& !step->shellClosed
 		&& !Core::Quitting();
 	const auto id = finishing
-		? StepSeparateId(step->data, step->session, step->slots[0])
+		? StepSeparateId(step->data, step->session, step->slots[0].get())
 		: SeparateId(nullptr);
 	const auto showable = id && SeparateWindowThreadAvailable(id);
-	if (showable && SeparateWindowLocked(id)) {
+	if (showable
+		&& (SeparateWindowLocked(id)
+			|| LockedNews(id.type, step->session))) {
 		finishStepWhenUnlocked(step);
 		return;
 	}
@@ -1214,10 +1248,11 @@ void SavedWindows::markUnavailable(std::unique_ptr<Step> step) {
 	if (Core::Quitting()) {
 		return;
 	}
+	const auto weak = base::make_weak(step->session);
 	auto shell = step->shell
 		? std::move(step->shell)
 		: std::make_unique<RestoreShell>(
-			shellTitle(step->data, step->session),
+			shellTitleValue(step->data, step->session),
 			step->data.position);
 	pushClosed(std::move(step->data), shell.get());
 	const auto raw = shell.get();
@@ -1233,6 +1268,16 @@ void SavedWindows::markUnavailable(std::unique_ptr<Step> step) {
 				_deadShells.erase(i);
 			}
 		});
+	}, raw->lifetime());
+	const auto session = weak.get();
+	if (!session || session->account().maybeSession() != session) {
+		return;
+	}
+	session->account().sessionChanges(
+	) | rpl::on_next([=] {
+		if (Core::App().domain().started()) {
+			raw->close();
+		}
 	}, raw->lifetime());
 	_deadShells.push_back(std::move(shell));
 }
@@ -1550,7 +1595,7 @@ void SavedWindows::sendNextBatchRequest(not_null<Main::Session*> session) {
 void SavedWindows::createWindow(const Step &step) {
 	const auto &data = step.data;
 	const auto session = step.session;
-	const auto windowThread = step.slots[0];
+	const auto windowThread = step.slots[0].get();
 	const auto id = StepSeparateId(data, session, windowThread);
 	if (!id) {
 		return;
@@ -1684,7 +1729,7 @@ void SavedWindows::replayChats(
 	auto entries = std::vector<Entry>();
 	const auto count = int(step.data.chats.size());
 	for (auto i = 0; i != count; ++i) {
-		const auto thread = step.slots[1 + i];
+		const auto thread = step.slots[1 + i].get();
 		if (!thread || !SeparateWindowThreadAvailable(SeparateId(thread))) {
 			continue;
 		}

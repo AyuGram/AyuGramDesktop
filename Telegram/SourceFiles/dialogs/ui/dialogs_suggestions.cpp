@@ -26,6 +26,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_chat_filters.h"
 #include "data/data_download_manager.h"
 #include "data/data_folder.h"
+#include "data/data_forum_topic.h"
 #include "data/data_messages.h"
 #include "data/data_peer_values.h"
 #include "data/data_search_controller.h"
@@ -43,18 +44,15 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "info/info_memento.h"
 #include "info/info_wrap_widget.h"
 #include "inline_bots/bot_attach_web_view.h"
-#include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "settings/sections/settings_premium.h"
 #include "settings/settings_common.h"
 #include "settings/settings_credits_graphics.h"
-#include "storage/storage_shared_media.h"
 #include "ui/boxes/confirm_box.h"
 #include "ui/controls/swipe_handler.h"
-#include "ui/effects/loading_element.h"
 #include "ui/effects/ripple_animation.h"
+#include "ui/effects/skeleton_rows.h"
 #include "ui/effects/slide_animation.h"
-#include "ui/text/custom_emoji_helper.h"
 #include "ui/text/custom_emoji_text_badge.h"
 #include "ui/text/text_utilities.h"
 #include "ui/toast/toast.h"
@@ -167,7 +165,7 @@ public:
 	QSize rightActionSize() const override;
 	QMargins rightActionMargins() const override;
 	void rightActionPaint(
-		Painter &p,
+		QPainter &p,
 		int x,
 		int y,
 		int outerWidth,
@@ -409,7 +407,7 @@ QMargins RecentRow::rightActionMargins() const {
 }
 
 void RecentRow::rightActionPaint(
-		Painter &p,
+		QPainter &p,
 		int x,
 		int y,
 		int outerWidth,
@@ -1029,6 +1027,7 @@ void RecentsController::prepare() {
 	setCount(_recent.list.size());
 
 	subscribeToEvents();
+	session().recentPeers().refreshStatuses();
 }
 
 Fn<void()> RecentsController::removeAllCallback() {
@@ -2038,7 +2037,7 @@ void Suggestions::setupApps() {
 	const auto loadingRows = _appsContent->add(
 		object_ptr<Ui::SlideWrap<Ui::RpWidget>>(
 			_appsContent,
-			Ui::CreateLoadingPeerListItemWidget(
+			Ui::Skeleton::CreatePeerRows(
 				_appsContent,
 				st::recentPeersList.item,
 				2,
@@ -2484,8 +2483,8 @@ void Suggestions::updatePostsSearchVisibleRange() {
 void Suggestions::showSearchResult(
 		const ChosenRow &row,
 		const QString &query) {
-	const auto history = row.key.history();
-	if (!history) {
+	const auto thread = row.key.thread();
+	if (!thread) {
 		return;
 	}
 	_persist = true;
@@ -2494,10 +2493,16 @@ void Suggestions::showSearchResult(
 		Window::SectionShow::Way::ClearStack);
 	params.highlight = Window::SearchHighlightId(query);
 	if (row.newWindow) {
-		_controller->showInNewWindow(history->peer, showAtMsgId);
+		_controller->showInNewWindow(
+			Window::SeparateId(thread),
+			showAtMsgId,
+			params.highlight);
 		_closeRequests.fire({});
 	} else {
-		_controller->showThread(history, showAtMsgId, params);
+		if (const auto topic = thread->asTopic()) {
+			topic->owner().saveViewAsMessages(topic->forum(), false);
+		}
+		_controller->showThread(thread, showAtMsgId, params);
 	}
 }
 
@@ -2517,9 +2522,17 @@ void Suggestions::setupPostsIntro(const PostsSearchIntroState &intro) {
 			_postsSearch->setAllowedStars(0);
 		} else {
 			using namespace Settings;
-			const auto done = [=](Settings::SmallBalanceResult result) {
+			const auto query = _postsSearchQuery;
+			const auto done = crl::guard(this, [=](
+					Settings::SmallBalanceResult result) {
+				if (_hidden) {
+					return;
+				}
 				if (result == Settings::SmallBalanceResult::Success
 					|| result == Settings::SmallBalanceResult::Already) {
+					if (_postsSearchQuery != query) {
+						return;
+					}
 					const auto spent = _postsSearch->setAllowedStars(stars);
 					if (spent > 0) {
 						_controller->showToast({
@@ -2533,7 +2546,7 @@ void Suggestions::setupPostsIntro(const PostsSearchIntroState &intro) {
 						});
 					}
 				}
-			};
+			});
 			MaybeRequestBalanceIncrease(
 				_controller->uiShow(),
 				stars,

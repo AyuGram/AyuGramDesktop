@@ -1021,7 +1021,7 @@ void InnerWidget::paintEvent(QPaintEvent *e) {
 
 	const auto guard = gsl::finally([&] { _userpicsCache.clear(); });
 
-	Painter p(this);
+	QPainter p(this);
 
 	const auto clip = e->rect();
 	auto context = _controller->preparePaintContext({
@@ -1164,7 +1164,7 @@ bool InnerWidget::myView(not_null<const Element*> view) const {
 		&& (view->delegate().get() == this);
 }
 
-void InnerWidget::paintEmpty(Painter &p, not_null<const Ui::ChatStyle*> st) {
+void InnerWidget::paintEmpty(QPainter &p, not_null<const Ui::ChatStyle*> st) {
 	const auto &padding = st::historyAdminLogEmptyPadding;
 	const auto rectWidth = st::historyAdminLogEmptyWidth;
 	const auto innerWidth = rectWidth - padding.left() - padding.right();

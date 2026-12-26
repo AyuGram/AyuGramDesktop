@@ -11,11 +11,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/view/history_view_cursor_state.h"
 #include "history/view/history_view_element.h"
 #include "lang/lang_keys.h"
-#include "ui/chat/chat_style.h"
-#include "ui/effects/ripple_animation.h"
-#include "ui/painter.h"
 
 #include "styles/style_chat.h"
+
+#include <QtGui/QPainter>
 
 namespace HistoryView {
 
@@ -48,7 +47,7 @@ QSize UnsupportedWidget::countCurrentSize(int newWidth) {
 	return { newWidth, topSkip() + height + bottomSkip() };
 }
 
-void UnsupportedWidget::draw(Painter &p, const PaintContext &context) const {
+void UnsupportedWidget::draw(QPainter &p, const PaintContext &context) const {
 	_card.paintInBubble(p, context, cardRect(), _ripple.get());
 }
 

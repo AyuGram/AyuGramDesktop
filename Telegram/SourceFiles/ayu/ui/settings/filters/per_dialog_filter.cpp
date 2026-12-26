@@ -50,7 +50,7 @@ PaintRoundImageCallback PerDialogFiltersListRow::generatePaintUserpicCallback(
 		return PeerListRow::generatePaintUserpicCallback(forceRound);
 	}
 
-	return [=](Painter &p, int x, int y, int outerWidth, int size) {
+	return [=](QPainter &p, int x, int y, int outerWidth, int size) {
 		auto userpic = Ui::EmptyUserpic(
 			Ui::EmptyUserpic::UserpicColor(realId % 7),
 			u"U"_q); // U - Unknown

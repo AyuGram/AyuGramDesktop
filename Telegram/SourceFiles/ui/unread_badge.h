@@ -10,6 +10,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/text/text_custom_emoji.h"
 #include "ui/rp_widget.h"
 
+class QPainter;
+
 namespace style {
 struct VerifiedBadge;
 } // namespace style
@@ -85,11 +87,11 @@ public:
 		bool paused = false;
 		bool spam = false;
 	};
-	int drawGetWidth(Painter &p, Descriptor &&descriptor);
+	int drawGetWidth(QQPainter &p, Descriptor &&descriptor);
 	[[nodiscard]] QRect emojiStatusRect() const;
-	void paintEmojiStatusFrame(QPainter &p, crl::time now, bool paused);
+	void paintEmojiStatusFrame(QQPainter &p, crl::time now, bool paused);
 	void paintEmojiStatusFrame(
-		QPainter &p,
+		QQPainter &p,
 		crl::time now,
 		bool paused,
 		QPoint position);
@@ -103,7 +105,7 @@ public:
 
 	// How much horizontal space the badge took.
 	int drawVerified(
-		QPainter &p,
+		QQPainter &p,
 		QPoint position,
 		const style::VerifiedBadge &st);
 
@@ -112,16 +114,16 @@ private:
 	struct BotVerifiedData;
 
 	int drawTextBadge(
-		Painter &p,
+		QQPainter &p,
 		const Descriptor &descriptor,
 		TextBadgeType type);
-	int drawVerifyCheck(Painter &p, const Descriptor &descriptor);
-	int drawPremiumEmojiStatus(Painter &p, const Descriptor &descriptor);
-	int drawPremiumStar(Painter &p, const Descriptor &descriptor);
+	int drawVerifyCheck(QQPainter &p, const Descriptor &descriptor);
+	int drawPremiumEmojiStatus(QQPainter &p, const Descriptor &descriptor);
+	int drawPremiumStar(QQPainter &p, const Descriptor &descriptor);
 
-	int drawExteraCustom(Painter &p, const Descriptor &descriptor);
-	int drawExteraOfficial(Painter &p, const Descriptor &descriptor);
-	int drawExteraSupporter(Painter &p, const Descriptor &descriptor);
+	int drawExteraCustom(QPainter &p, const Descriptor &descriptor);
+	int drawExteraOfficial(QPainter &p, const Descriptor &descriptor);
+	int drawExteraSupporter(QPainter &p, const Descriptor &descriptor);
 
 	std::unique_ptr<EmojiStatus> _emojiStatus;
 	std::unique_ptr<EmojiStatus> _exteraCustomStatus;
@@ -132,7 +134,7 @@ private:
 QSize TextBadgeSize(TextBadgeType type);
 void DrawTextBadge(
 	TextBadgeType,
-	Painter &p,
+	QQPainter &p,
 	QRect rect,
 	int outerWidth,
 	const style::color &color);

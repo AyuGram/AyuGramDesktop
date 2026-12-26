@@ -39,6 +39,17 @@ constexpr auto kMaxCheckInBunch = 100;
 constexpr auto kRequestLengthLimit = 24 * 1024;
 constexpr auto kRequestCountLimit = 20;
 
+[[nodiscard]] HistoryItem *LookupTranslatable(
+		not_null<Data::Session*> owner,
+		FullMsgId id) {
+	const auto item = owner->message(id);
+	if (!item || item->computeUnavailableReason().isEmpty()) {
+		return item;
+	}
+	item->translationShowRequiresRequest({});
+	return nullptr;
+}
+
 } // namespace
 
 TranslateTracker::TranslateTracker(not_null<History*> history)
@@ -120,9 +131,6 @@ bool TranslateTracker::add(
 		|| item->isOnlyEmojiAndSpaces()) {
 		return false;
 	}
-	if (item->translationShowRequiresCheck(_bunchTranslatedTo)) {
-		_switchTranslations[item] = _bunchTranslatedTo;
-	}
 	if (!skipDependencies) {
 		if (const auto reply = item->Get<HistoryMessageReply>()) {
 			if (const auto to = reply->resolvedMessage.get()) {
@@ -140,6 +148,12 @@ bool TranslateTracker::add(
 			}
 		}
 #endif
+	}
+	if (!item->computeUnavailableReason().isEmpty()) {
+		return false;
+	}
+	if (item->translationShowRequiresCheck(_bunchTranslatedTo)) {
+		_switchTranslations[item] = _bunchTranslatedTo;
 	}
 	const auto id = item->fullId();
 	const auto i = _itemsForRecognize.find(id);
@@ -339,7 +353,7 @@ void TranslateTracker::requestSome() {
 	auto ids = std::vector<FullMsgId>();
 	ids.reserve(_requested.size());
 	for (const auto &id : _requested) {
-		if (const auto item = owner->message(id)) {
+		if (const auto item = LookupTranslatable(owner, id)) {
 			requests.push_back(Ui::PrepareTranslateProviderRequest(
 				_provider.get(),
 				session->data().peer(id.peer),
@@ -400,7 +414,7 @@ void TranslateTracker::requestSomeRich(LanguageId to, PeerId peerId) {
 	auto ids = std::vector<FullMsgId>();
 	ids.reserve(_requested.size());
 	for (const auto &id : _requested) {
-		const auto item = owner->message(id);
+		const auto item = LookupTranslatable(owner, id);
 		if (item && item->richPage()) {
 			mtpIds.push_back(MTP_int(id.msg));
 			ids.push_back(id);

@@ -8,9 +8,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/file_utilities.h"
 
 #include "base/platform/base_platform_file_utilities.h"
+#include "base/qthelp_regex.h"
 #include "base/unixtime.h"
 #include "core/application.h"
 #include "core/click_handler_types.h"
+#include "core/mime_type.h"
 #include "core/version.h"
 #include "lang/lang_keys.h"
 #include "main/main_account.h"
@@ -167,6 +169,25 @@ bool IsUrlSchemeAllowed(const QString &scheme) {
 	return false;
 }
 
+bool IsExternalAppUrlAllowed(const QUrl &url) {
+	if (!url.isValid() || url.isLocalFile()) {
+		return false;
+	}
+	const auto encoded = url.toString(QUrl::FullyEncoded);
+	const auto happ = u"happ://add/"_q;
+	if (encoded.startsWith(happ)) {
+		const auto subscription = QUrl(
+			encoded.mid(happ.size()),
+			QUrl::StrictMode);
+		return subscription.isValid()
+			&& (subscription.scheme() == u"https"_q)
+			&& !subscription.host().isEmpty();
+	}
+	return qthelp::regex_match(
+		u"^(spotify:track:[A-Za-z0-9]+|steam://run/[0-9]+)$"_q,
+		encoded).valid();
+}
+
 void ShowUnsupportedUrl() {
 	const auto text = tr::lng_open_link_unsupported(tr::now);
 	if (const auto parent = QApplication::activeWindow()) {
@@ -184,6 +205,13 @@ void OpenUrlWithOwnAutoLogin(const QString &url) {
 	crl::on_main([=] {
 		Ui::PreventDelayedActivation();
 		Platform::File::UnsafeOpenUrl(url);
+	});
+}
+
+void OpenExternalAppUrl(const QUrl &url) {
+	crl::on_main([=] {
+		Ui::PreventDelayedActivation();
+		Platform::File::UnsafeOpenExternalAppUrl(url);
 	});
 }
 
@@ -207,10 +235,24 @@ void OpenWith(const QString &filepath, Fn<void()> fallback) {
 	});
 }
 
-void Launch(const QString &filepath) {
+void Launch(const QString &filepath, LaunchMode mode) {
+	const auto blocked = [=] {
+		return (mode == LaunchMode::OnlyIfUnlocked)
+			&& Core::App().passcodeLocked();
+	};
+	if (blocked()) {
+		return;
+	}
 	crl::on_main([=] {
+		if (blocked()) {
+			return;
+		}
 		Ui::PreventDelayedActivation();
-		Platform::File::UnsafeLaunch(filepath);
+		if (Core::FileExtension(filepath).isEmpty()) {
+			Platform::File::UnsafeShowOpenWith(filepath);
+		} else {
+			Platform::File::UnsafeLaunch(filepath);
+		}
 	});
 }
 
@@ -405,7 +447,7 @@ QString ImagesOrAllFilter() {
 QString PhotoVideoFilesFilter() {
 	return u"Image and Video Files (*"_q
 		+ Ui::ImageExtensions().join(u" *"_q)
-		+ u" *.mp4 *.mov *.m4v);;"_q
+		+ u" *.mp4 *.mov *.m4v *.webm);;"_q
 		+ AllFilesFilter();
 }
 

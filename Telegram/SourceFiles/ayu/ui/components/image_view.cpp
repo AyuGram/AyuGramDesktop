@@ -132,7 +132,7 @@ void ImageView::setBackground(Fn<QImage(QSize)> render) {
 }
 
 void ImageView::paintEvent(QPaintEvent *e) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 
 	if (!renderBackground) {
 		p.fillRect(

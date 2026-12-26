@@ -16,6 +16,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
+#include "storage/storage_account.h"
 #include "ui/boxes/confirm_box.h"
 #include "window/window_session_controller.h"
 
@@ -37,7 +38,7 @@ void DropTextToThread(
 		not_null<SessionController*> controller,
 		not_null<Data::Thread*> thread,
 		const QString &text,
-		Fn<void(const QString &text)> insertIntoActive) {
+		Fn<bool(const QString &text)> insertIntoActive) {
 	if (thread->asForum()
 		|| (thread->asHistory() && thread->asHistory()->peer->monoforum())) {
 		ShowThread(controller, thread);
@@ -48,14 +49,15 @@ void DropTextToThread(
 		controller->show(Ui::MakeInformBox(tr::lng_share_cant()));
 		return;
 	}
-	if (controller->activeChatCurrent().thread() == thread) {
-		insertIntoActive(text);
+	const auto active = (controller->activeChatCurrent().thread() == thread);
+	if (active && insertIntoActive(text)) {
 		return;
 	}
 	const auto history = thread->owningHistory();
 	const auto topicRootId = thread->topicRootId();
 	const auto monoforumPeerId = thread->monoforumPeerId();
-	if (history->localEditDraft(topicRootId, monoforumPeerId)) {
+	history->session().local().readDraftsWithCursors(history);
+	if (!active && history->localEditDraft(topicRootId, monoforumPeerId)) {
 		ShowThread(controller, thread);
 		return;
 	}
@@ -72,18 +74,20 @@ void DropTextToThread(
 		int(textWithTags.text.size()),
 		Ui::kQFixedMax
 	};
+	auto reply = existing ? existing->reply : FullReplyTo();
+	reply.topicRootId = topicRootId;
+	reply.monoforumPeerId = monoforumPeerId;
 	history->setLocalDraft(std::make_unique<Data::Draft>(
 		textWithTags,
-		existing ? existing->reply : FullReplyTo{
-			.topicRootId = topicRootId,
-			.monoforumPeerId = monoforumPeerId,
-		},
+		reply,
 		existing ? existing->suggest : SuggestOptions(),
 		cursor,
 		existing ? existing->webpage : Data::WebPageDraft()));
-	history->session().changes().entryUpdated(
-		thread,
-		Data::EntryUpdate::Flag::LocalDraftSet);
+	if (!active) {
+		history->session().changes().entryUpdated(
+			thread,
+			Data::EntryUpdate::Flag::LocalDraftSet);
+	}
 }
 
 } // namespace Window

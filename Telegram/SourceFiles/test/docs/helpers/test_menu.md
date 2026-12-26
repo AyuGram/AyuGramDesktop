@@ -8,12 +8,13 @@ Source contract: [test_menu.h](../../test_menu.h).
 
 ## Use when
 
-Same-turn menu readings, actions and captures. Read the contract below and the source header before use. A custom `Ui::Menu::ItemBase` row with empty command text is activated by its full accessible name and real keys instead: [Accessible custom rows](#accessible-custom-rows). A receiver that accepts the event and builds its menu only on a later turn is read with a retake of the same reading: [Menus built on a later turn](#menus-built-on-a-later-turn).
+Same-turn menu readings, actions and captures. Read the contract below and the source header before use. A custom `Ui::Menu::ItemBase` row with empty command text is activated by its full accessible name and real keys instead: [Accessible custom rows](#accessible-custom-rows). A row of a `Ui::DropdownMenu`, such as the group call panel's menu, is read and activated the same way; open it from its toggle without `Test::Click`'s Leave: [Dropdown menus](#dropdown-menus). A receiver that accepts the event and builds its menu only on a later turn is read with a retake of the same reading: [Menus built on a later turn](#menus-built-on-a-later-turn).
 
 ## Contract and usage
 
-Deterministic `Ui::PopupMenu` capture whose readiness is content identity
-only, its `showingContent` reading, and its own self-test. `CapturePopupMenu`
+Deterministic `Ui::PopupMenu` capture that saves only a frame taken after
+the show animation finished ([The final-frame wait](#the-final-frame-wait)),
+its `showingContent` and `phase` readings, and its own self-test. `CapturePopupMenu`
 takes an optional trailing `skipReason` that gates both stages it appends, the
 opener and the capture; left empty the helper is unchanged. A locked Windows
 console is no reason to skip a popup-capture leg: arm `Test::ArmPopupHold`
@@ -84,6 +85,98 @@ stays queued, and the at-build observer, which runs exactly once, after the
 handler ran and before a `Ui::PostponeCall` marker the handler queued drained,
 with the marker run by the time the reader returns, and is not called for a
 receiver destroyed before the call (`receiver-gone`).
+
+### The final-frame wait
+
+`CapturePopupMenu` saves a frame only after the menu's show animation has
+painted its final frame. The animation grows the menu from a cache, so a
+frame taken before it ends can hold only the first rows and still not look
+blank, and the prepared capture's `LooksBlank` refusal alone lets it through
+(`2026/12/04/unsubscribe-from-a-channel-from-its-added-post-menu`,
+`work/test.md`, Run 3: menus saved without their last rows).
+
+The wait reads the popup's own phase. `PopupMenu::startShowAnimation()` sets
+`AnimatePhase::StartShow` and calls `hideChildren()`; during a normal open
+only the `Ui::PostponeCall` queued by the `PopupMenu::paintEvent()` that
+draws the animation's final frame calls `showChildren()` and sets
+`AnimatePhase::Shown`.
+`Runner::captureAndInspect` calls the capture's readiness only after
+`PreparedWidgetCapture::prepare()` has grabbed, and that readiness requires
+`PopupMenuReady` and, on a translucent popup (`useTransparency()`), the
+current `animatePhaseValue()` to read `Shown`. That producer is an
+`rpl::variable`'s `value()`, so the current phase arrives inside a
+subscription scoped to the call, also for a popup opened before the helper
+was appended.
+
+Why it ends without a natural paint. The grab is a synchronous
+`QWidget::render`, so a `PopupMenu::paintEvent()`, and the show animation
+ends on the `Ui::Animations::Manager`'s own timer or queued update, with no
+paint of the popup: `showAnimationCallback()` merely calls `update()`. Per
+Runner tick:
+
+1. While the animation runs, the grab paints an animation frame and the
+   phase stays `start-show`: refused, nothing logged.
+2. Once the animation has ended, the next grab, or an earlier natural paint,
+   draws the final frame and queues the postponed call; the readiness in that
+   same tick still reads `start-show`: refused.
+3. The posted tick unwinds and `Core::Sandbox` runs the postponed call: the
+   children are shown and the phase reads `shown`.
+4. The next tick's grab paints the live rows and is accepted.
+
+With `st::defaultPopupMenu`'s 200 ms show duration the frame is saved a tick
+or two after the animation ends.
+
+A popup without translucency. `startShowAnimation()` returns before
+`hideChildren()` and before setting the phase, and no show animation runs,
+so the helper takes it on `PopupMenuReady` and the blank-frame refusal
+alone.
+
+Resolver. Answer the popup from `resolve` as soon as it exists and keep any
+wait of your own out of it: a null answer makes `prepare()` refuse before it
+grabs, and on a popup that gets no natural paints nothing then draws the
+final frame. Put raster expectations in `inspect`.
+
+Timeout and the Windows hold. The popup has to survive the few ticks after
+`popup()` that the wait spans. A timed-out capture prints
+`PreparedWidgetCapture::pendingReason()`, the last refusal, as its
+`last state:`. For a popup that was hidden, or finished fading out
+(`hideMenu()`, `focusOutEvent`), that is `prepare()`'s
+`target is not visible: ...`; once the resolver answers null for a
+destroyed popup it is `target does not exist`; a blank grab leaves its
+blank-frame refusal. Only
+when `prepare()` accepted a frame and the readiness refused it is the last
+state `PopupMenuDetails`, its `phase=` and `showingContent=` fields
+included: a popup still open short of `phase=shown`. Run 5 of
+`2026/08/28/complete-server-history-details-hash-and-paging`
+(`work/test.md`), whose readiness included `menu()->isVisible()`, timed out
+with `last state: target does not exist` once `focusOutEvent` ->
+`hideMenu()` -> `hideEvent()` -> `deleteLater()` had taken the popup away,
+before `Test::ArmPopupHold` existed. On a Windows console that may be
+locked, arm `Test::ArmPopupHold` before the menu opens
+([popup hold reference](test_popup_hold.md)), as for any across-turn
+capture.
+
+What the self-test checks. Both capture legs' shared `inspect` asserts `a
+menu captured right after popup() shows all its rows, from a frame taken
+after the show animation finished`: the last
+`Ui::PopupMenu::showStateValue()` state the fixture menu emitted before
+`inspect` is the final one (`appearing=0 toggling=0`), and each of its three
+rows' device-pixel crop of the saved image (`DevicePixelRect`, `Crop`) is not
+`LooksBlank`. The open stage subscribes before its `popup()`, owned by the
+menu's `lifetime()`, so the reading spans both legs. Each `popup()` emits
+`appearing=1` from `startShowAnimation()` first, and after the final frame
+no paint emits again until the next show, so a capture that accepted an
+animation frame leaves `appearing=1`.
+
+```text
+TEST_RESULT: PASS: a menu captured right after popup() shows all its rows, from a frame taken after the show animation finished - lastShowState={appearing=0 opacity=1 widthProgress=1 heightProgress=1 appearingSize=0x0 toggling=0} rows=3 painted=3
+TEST_RESULT: FAIL: a menu captured right after popup() shows all its rows, from a frame taken after the show animation finished - lastShowState={appearing=1 opacity=<o> widthProgress=<w> heightProgress=<h> appearingSize=<w>x<h> toggling=0} rows=3 painted=<0 to 3>
+```
+
+The before-control restores the capture's readiness to `PopupMenuReady`
+alone: that capture accepts the first non-blank animation frame and the row
+FAILs. A launch whose first poll already lands after the animation ended
+passes the row even then, so that launch misses the control's stimulus.
 
 ### The opening-turn grab row
 
@@ -191,7 +284,8 @@ for ordinary text commands.
 
 Read and activate in the turn that opened the popup, in the same stage action.
 On an unattended console a popup may be closed before the next turn. The
-popup must be open and ready (`PopupMenuReady`); a closed one is refused, and
+popup must be open and ready (`PopupMenuReady`; a dropdown: shown and not
+fading out, [Dropdown menus](#dropdown-menus)); a closed one is refused, and
 the helper never reopens it. For a context menu, pass `reading.menu.data()`
 from `OpenContextMenu`, or `reading.menu.menu.data()` from a `built()`
 `OpenChatListContextMenu` reading. The name is the row's whole
@@ -229,7 +323,7 @@ runner->add({
 
 `ReadMenuItem` walks the popup's current `Ui::Menu`. It reads each
 non-separator row's whole accessible name into `names`. For a single enabled
-exact match the reading holds weak pointers to the popup, menu and row. Its refusals are `menu-gone` (no live `Ui::PopupMenu`),
+exact match the reading holds weak pointers to the popup, menu and row. Its refusals are `menu-gone` (no live `Ui::PopupMenu` or `Ui::DropdownMenu`),
 `no-such-item` (no row has this full name; an empty name matches none),
 `several-items` (an ambiguous name binds no row) and `item-disabled`.
 
@@ -243,7 +337,8 @@ Before any key and after every Down it checks the binding, in this order:
 - `item-stale`: the row left the Menu or its accessible name changed.
 - `several-items` or `item-disabled`: a recheck by name. The recheck never
   adopts the target it finds.
-- `menu-gone`: the popup is no longer open for input.
+- `menu-gone`: the menu is no longer open for input (a popup not
+  `PopupMenuReady`, a dropdown hidden or fading out).
 
 It then sends `Qt::Key_Down` through `Test::PressKey` until the captured row is
 the Menu's selected row with source Keyboard. It sends at most `bound` Downs,
@@ -259,8 +354,9 @@ A reading owns nothing and stays printable after its objects die. Nothing is
 read after the Return, because the product may destroy the menu from it:
 `activated()` means the key was sent, never that a callback ran or a product
 state changed. Return reaches the row's `handleKeyPress`, its
-`setClicked(Keyboard)`, `PopupMenu::handleTriggered` and finally
-`ItemBase::trigger()`. A callback connected with `ItemBase::setActionTriggered`
+`setClicked(Keyboard)`, `PopupMenu::handleTriggered` (for a dropdown
+`DropdownMenu::handleTriggered`, which starts the menu's fade first) and
+finally `ItemBase::trigger()`. A callback connected with `ItemBase::setActionTriggered`
 is direct, so it has run when the helper returns. An ordinary text row callback is queued, so it runs a turn later. Assert the
 product outcome in a later `then` or a bounded wait. The helper owns nothing
 and needs no cleanup; the selection its Downs moved and the menu's close on
@@ -269,7 +365,7 @@ Return are the product's own.
 ### Verification
 
 `AppendMenuItemActivationSelfTest` is the design-level proof of this route.
-It runs in five Runner stages over popups of its own, parented to the primary
+It runs in six Runner stages over menus of its own, parented to the primary
 window, with one custom row class modeled on `AboutAction`:
 
 1. Lookup: the custom row's exact binding and full name, an ordinary sibling
@@ -286,12 +382,135 @@ window, with one custom row class modeled on `AboutAction`:
    guarded `Ui::PostponeCall`, which the Down's settlement drains. It
    destroys the popup (`menu-gone`) or stashes its Menu (`menu-replaced`). No
    Return is sent and no callback runs.
-5. Teardown, which `Runner::onFinish` repeats.
+5. Dropdown: an ordinary row of a `Ui::DropdownMenu` on the primary window,
+   after an ordinary row and a separator, shown with `showAnimated()` and
+   driven in that same call. It is bound by its text, needs at least one
+   Down, its queued callback has run exactly once by the stage's `then`, and
+   no other callback runs. A second try right after the Return, while the
+   dropdown fades out, refuses `menu-gone` with no key.
+6. Teardown, which `Runner::onFinish` repeats.
 
 It needs no account, session or network. A missing primary window fails its
 first fixture-gate Check, and the later stages but the teardown are N/A.
 Approval needs every Check to PASS with no N/A. This page describes that
 design; executed results belong to the run's task evidence.
+
+## Dropdown menus
+
+### When to use it
+
+A `Ui::DropdownMenu` is a menu drawn inside its window as a child widget, not
+a popup window of its own. Examples: the group call panel's main menu
+(`Panel::showMainMenu()` in `calls_group_panel.cpp`, filled by `FillMenu()` in
+`calls_group_menu.cpp`; in the narrow panel of an ordinary voice chat it is
+the only way to Settings), the media viewer's "..." menu, and a poll answer's
+menu (`FillPollAnswerMenu`). Hand the dropdown to
+`ReadMenuItem(dropdown, name)` and `ActivateMenuItem(reading)`, just like a
+popup. An ordinary text row's accessible name is its text
+(`Ui::Menu::Action::accessibilityName()`), so use this route for ordinary
+dropdown rows too: `TriggerContextMenuAction` takes only a popup read by
+`OpenContextMenu`.
+
+### Preconditions and limits
+
+- Readings, refusals, timing and the self-test are those of
+  [Accessible custom rows](#accessible-custom-rows). Only "open for input"
+  differs: the dropdown must be visible and not fading out
+  (`InnerDropdown::isHiding()`). A fading dropdown has already hidden its
+  rows and no user can use it, so it is refused `menu-gone` with no key.
+- Do not wait for the rows to become visible.
+  `InnerDropdown::startShowAnimation()` hides them, and only a paint after
+  the show animation shows them again (`InnerDropdown::paintEvent`). In a
+  window that gets no paints they stay hidden. Keys select and activate
+  hidden rows.
+- It is not a Qt popup, so the [popup hold](test_popup_hold.md) does not
+  apply. It hides on a Leave of its own; on a Leave or a second left-button
+  release from a widget it watches (next subsection); when it loses focus
+  after taking it (`DropdownMenu::focusOutEvent`; the media viewer's dropdown
+  takes focus); and on macOS when its window is deactivated
+  (`macWindowDeactivateEvents()` in the `InnerDropdown` constructor). Open,
+  read and activate it in one stage action, as with a popup.
+
+### The Leave trap: opening it from a toggle
+
+`Test::Click` always ends with a `QEvent::Leave` to the widget it clicked.
+Many dropdowns watch the button that opened them: `Panel::showMainMenu()`
+installs the new menu as an event filter on the toggle
+(`installEventFilter(_menu)`) before `showAnimated()`. Check the product's
+opener for such a call. `InnerDropdown::eventFilter` turns the Leave into
+`InnerDropdown::otherLeave()`. That starts hiding the menu at once while its
+show animation runs (`hideAnimated()`), and otherwise on the next turn. So
+the click that opened the menu also closes it. A later stage finds no menu
+(the group call panel deletes its menu when the fade ends), and a same-turn
+`ActivateMenuItem` refuses the fading menu `menu-gone`.
+
+The way around: press and release the toggle yourself, each inside
+`Test::Settle`, with no Leave after them, like a real pointer that stays over
+the button. Then find the dropdown and drive its row in the same stage
+action. Do not send the toggle a Leave or another click while the menu is
+open: either one closes it. The toggle stays hovered until a later Leave; if
+a later check reads its pixels, send it one after the menu has closed. This
+is the hand-made route of
+`2026/12/03/keep-group-call-settings-from-stalling-sounds-while-the-microphone-permission-is-undecided`
+(`work/test.md`, "Panel menu").
+
+### Minimal use
+
+```cpp
+runner->add({
+	.name = u"panel menu: settings row"_q,
+	.run = [=] {
+		const auto toggle = state->toggle; // QPointer<QWidget>, alive here.
+		const auto local = QPointF(toggle->rect().center());
+		const auto global = QPointF(toggle->mapToGlobal(local));
+		Test::Settle([&] {
+			auto press = QMouseEvent(
+				QEvent::MouseButtonPress,
+				local,
+				global,
+				Qt::LeftButton,
+				Qt::LeftButton,
+				Qt::NoModifier);
+			QApplication::sendEvent(toggle.data(), &press);
+		});
+		if (toggle) {
+			Test::Settle([&] {
+				auto release = QMouseEvent(
+					QEvent::MouseButtonRelease,
+					local,
+					global,
+					Qt::LeftButton,
+					Qt::NoButton,
+					Qt::NoModifier);
+				QApplication::sendEvent(toggle.data(), &release);
+			});
+		}
+		// No QEvent::Leave: the menu watches the toggle.
+		const auto menus = Test::FindVisible<Ui::DropdownMenu>(state->window);
+		Test::Check(
+			menus.size() == 1,
+			u"panel menu: exactly one dropdown is open"_q,
+			u"menus=%1"_q.arg(menus.size()));
+		if (menus.size() != 1) {
+			return;
+		}
+		const auto row = Test::ReadMenuItem(
+			menus.front(),
+			tr::lng_group_call_settings(tr::now));
+		const auto key = Test::ActivateMenuItem(row);
+		Test::Check(
+			key.activated(),
+			u"panel menu: Return sent to the Settings row"_q,
+			Test::MenuItemReadingDetails(row)
+				+ u" "_q
+				+ Test::MenuItemActivationDetails(key));
+	},
+	.then = [=] {
+		// An ordinary row's callback is queued: assert its outcome here, or
+		// wait for it in a bounded until of a later stage.
+	},
+});
+```
 
 ## Menus built on a later turn
 

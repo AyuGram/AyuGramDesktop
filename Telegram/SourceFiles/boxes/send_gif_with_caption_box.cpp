@@ -11,6 +11,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/event_filter.h"
 #include "boxes/premium_preview_box.h"
 #include "chat_helpers/compose/compose_show.h"
+#include "chat_helpers/emoji_pack_source.h"
 #include "chat_helpers/field_autocomplete.h"
 #include "chat_helpers/message_field.h"
 #include "chat_helpers/tabbed_panel.h"
@@ -34,6 +35,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/view/history_view_message.h"
 #include "history/history.h"
 #include "history/history_item.h"
+#include "history/history_item_helpers.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "media/clip/media_clip_reader.h"
@@ -110,7 +112,7 @@ void SetupCaptionFieldInBox(
 			&& !controller->session().premium()) {
 			ShowPremiumPreviewBox(controller, premiumFeature);
 		} else {
-			Data::InsertCustomEmoji(field, data.document);
+			ChatHelpers::InsertEmojiFromPicker(field, data);
 		}
 	}, field->lifetime());
 
@@ -609,6 +611,7 @@ void CaptionBox(
 			return;
 		}
 		*confirmed = true;
+		options.fromStickerSet = ChatHelpers::HasEmojiFromPack(input);
 		done(std::move(options), textWithTags);
 	};
 	if (cancelled) {
@@ -666,6 +669,11 @@ void SendGifWithCaptionBox(
 			auto &file = edited.files.front();
 			file.spoiler = state->hasSpoiler;
 			file.caption = t;
+			if (peer->isChat() || peer->isMegagroup()) {
+				o.groupEphemeralFileCommand = IsEphemeralCommandFileCaption(
+					peer->owner().history(peer),
+					file.caption);
+			}
 		} else {
 			o.mediaSpoiler = state->hasSpoiler;
 		}

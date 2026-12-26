@@ -34,6 +34,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_session.h"
 #include "settings/sections/settings_premium.h"
 #include "settings/settings_common.h"
+#include "storage/storage_account.h"
 #include "ui/chat/chat_style.h"
 #include "ui/chat/chat_theme.h"
 #include "ui/effects/path_shift_gradient.h"
@@ -41,7 +42,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/toast/toast.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/discrete_sliders.h"
-#include "ui/painter.h"
 #include "ui/ui_utility.h"
 #include "ui/vertical_list.h"
 #include "window/themes/window_theme.h"
@@ -55,6 +55,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_menu_icons.h"
 #include "styles/style_settings.h"
 
+#include <QtGui/QPainter>
 #include <QtGui/QPainterPath>
 #include <QtWidgets/QApplication>
 #include <QtWidgets/QWidget>
@@ -244,6 +245,9 @@ PreviewWrap::PreviewWrap(
 	) | rpl::on_next([=] {
 		update();
 	}, lifetime());
+
+	session->downloaderTaskFinished(
+	) | rpl::on_next([=] { update(); }, lifetime());
 
 	session->data().viewResizeRequest(
 	) | rpl::on_next([=](not_null<Element*> view) {
@@ -545,7 +549,7 @@ void PreviewWrap::highlightUsedLink(
 }
 
 void PreviewWrap::paintEvent(QPaintEvent *e) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 
 	p.translate(_position);
 
@@ -1733,6 +1737,9 @@ void ShowReplyToChatBox(
 		const auto history = thread->owningHistory();
 		const auto topicRootId = thread->topicRootId();
 		const auto monoforumPeerId = thread->monoforumPeerId();
+		// Clear first: the read may restore a stored edit to keep open.
+		history->clearLocalEditDraft(topicRootId, monoforumPeerId);
+		history->session().local().readDraftsWithCursors(history);
 		const auto draft = history->localDraft(topicRootId, monoforumPeerId);
 		const auto textWithTags = draft
 			? draft->textWithTags
@@ -1740,13 +1747,14 @@ void ShowReplyToChatBox(
 		const auto cursor = draft ? draft->cursor : MessageCursor();
 		reply.topicRootId = topicRootId;
 		reply.monoforumPeerId = monoforumPeerId;
-		history->setLocalDraft(std::make_unique<Data::Draft>(
+		auto replacement = std::make_unique<Data::Draft>(
 			textWithTags,
 			reply,
 			SuggestOptions(),
 			cursor,
-			Data::WebPageDraft()));
-		history->clearLocalEditDraft(topicRootId, monoforumPeerId);
+			draft ? draft->webpage : Data::WebPageDraft());
+		replacement->aiApplied = draft && draft->aiApplied;
+		history->setLocalDraft(std::move(replacement));
 		history->session().changes().entryUpdated(
 			thread,
 			Data::EntryUpdate::Flag::LocalDraftSet);

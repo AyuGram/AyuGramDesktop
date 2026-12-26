@@ -64,7 +64,10 @@ public:
 	int accessibilityChildColumnCount(int row) const override;
 	QAccessible::Role accessibilityChildSubItemRole() const override;
 	QString accessibilityChildSubItemName(int row, int column) const override;
-	QString accessibilityChildSubItemValue(
+	QString accessibilityChildSubItemDescription(
+		int row,
+		int column) const override;
+	QString accessibilityChildSubItemIdentifier(
 		int row,
 		int column) const override;
 	bool accessibilityChildSupportsActions(int index) const override;
@@ -345,7 +348,7 @@ void CountrySelectBox::Inner::focusInEvent(QFocusEvent *e) {
 }
 
 void CountrySelectBox::Inner::paintEvent(QPaintEvent *e) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 	const auto clip = e->rect();
 	p.setClipRect(clip);
 
@@ -402,14 +405,15 @@ void CountrySelectBox::Inner::paintEvent(QPaintEvent *e) {
 
 		p.setFont(nameFont);
 		p.setPen(st::countryRowNameFg);
-		p.drawTextLeft(padding.left(), y + padding.top(), width(), name);
+		Ui::DrawTextLeft(p, padding.left(), y + padding.top(), width(), name);
 
 		if (_type == Type::Phones) {
 			p.setFont(codeFont);
 			p.setPen(selected
 				? st::countryRowCodeFgOver
 				: st::countryRowCodeFg);
-			p.drawTextLeft(
+			Ui::DrawTextLeft(
+				p,
 				padding.left() + nameWidth + padding.right(),
 				y + padding.top(),
 				width(),
@@ -674,7 +678,7 @@ auto CountrySelectBox::Inner::accessibilityChildSubItemRole() const
 	return QAccessible::Cell;
 }
 
-QString CountrySelectBox::Inner::accessibilityChildSubItemName(
+QString CountrySelectBox::Inner::accessibilityChildSubItemDescription(
 		int row,
 		int column) const {
 	if (column == 0) {
@@ -685,7 +689,18 @@ QString CountrySelectBox::Inner::accessibilityChildSubItemName(
 	return {};
 }
 
-QString CountrySelectBox::Inner::accessibilityChildSubItemValue(
+QString CountrySelectBox::Inner::accessibilityChildSubItemIdentifier(
+		int row,
+		int column) const {
+	if (column == 0) {
+		return u"name"_q;
+	} else if (column == 1 && _type == Type::Phones) {
+		return u"code"_q;
+	}
+	return {};
+}
+
+QString CountrySelectBox::Inner::accessibilityChildSubItemName(
 		int row,
 		int column) const {
 	const auto &list = current();

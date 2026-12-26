@@ -33,6 +33,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "platform/mac/touchbar/mac_touchbar_manager.h"
 #include "platform/mac/global_menu_mac.h"
 #include "platform/mac/native_event_mac.h"
+#include "platform/mac/touchbar_host_mac.h"
 #include "platform/mac/window_title_settings_mac.h"
 #include "platform/platform_notifications_manager.h"
 #include "platform/platform_specific.h"
@@ -44,7 +45,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/widgets/popup_menu.h"
 #include "ui/dynamic_image.h"
 #include "ui/dynamic_thumbnails.h"
-#include "ui/painter.h"
 #include "ui/unread_counter_format.h"
 #include "window/window_controller.h"
 #include "window/window_session_controller.h"
@@ -55,9 +55,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include <QtCore/QPointer>
 #include <QtGui/QContextMenuEvent>
+#include <QtGui/QPainter>
 #include <QtWidgets/QLineEdit>
 #include <QtWidgets/QTextEdit>
 
+#include <Carbon/Carbon.h>
 #include <Cocoa/Cocoa.h>
 #include <CoreFoundation/CFURL.h>
 #include <IOKit/IOKitLib.h>
@@ -131,9 +133,7 @@ public:
 		rpl::merge(
 			style::PaletteChanged(),
 			_title->windowActiveValue() | rpl::to_empty
-		) | rpl::on_next([=] {
-			update();
-		}, lifetime());
+		) | rpl::on_next([=] { update(); }, lifetime());
 	}
 
 	void setContent(const QString &text, Data::Thread *thread) {
@@ -195,7 +195,7 @@ protected:
 			return;
 		}
 
-		Painter p(this);
+		auto p = QPainter(this);
 		const auto iconTop = (height() - kTitleUserpicSize) / 2;
 		if (_topicIconData.isEmpty()) {
 			p.drawImage(
@@ -380,9 +380,9 @@ void MainWindow::Private::initTouchBar(
 		.automaticCustomizeTouchBarMenuItemEnabled = true;
 
 	_touchBar = [[RootTouchBar alloc]
-		init:_markdownState.value()
-		controller:controller
-		domain:(&Core::App().domain())];
+		initWithHost:TouchBar::App::MakeRootHost(
+			controller,
+			_markdownState.value())];
 	[window
 		performSelectorOnMainThread:@selector(setTouchBar:)
 		withObject:_touchBar
@@ -557,7 +557,7 @@ bool MainWindow::nativeEvent(
 		qintptr *result) {
 	if (message && eventType == "NSEvent") {
 		const auto event = static_cast<NSEvent*>(message);
-		if (PossiblyTextTypingEvent(event)) {
+		if (PossiblyTextTypingEvent(event) && [event keyCode] != kVK_Space) {
 			Core::Sandbox::Instance().customEnterFromEventLoop([&] {
 				imeCompositionStartReceived();
 			});

@@ -15,7 +15,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_account.h"
 #include "main/main_session.h"
 #include "test/test_l10n_seams.h"
-#include "ui/chat/chat_style.h"
 
 namespace Main {
 namespace {
@@ -215,6 +214,10 @@ bool AppConfig::giftOnchainOffersEnabled() const {
 	return get<bool>(u"onchain_stargift_offers_enabled"_q, true);
 }
 
+bool AppConfig::starsResaleTonTopupEnabled() const {
+	return get<bool>(u"stars_resale_ton_topup_enabled"_q, false);
+}
+
 int AppConfig::pollOptionsLimit() const {
 	return get<int>(u"poll_answers_max"_q, 12);
 }
@@ -407,7 +410,9 @@ void AppConfig::refresh(bool force) {
 
 			DEBUG_LOG(("getAppConfig result handled."));
 			_refreshed.fire({});
-		}, [](const MTPDhelp_appConfigNotModified &) {});
+		}, [&](const MTPDhelp_appConfigNotModified &) {
+			_notModified.fire({});
+		});
 
 		if (base::take(_pendingRefresh)) {
 			refresh();
@@ -446,6 +451,10 @@ void AppConfig::updateIgnoredRestrictionReasons(std::vector<QString> was) {
 
 rpl::producer<> AppConfig::refreshed() const {
 	return _refreshed.events();
+}
+
+rpl::producer<> AppConfig::received() const {
+	return rpl::merge(_refreshed.events(), _notModified.events());
 }
 
 rpl::producer<> AppConfig::value() const {

@@ -50,7 +50,7 @@ AvatarCornersPreview::AvatarCornersPreview(
 }
 
 void AvatarCornersPreview::paintEvent(QPaintEvent *e) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 
 	const auto &row = st::defaultDialogRow;
 	const auto photoSize = row.photoSize;

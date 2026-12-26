@@ -41,7 +41,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_session.h"
 #include "media/view/media_view_open_common.h"
 #include "storage/file_download.h"
-#include "styles/palette.h"
 #include "ui/image/image.h"
 #include "ui/text/text_entity.h"
 #include "ui/dynamic_image.h"
@@ -803,7 +802,7 @@ QImage CachedPageMapDynamicImage::image(int size) {
 	const auto width = int(loaded.width() / ratio);
 	const auto height = int(loaded.height() / ratio);
 	const auto markerSize = std::min(width, height);
-	auto p = Painter(&_prepared);
+	auto p = QPainter(&_prepared);
 	auto hq = PainterHighQualityEnabler(p);
 	const auto pinScale = std::min({
 		1.0,

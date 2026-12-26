@@ -9,12 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "api/api_messages_search.h"
 #include "apiwrap.h"
-#include "base/qt/qt_key_modifiers.h"
-#include "base/call_delayed.h"
-#include "base/event_filter.h"
-#include "base/timer_rpl.h"
 #include "core/application.h"
-#include "core/file_utilities.h"
 #include "core/shortcuts.h"
 #include "data/data_changes.h"
 #include "data/data_channel.h"
@@ -39,14 +34,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history_view_swipe_back_session.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
-#include "platform/platform_specific.h"
 #include "storage/storage_account.h"
-#include "ui/boxes/confirm_box.h"
 #include "ui/chat/chat_style.h"
-#include "ui/layers/generic_box.h"
-#include "ui/text/format_values.h"
 #include "ui/text/text_utilities.h"
-#include "ui/toast/toast.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/elastic_scroll.h"
 #include "ui/widgets/shadow.h"
@@ -61,6 +51,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_chat_helpers.h"
 #include "styles/style_window.h"
 
+#include <QtGui/QPainter>
 #include <QtCore/QMimeData>
 
 // AyuGram includes
@@ -929,7 +920,7 @@ void PinnedWidget::listOpenDocument(
 }
 
 void PinnedWidget::listPaintEmpty(
-	Painter &p,
+	QPainter &p,
 	const Ui::ChatPaintContext &context) {
 }
 
@@ -948,6 +939,10 @@ History *PinnedWidget::listTranslateHistory() {
 
 void PinnedWidget::listAddTranslatedItems(
 	not_null<TranslateTracker*> tracker) {
+}
+
+PreviewDestination PinnedWidget::listSendDestination() {
+	return { _thread };
 }
 
 Ui::ElasticScroll *PinnedWidget::listScrollArea() const {

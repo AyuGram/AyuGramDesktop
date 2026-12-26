@@ -385,7 +385,7 @@ RoundImageCheckbox::RoundImageCheckbox(RoundImageCheckbox&&) = default;
 RoundImageCheckbox::~RoundImageCheckbox() = default;
 
 void RoundImageCheckbox::paint(
-		Painter &p,
+		QPainter &p,
 		int x,
 		int y,
 		int outerWidth) const {
@@ -401,7 +401,7 @@ void RoundImageCheckbox::paint(
 			_liveBadgeCache.setDevicePixelRatio(ratio);
 		}
 		_liveBadgeCache.fill(Qt::transparent);
-		auto q = Painter(&_liveBadgeCache);
+		auto q = QPainter(&_liveBadgeCache);
 		paintFrame(q, added, added, cacheSize);
 		q.end();
 
@@ -412,7 +412,7 @@ void RoundImageCheckbox::paint(
 }
 
 void RoundImageCheckbox::paintFrame(
-		Painter &p,
+		QPainter &p,
 		int x,
 		int y,
 		int outerWidth) const {
@@ -432,7 +432,7 @@ void RoundImageCheckbox::paintFrame(
 		auto from = QRect(QPoint(0, 0), _wideCache.size());
 
 		auto hq = PainterHighQualityEnabler(p);
-		p.drawPixmapLeft(to, outerWidth, _wideCache, from);
+		Ui::DrawPixmapLeft(p, to, outerWidth, _wideCache, from);
 	} else {
 		auto userpicRadius = checked() ? _st.imageSmallRadius : _st.imageRadius;
 		auto userpicShift = _st.imageRadius - userpicRadius;
@@ -530,7 +530,7 @@ void RoundImageCheckbox::prepareWideCache() {
 		QImage cache(wideSize * style::DevicePixelRatio(), wideSize * style::DevicePixelRatio(), QImage::Format_ARGB32_Premultiplied);
 		cache.setDevicePixelRatio(style::DevicePixelRatio());
 		{
-			auto p = Painter(&cache);
+			auto p = QPainter(&cache);
 			p.setCompositionMode(QPainter::CompositionMode_Source);
 			p.fillRect(0, 0, wideSize, wideSize, Qt::transparent);
 			p.setCompositionMode(QPainter::CompositionMode_SourceOver);

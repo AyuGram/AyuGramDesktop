@@ -108,7 +108,7 @@ int IconPicker::cellWidth() const {
 }
 
 void IconPicker::paintEvent(QPaintEvent *e) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 
 	const auto cell = cellWidth();
 	const auto iconSize = st::iconPickerIconSize;
