@@ -2198,7 +2198,7 @@ void InnerWidget::mouseActionStart(
 					_selectedTextSelection = _mouseActionItem->selectionFromStates(
 						_mouseTextAnchor,
 						dragState,
-						HistoryView::MouseTextSelectType(_mouseSelectType));
+						HistoryView::MouseTextSelectType(_mouseSelectType, _mouseTextAnchor));
 					_mouseAction = MouseAction::Selecting;
 					repaintItem(_mouseActionItem);
 				}
@@ -2412,7 +2412,7 @@ void InnerWidget::updateSelected() {
 				_selectedTextSelection = _mouseActionItem->selectionFromStates(
 					_mouseTextAnchor,
 					dragState,
-					HistoryView::MouseTextSelectType(_mouseSelectType));
+					HistoryView::MouseTextSelectType(_mouseSelectType, _mouseTextAnchor));
 				repaintItem(_mouseActionItem);
 				if (!_wasSelectedText && !_selectedTextSelection.empty()) {
 					_wasSelectedText = true;

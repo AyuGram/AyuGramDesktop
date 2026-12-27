@@ -1757,7 +1757,7 @@ void InnerWidget::paintEvent(QPaintEvent *e) {
 			p.fillRect(0, 0, fullWidth, st::searchedBarHeight, st::searchedBarBg);
 			p.setFont(st::searchedBarFont);
 			p.setPen(st::searchedBarFg);
-			p.drawTextLeft(
+			Ui::DrawTextLeft(p, 
 				st::searchedBarPosition.x(),
 				st::searchedBarPosition.y(),
 				width(),

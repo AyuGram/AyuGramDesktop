@@ -540,7 +540,6 @@ int PeerBadge::drawExteraCustom(
 }
 
 int PeerBadge::drawPremiumStar(QPainter &p, const Descriptor &descriptor) {
-int PeerBadge::drawPremiumStar(QPainter &p, const Descriptor &descriptor) {
 	const auto rectForName = descriptor.rectForName;
 	const auto iconw = descriptor.premium->width();
 	const auto iconx = rectForName.x()

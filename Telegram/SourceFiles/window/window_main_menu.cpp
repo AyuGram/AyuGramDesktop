@@ -887,7 +887,6 @@ void MainMenu::setupMenu() {
 					&st::menuIconNewWindow);
 			});
 		}
-		});
 	} else {
 		addAction(
 			tr::lng_profile_add_contact(),

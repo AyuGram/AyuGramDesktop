@@ -87,11 +87,11 @@ public:
 		bool paused = false;
 		bool spam = false;
 	};
-	int drawGetWidth(QQPainter &p, Descriptor &&descriptor);
+	int drawGetWidth(QPainter &p, Descriptor &&descriptor);
 	[[nodiscard]] QRect emojiStatusRect() const;
-	void paintEmojiStatusFrame(QQPainter &p, crl::time now, bool paused);
+	void paintEmojiStatusFrame(QPainter &p, crl::time now, bool paused);
 	void paintEmojiStatusFrame(
-		QQPainter &p,
+		QPainter &p,
 		crl::time now,
 		bool paused,
 		QPoint position);
@@ -105,7 +105,7 @@ public:
 
 	// How much horizontal space the badge took.
 	int drawVerified(
-		QQPainter &p,
+		QPainter &p,
 		QPoint position,
 		const style::VerifiedBadge &st);
 
@@ -114,12 +114,12 @@ private:
 	struct BotVerifiedData;
 
 	int drawTextBadge(
-		QQPainter &p,
+		QPainter &p,
 		const Descriptor &descriptor,
 		TextBadgeType type);
-	int drawVerifyCheck(QQPainter &p, const Descriptor &descriptor);
-	int drawPremiumEmojiStatus(QQPainter &p, const Descriptor &descriptor);
-	int drawPremiumStar(QQPainter &p, const Descriptor &descriptor);
+	int drawVerifyCheck(QPainter &p, const Descriptor &descriptor);
+	int drawPremiumEmojiStatus(QPainter &p, const Descriptor &descriptor);
+	int drawPremiumStar(QPainter &p, const Descriptor &descriptor);
 
 	int drawExteraCustom(QPainter &p, const Descriptor &descriptor);
 	int drawExteraOfficial(QPainter &p, const Descriptor &descriptor);
@@ -134,7 +134,7 @@ private:
 QSize TextBadgeSize(TextBadgeType type);
 void DrawTextBadge(
 	TextBadgeType,
-	QQPainter &p,
+	QPainter &p,
 	QRect rect,
 	int outerWidth,
 	const style::color &color);

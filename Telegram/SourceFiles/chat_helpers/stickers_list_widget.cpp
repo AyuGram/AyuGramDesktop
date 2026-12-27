@@ -3388,10 +3388,11 @@ void StickersListWidget::mouseReleaseEvent(QMouseEvent *e) {
 					sticker->section,
 					sticker->index,
 					document);
+				const auto fromSet = (set.set != nullptr);
 				const auto sendStickerCallback = crl::guard(this, [=] {
 					_chosen.fire({
 						.document = document,
-						.options = { .fromStickerSet = (set.set != nullptr) },
+						.options = { .fromStickerSet = fromSet },
 						.messageSendingFrom = from,
 					});
 				});
