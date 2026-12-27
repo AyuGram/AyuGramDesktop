@@ -13,7 +13,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "platform/platform_integration.h"
 
 #include <QAbstractNativeEventFilter>
-#include <QtCore/QChar>
 
 namespace Platform {
 
@@ -62,7 +61,7 @@ private:
 	void refreshCustomJumpList();
 	void setupTaskbarButtons(HWND window);
 
-	QChar _lastHighSurrogate;
+	bool _synthesizingVkPacketUp = false;
 	uint32 _taskbarCreatedMsgId = 0;
 	PowerState _powerState = PowerState::Awake;
 	base::Timer _powerBroadcastTimer;

@@ -24,8 +24,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 
 #include <QtCore/QAbstractNativeEventFilter>
-#include <QtGui/QGuiApplication>
-#include <QtGui/QInputMethodEvent>
 #include <private/qguiapplication_p.h>
 
 #include <propvarutil.h>
@@ -197,63 +195,17 @@ bool WindowsIntegration::handleVkPacket(
 		WPARAM wParam,
 		LPARAM lParam,
 		LRESULT *result) {
-	if (wParam != VK_PACKET) {
-		return false;
+	if (msg == WM_KEYDOWN
+		&& wParam == VK_PACKET
+		&& !_synthesizingVkPacketUp) {
+		// Synchronously clear any stale VK_PACKET entry from Qt's
+		// QWindowsKeyMapper::key_recorder before Qt translates this
+		// WM_KEYDOWN and its paired WM_CHAR in exact queue order.
+		_synthesizingVkPacketUp = true;
+		SendMessage(hWnd, WM_KEYUP, VK_PACKET, lParam | 0xC0000000);
+		_synthesizingVkPacketUp = false;
 	}
-	if (msg == WM_KEYUP) {
-		if (result) {
-			*result = 0;
-		}
-		return true;
-	}
-	if (msg != WM_KEYDOWN) {
-		return false;
-	}
-	auto wmChar = MSG();
-	if (!PeekMessage(&wmChar, hWnd, WM_CHAR, WM_CHAR, PM_NOREMOVE)) {
-		// Let the dispatcher call TranslateMessage in queue order instead of
-		// calling it here (which reads the latest VK_PACKET slot when multiple
-		// characters like à·„ + à·Š are queued back-to-back).
-		return false;
-	}
-	const auto ch = QChar(ushort(wmChar.wParam));
-	if (!ch.isNull() && !ch.isHighSurrogate() && !ch.isLowSurrogate() && ch.unicode() < 0x20) {
-		return false;
-	}
-	if (!PeekMessage(&wmChar, hWnd, WM_CHAR, WM_CHAR, PM_REMOVE)) {
-		return false;
-	}
-	if (ch.isNull()) {
-		if (result) {
-			*result = 0;
-		}
-		return true;
-	}
-	if (ch.isHighSurrogate()) {
-		_lastHighSurrogate = ch;
-		if (result) {
-			*result = 0;
-		}
-		return true;
-	}
-	auto text = QString();
-	if (ch.isLowSurrogate() && !_lastHighSurrogate.isNull()) {
-		const QChar pair[2] = { _lastHighSurrogate, ch };
-		text = QString(pair, 2);
-		_lastHighSurrogate = QChar();
-	} else {
-		_lastHighSurrogate = QChar();
-		text = QString(ch);
-	}
-	if (const auto focusObject = QGuiApplication::focusObject()) {
-		auto event = QInputMethodEvent();
-		event.setCommitString(text);
-		QCoreApplication::sendEvent(focusObject, &event);
-	}
-	if (result) {
-		*result = 0;
-	}
-	return true;
+	return false;
 }
 
 bool WindowsIntegration::processEvent(
