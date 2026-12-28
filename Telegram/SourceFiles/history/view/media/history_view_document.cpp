@@ -1227,6 +1227,11 @@ bool Document::hasHeavyPart() const {
 
 void Document::unloadHeavyPart() {
 	_dataMedia = nullptr;
+	_iconCache = QImage();
+	_cornerDownloadCache = QImage();
+	if (const auto thumbed = Get<HistoryDocumentThumbed>()) {
+		thumbed->thumbnail = QImage();
+	}
 	if (const auto captioned = Get<HistoryDocumentCaptioned>()) {
 		captioned->caption.unloadPersistentAnimation();
 	}
