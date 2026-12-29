@@ -9,7 +9,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "data/data_document.h"
 #include "data/data_document_media.h"
-#include "data/data_file_origin.h"
 #include "data/data_photo.h"
 #include "data/data_session.h"
 #include "data/data_streaming.h"
@@ -22,6 +21,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_widgets.h"
 
 #include <QtCore/QBuffer>
+
+// AyuGram includes
+#include "ayu/ayu_settings.h"
+
 
 namespace Media {
 namespace Streaming {
@@ -365,6 +368,10 @@ void Document::validateGoodThumbnail() {
 			}
 			if (bytes != "(failed)"_q) {
 				document->setGoodThumbnailChecked(true);
+			}
+			if (document->forbidsFileSave()
+				&& !AyuSettings::getInstance().saveDeletedMessages()) {
+				return;
 			}
 			document->owner().cache().putIfEmpty(
 				document->goodThumbnailCacheKey(),

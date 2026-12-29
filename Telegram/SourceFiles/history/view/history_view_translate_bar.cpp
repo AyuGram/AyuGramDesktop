@@ -24,7 +24,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/effects/ripple_animation.h"
 #include "ui/layers/box_content.h"
 #include "ui/layers/generic_box.h"
-#include "ui/text/text_utilities.h"
 #include "ui/toast/toast.h"
 #include "ui/widgets/menu/menu_item_base.h"
 #include "ui/widgets/menu/menu_multiline_action.h"
@@ -68,7 +67,7 @@ private:
 
 	int contentHeight() const override;
 
-	void paint(Painter &p);
+	void paint(QPainter &p);
 	void prepare(const QString &text1);
 
 	const style::Menu &_st;
@@ -111,7 +110,7 @@ TwoTextAction::TwoTextAction(
 
 	paintRequest(
 	) | rpl::on_next([=] {
-		Painter p(this);
+		auto p = QPainter(this);
 		paint(p);
 	}, lifetime());
 
@@ -119,7 +118,7 @@ TwoTextAction::TwoTextAction(
 	prepare(text1);
 }
 
-void TwoTextAction::paint(Painter &p) {
+void TwoTextAction::paint(QPainter &p) {
 	const auto selected = isSelected();
 	if (selected && _st.itemBgOver->c.alpha() < 255) {
 		p.fillRect(0, 0, width(), _height, _st.itemBg);
@@ -150,7 +149,8 @@ void TwoTextAction::paint(Painter &p) {
 
 	p.setFont(st::ttlItemTimerFont);
 	p.setPen(selected ? _st.itemFgShortcutOver : _st.itemFgShortcut);
-	p.drawTextLeft(
+	Ui::DrawTextLeft(
+		p,
 		_st.itemPadding.left(),
 		st::ttlItemPadding.top() + _st.itemStyle.font->height,
 		width(),

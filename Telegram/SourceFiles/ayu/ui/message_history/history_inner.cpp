@@ -1021,7 +1021,7 @@ void InnerWidget::paintEvent(QPaintEvent *e) {
 
 	const auto guard = gsl::finally([&] { _userpicsCache.clear(); });
 
-	Painter p(this);
+	QPainter p(this);
 
 	const auto clip = e->rect();
 	auto context = _controller->preparePaintContext({
@@ -1164,7 +1164,7 @@ bool InnerWidget::myView(not_null<const Element*> view) const {
 		&& (view->delegate().get() == this);
 }
 
-void InnerWidget::paintEmpty(Painter &p, not_null<const Ui::ChatStyle*> st) {
+void InnerWidget::paintEmpty(QPainter &p, not_null<const Ui::ChatStyle*> st) {
 	const auto &padding = st::historyAdminLogEmptyPadding;
 	const auto rectWidth = st::historyAdminLogEmptyWidth;
 	const auto innerWidth = rectWidth - padding.left() - padding.right();
@@ -2165,7 +2165,7 @@ void InnerWidget::mouseActionStart(
 			&& ((screenPos - _trippleClickPoint).manhattanLength()
 				< QApplication::startDragDistance())) {
 			StateRequest request;
-			request.flags = Ui::Text::StateRequest::Flag::LookupSymbol;
+			request.flags |= Ui::Text::StateRequest::Flag::LookupSymbol;
 			dragState = _mouseActionItem->textState(_dragStartPosition, request);
 			if (dragState.cursor == CursorState::Text) {
 				repaintItem(std::exchange(_selectedItem, _mouseActionItem));
@@ -2181,7 +2181,7 @@ void InnerWidget::mouseActionStart(
 			}
 		} else if (Element::Pressed()) {
 			StateRequest request;
-			request.flags = Ui::Text::StateRequest::Flag::LookupSymbol;
+			request.flags |= Ui::Text::StateRequest::Flag::LookupSymbol;
 			dragState = _mouseActionItem->textState(_dragStartPosition, request);
 		}
 		if (_mouseSelectType != TextSelectType::Paragraphs) {
@@ -2198,7 +2198,9 @@ void InnerWidget::mouseActionStart(
 					_selectedTextSelection = _mouseActionItem->selectionFromStates(
 						_mouseTextAnchor,
 						dragState,
-						HistoryView::MouseTextSelectType(_mouseSelectType));
+						HistoryView::MouseTextSelectType(
+							_mouseSelectType,
+							_mouseTextAnchor));
 					_mouseAction = MouseAction::Selecting;
 					repaintItem(_mouseActionItem);
 				}
@@ -2412,7 +2414,9 @@ void InnerWidget::updateSelected() {
 				_selectedTextSelection = _mouseActionItem->selectionFromStates(
 					_mouseTextAnchor,
 					dragState,
-					HistoryView::MouseTextSelectType(_mouseSelectType));
+					HistoryView::MouseTextSelectType(
+						_mouseSelectType,
+						_mouseTextAnchor));
 				repaintItem(_mouseActionItem);
 				if (!_wasSelectedText && !_selectedTextSelection.empty()) {
 					_wasSelectedText = true;

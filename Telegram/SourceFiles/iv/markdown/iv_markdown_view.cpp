@@ -10,6 +10,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/platform/base_platform_info.h"
 #include "base/algorithm.h"
 #include "base/weak_ptr.h"
+#include "core/application.h"
 #include "core/click_handler_types.h"
 #include "core/credits_amount.h"
 #include "core/file_utilities.h"
@@ -255,7 +256,6 @@ private:
 	rpl::event_stream<> _searchSourcesChanges;
 	rpl::lifetime _articleLifetime;
 	QString _pendingFragment;
-	int _devicePixelRatio = 0;
 	PendingEmbedState _pendingEmbed;
 	Ui::Animations::Simple _scrollToAnimation;
 	Ui::Animations::Simple _scrollToTopShown;
@@ -409,17 +409,6 @@ void MarkdownPreviewRoot::setup() {
 		}
 	}, lifetime());
 
-	screenValue() | rpl::on_next([=](not_null<QScreen*>) {
-		const auto devicePixelRatio = style::DevicePixelRatio();
-		if (devicePixelRatio == _devicePixelRatio) {
-			return;
-		}
-		_devicePixelRatio = devicePixelRatio;
-		if (_body && !_body->isHidden()) {
-			_body->invalidateRasterCache();
-		}
-	}, lifetime());
-
 	if (_options.delegate) {
 		_options.delegate->ivZoomValue(
 		) | rpl::on_next([=](int value) {
@@ -447,7 +436,6 @@ void MarkdownPreviewRoot::setup() {
 		update();
 	}, lifetime());
 
-	_devicePixelRatio = style::DevicePixelRatio();
 	prepareArticle();
 }
 
@@ -598,6 +586,7 @@ void MarkdownPreviewRoot::openEmbedLink(QString url) {
 		return;
 	}
 	closeEmbed();
+	Core::App().guardEnter();
 	HiddenUrlClickHandler::Open(url, CurrentClickHandlerContext(_options));
 }
 

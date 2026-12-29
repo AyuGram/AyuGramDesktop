@@ -82,6 +82,8 @@ public:
 	[[nodiscard]] bool isTestMode() const;
 	[[nodiscard]] QString deviceModel() const;
 	[[nodiscard]] QString systemVersion() const;
+	[[nodiscard]] crl::time connectTimeoutHint(DcId dcId) const;
+	void setConnectTimeoutHint(DcId dcId, crl::time timeout);
 
 	// Main thread.
 	void dcPersistentKeyChanged(DcId dcId, const AuthKeyPtr &persistentKey);
@@ -144,6 +146,7 @@ public:
 
 	[[nodiscard]] auto nonPremiumDelayedRequests() const
 		-> rpl::producer<mtpRequestId>;
+	[[nodiscard]] rpl::producer<mtpRequestId> floodDelayedRequests() const;
 	[[nodiscard]] rpl::producer<> frozenErrorReceived() const;
 
 	void syncHttpUnixtime();

@@ -7,22 +7,14 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/history_drag_area.h"
 
-#include "apiwrap.h"
 #include "base/event_filter.h"
-#include "boxes/sticker_set_box.h"
 #include "core/application.h"
 #include "core/local_url_handlers.h"
 #include "core/mime_type.h"
-#include "dialogs/ui/dialogs_layout.h"
 #include "history/history_widget.h"
-#include "inline_bots/inline_bot_layout_item.h"
-#include "inline_bots/inline_bot_result.h"
 #include "lang/lang_keys.h"
-#include "mainwidget.h"
 #include "mainwindow.h"
-#include "storage/localstorage.h"
 #include "storage/storage_media_prepare.h"
-#include "ui/boxes/confirm_box.h"
 #include "ui/widgets/shadow.h"
 #include "ui/cached_round_corners.h"
 #include "ui/painter.h"
@@ -632,7 +624,7 @@ void DragArea::setIcon(const style::icon *icon) {
 }
 
 void DragArea::paintEvent(QPaintEvent *e) {
-	Painter p(this);
+	auto p = QPainter(this);
 
 	const auto opacity = _a_opacity.value(_hiding ? 0. : 1.);
 	if (!_a_opacity.animating() && _hiding) {
@@ -642,7 +634,8 @@ void DragArea::paintEvent(QPaintEvent *e) {
 	const auto inner = rect() - st::dragPadding;
 
 	if (!_cache.isNull()) {
-		p.drawPixmapLeft(
+		Ui::DrawPixmapLeft(
+			p,
 			inner.x() - st::boxRoundShadow.extend.left(),
 			inner.y() - st::boxRoundShadow.extend.top(),
 			width(),

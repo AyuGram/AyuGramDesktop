@@ -74,7 +74,8 @@ void FillDialogsEntryMenu(
 	not_null<SessionController*> controller,
 	Dialogs::EntryState request,
 	const PeerMenuCallback &addAction,
-	Fn<void()> restartBot = nullptr);
+	Fn<void()> restartBot = nullptr,
+	Fn<void()> selectChat = nullptr);
 bool FillVideoChatMenu(
 	not_null<SessionController*> controller,
 	Dialogs::EntryState request,
@@ -178,6 +179,11 @@ void ToggleHistoryArchived(
 Fn<void()> ClearHistoryHandler(
 	not_null<Window::SessionController*> controller,
 	not_null<PeerData*> peer);
+void LeaveAsCreator(
+	std::shared_ptr<Ui::Show> show,
+	not_null<PeerData*> peer,
+	std::shared_ptr<mtpRequestId> requestId,
+	Fn<void()> leave);
 Fn<void()> DeleteAndLeaveHandler(
 	not_null<Window::SessionController*> controller,
 	not_null<PeerData*> peer);

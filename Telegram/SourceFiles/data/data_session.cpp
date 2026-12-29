@@ -97,6 +97,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "wallet/wallet_transfer_messages.h"
 #include "window/notifications_manager.h"
 
+#include <QtCore/QMimeData>
+
 namespace Test {
 
 // Defined in test/test_premium_hold.cpp, so data includes no test/ header.
@@ -114,8 +116,27 @@ namespace Test {
 namespace Data {
 namespace {
 
+[[nodiscard]] bool AllowsPhotoResize(const QByteArray &type) {
+	static constexpr auto kExcluded = std::array<std::string_view, 10>{
+		"telegram_background",
+		"telegram_channel_boost",
+		"telegram_chat",
+		"telegram_group_boost",
+		"telegram_livestream",
+		"telegram_megagroup",
+		"telegram_story",
+		"telegram_user",
+		"telegram_videochat",
+		"telegram_voicechat",
+	};
+	static_assert(std::ranges::is_sorted(kExcluded));
+	return !std::ranges::binary_search(kExcluded, std::string_view(type));
+}
+
+
 constexpr auto kNextForUpgradeGiftTimeout = 5 * crl::time(1000);
 constexpr auto kMaxServiceNotificationMessageSize = 4096;
+constexpr auto kUnloadHeavyPartsPages = 2;
 
 using ViewElement = HistoryView::Element;
 
@@ -478,6 +499,22 @@ Session::Session(not_null<Main::Session*> session)
 		}
 		for (const auto &item : refresh) {
 			requestItemViewRefresh(item);
+			if (const auto group = groups().find(item)) {
+				const auto leader = group->items.front();
+				if (leader != item) {
+					requestItemViewRefresh(leader);
+				}
+			}
+			if (const auto found = message(item->fullId())) {
+				const auto i = _dependentMessages.find(not_null(found));
+				if (i != end(_dependentMessages)) {
+					for (const auto &dependent : i->second) {
+						if (dependent->Has<HistoryServicePinned>()) {
+							dependent->updateDependentServiceText();
+						}
+					}
+				}
+			}
 		}
 	}, _lifetime);
 }
@@ -875,10 +912,6 @@ not_null<UserData*> Session::processUser(const MTPUser &data) {
 			const auto phone = minimal
 				? result->phone()
 				: qs(data.vphone().value_or_empty());
-			const auto uname = minimal
-				? result->editableUsername()
-				: TextUtilities::SingleLine(
-					qs(data.vusername().value_or_empty()));
 
 			const auto phoneChanged = (result->phone() != phone);
 			if (phoneChanged) {
@@ -915,17 +948,9 @@ not_null<UserData*> Session::processUser(const MTPUser &data) {
 					: QString())
 				: result->nameOrPhone;
 
-			result->setName(fname, lname, pname, uname);
-			if (!minimal || result->applyMinPhoto()) {
-				if (const auto photo = data.vphoto()) {
-					result->setPhoto(*photo);
-				} else {
-					result->setPhoto(MTP_userProfilePhotoEmpty());
-				}
-			}
-			status = data.vstatus();
 			if (!minimal) {
-				const auto newUsername = uname;
+				const auto newUsername = TextUtilities::SingleLine(
+					qs(data.vusername().value_or_empty()));
 				if (data.vusernames()) {
 					result->setUsernames(
 						Api::Usernames::FromTL(*data.vusernames()));
@@ -935,6 +960,15 @@ not_null<UserData*> Session::processUser(const MTPUser &data) {
 					result->setUsernames({});
 				}
 			}
+			result->setName(fname, lname, pname, result->editableUsername());
+			if (!minimal || result->applyMinPhoto()) {
+				if (const auto photo = data.vphoto()) {
+					result->setPhoto(*photo);
+				} else {
+					result->setPhoto(MTP_userProfilePhotoEmpty());
+				}
+			}
+			status = data.vstatus();
 		}
 		if (const auto &status = data.vemoji_status()) {
 			result->setEmojiStatus(*status);
@@ -1143,10 +1177,8 @@ not_null<PeerData*> Session::processChat(const MTPChat &data) {
 		}
 
 		{
-			const auto newUsername = qs(data.vusername().value_or_empty());
-			channel->setName(
-				qs(data.vtitle()),
-				TextUtilities::SingleLine(newUsername));
+			const auto newUsername = TextUtilities::SingleLine(
+				qs(data.vusername().value_or_empty()));
 			if (data.vusernames()) {
 				channel->setUsernames(
 					Api::Usernames::FromTL(*data.vusernames()));
@@ -1155,6 +1187,7 @@ not_null<PeerData*> Session::processChat(const MTPChat &data) {
 			} else {
 				channel->setUsernames({});
 			}
+			channel->setName(qs(data.vtitle()), channel->editableUsername());
 		}
 		const auto hasUsername = !channel->username().isEmpty();
 		const auto inNews = !minimal
@@ -2740,18 +2773,32 @@ void Session::unloadHeavyViewParts(
 }
 
 void Session::unloadHeavyViewParts(
-		not_null<HistoryView::ElementDelegate*> delegate,
-		int from,
-		int till) {
+		HistoryView::ElementDelegate *delegate,
+		HistoryView::ElementDelegate *textLayoutsDelegate,
+		int visibleTop,
+		int visibleBottom) {
 	if (_heavyViewParts.empty()) {
 		return;
 	}
+	const auto height = visibleBottom - visibleTop;
+	const auto from = visibleTop - kUnloadHeavyPartsPages * height;
+	const auto till = visibleBottom + kUnloadHeavyPartsPages * height;
 	auto remove = std::vector<not_null<ViewElement*>>();
+	auto removeTextLayouts = std::vector<not_null<ViewElement*>>();
 	for (const auto &view : _heavyViewParts) {
-		if (view->delegate() == delegate
-			&& !delegate->elementIntersectsRange(view, from, till)) {
-			remove.push_back(view);
+		const auto viewDelegate = view->delegate().get();
+		if (viewDelegate == delegate) {
+			if (!viewDelegate->elementIntersectsRange(view, from, till)) {
+				remove.push_back(view);
+			}
+		} else if (viewDelegate == textLayoutsDelegate
+			&& view->hasTextLayout()
+			&& !viewDelegate->elementIntersectsRange(view, from, till)) {
+			removeTextLayouts.push_back(view);
 		}
+	}
+	for (const auto &view : removeTextLayouts) {
+		view->unloadTextLayout();
 	}
 	for (const auto &view : remove) {
 		view->unloadHeavyPart();
@@ -3531,9 +3578,6 @@ void Session::unregisterMessage(not_null<HistoryItem*> item) {
 	const auto peerId = item->history()->peer->id;
 	const auto itemId = item->id;
 	_itemRemoved.fire_copy(item);
-	if (item->hasPossibleRestrictions()) {
-		_possiblyRestricted.remove(item);
-	}
 	session().changes().messageUpdated(
 		item,
 		Data::MessageUpdate::Flag::Destroyed);
@@ -3550,6 +3594,9 @@ void Session::unregisterMessage(not_null<HistoryItem*> item) {
 
 	if (!peerIsChannel(peerId) && IsServerMsgId(itemId)) {
 		_nonChannelMessages.erase(itemId);
+	}
+	if (item->hasPossibleRestrictions()) {
+		_possiblyRestricted.remove(item);
 	}
 }
 
@@ -4246,6 +4293,9 @@ void Session::documentConvert(
 			documentApplyFields(i->second.get(), data);
 		}
 	}
+	if (original->isGifv() && data.type() == mtpc_document) {
+		original->type = FileDocument;
+	}
 	documentApplyFields(original, data);
 	if (idChanged) {
 		cache().moveIfEmpty(oldCacheKey, original->cacheKey());
@@ -4726,6 +4776,9 @@ void Session::webpageApplyFields(
 			&& resolvedPhoto
 			&& resolvedDocument->isVideoFile()
 			&& !resolvedDocument->hasThumbnail());
+	const auto allowPhotoResize = photo
+		&& !storyId
+		&& AllowsPhotoResize(data.vtype().value_or_empty());
 	webpageApplyFields(
 		page,
 		type,
@@ -4747,7 +4800,8 @@ void Session::webpageApplyFields(
 		qs(data.vauthor().value_or_empty()),
 		data.is_has_large_media(),
 		photoIsVideoCover,
-		pendingTill);
+		pendingTill,
+		allowPhotoResize);
 }
 
 void Session::webpageApplyFields(
@@ -4771,7 +4825,8 @@ void Session::webpageApplyFields(
 		const QString &author,
 		bool hasLargeMedia,
 		bool photoIsVideoCover,
-		TimeId pendingTill) {
+		TimeId pendingTill,
+		bool allowPhotoResize) {
 	const auto requestPending = (!page->pendingTill && pendingTill > 0);
 	const auto updatePhotoItems = _webpageItems.contains(page)
 		&& (page->photo != photo || page->collage.items != collage.items);
@@ -4798,7 +4853,8 @@ void Session::webpageApplyFields(
 		author,
 		hasLargeMedia,
 		photoIsVideoCover,
-		pendingTill);
+		pendingTill,
+		allowPhotoResize);
 	if (changed && updatePhotoItems) {
 		updateWebPagePhotoItems(page, previous);
 	}
@@ -6014,12 +6070,29 @@ void Session::insertCheckedServiceNotification(
 	sendHistoryChangeNotifications();
 }
 
-void Session::setMimeForwardIds(MessageIdsList &&list) {
+void Session::setMimeForwardIds(
+		not_null<QMimeData*> data,
+		MessageIdsList &&list) {
 	_mimeForwardIds = std::move(list);
+	_mimeForwardToken = QByteArray::number(base::RandomValue<uint64>());
+	data->setData(u"application/x-td-forward"_q, _mimeForwardToken);
 }
 
-MessageIdsList Session::takeMimeForwardIds() {
-	return std::move(_mimeForwardIds);
+gsl::span<const FullMsgId> Session::mimeForwardIds(
+		not_null<const QMimeData*> data) const {
+	if (_mimeForwardToken.isEmpty()
+		|| data->data(u"application/x-td-forward"_q) != _mimeForwardToken) {
+		return {};
+	}
+	return _mimeForwardIds;
+}
+
+MessageIdsList Session::takeMimeForwardIds(not_null<const QMimeData*> data) {
+	if (mimeForwardIds(data).empty()) {
+		return {};
+	}
+	_mimeForwardToken.clear();
+	return base::take(_mimeForwardIds);
 }
 
 bool Session::updateWallpapers(const MTPaccount_WallPapers &data) {

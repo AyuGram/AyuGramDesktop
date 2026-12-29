@@ -13,7 +13,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <sys/syscall.h>
 
 #include <algorithm>
-#include <climits>
+#include <limits>
 #include <fcntl.h>
 #include <unistd.h>
 
@@ -33,7 +33,9 @@ constexpr auto kMaxClosedDescriptor = rlim_t(1) << 20;
 	auto result = 0;
 	for (; *name; ++name) {
 		const auto digit = *name - '0';
-		if (digit < 0 || digit > 9 || result > (INT_MAX - digit) / 10) {
+		if (digit < 0
+			|| digit > 9
+			|| result > (std::numeric_limits<int>::max() - digit) / 10) {
 			return -1;
 		}
 		result = result * 10 + digit;

@@ -34,6 +34,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "chat_helpers/stickers_lottie.h"
 #include "chat_helpers/tabbed_panel.h"
 #include "chat_helpers/tabbed_selector.h"
+#include "core/application.h"
 #include "core/ui_integration.h"
 #include "data/components/gift_auctions.h"
 #include "data/components/promo_suggestions.h"
@@ -182,78 +183,11 @@ struct SessionResalePrices {
 	return i->second.get();
 }
 
-class PeerRow final : public PeerListRow {
-public:
-	using PeerListRow::PeerListRow;
-
-	QSize rightActionSize() const override;
-	QMargins rightActionMargins() const override;
-	void rightActionPaint(
-		Painter &p,
-		int x,
-		int y,
-		int outerWidth,
-		bool selected,
-		bool actionSelected) override;
-
-	void rightActionAddRipple(
-		QPoint point,
-		Fn<void()> updateCallback) override;
-	void rightActionStopLastRipple() override;
-
-private:
-	std::unique_ptr<Ui::RippleAnimation> _actionRipple;
-
-};
-
-QSize PeerRow::rightActionSize() const {
-	return QSize(
-		st::inviteLinkThreeDotsIcon.width(),
-		st::inviteLinkThreeDotsIcon.height());
-}
-
-QMargins PeerRow::rightActionMargins() const {
-	return QMargins(
-		0,
-		(st::inviteLinkList.item.height - rightActionSize().height()) / 2,
-		st::inviteLinkThreeDotsSkip,
-		0);
-}
-
-void PeerRow::rightActionPaint(
-		Painter &p,
-		int x,
-		int y,
-		int outerWidth,
-		bool selected,
-		bool actionSelected) {
-	if (_actionRipple) {
-		_actionRipple->paint(p, x, y, outerWidth);
-		if (_actionRipple->empty()) {
-			_actionRipple.reset();
-		}
-	}
-	(actionSelected
-		? st::inviteLinkThreeDotsIconOver
-		: st::inviteLinkThreeDotsIcon).paint(p, x, y, outerWidth);
-}
-
-void PeerRow::rightActionAddRipple(QPoint point, Fn<void()> updateCallback) {
-	if (!_actionRipple) {
-		auto mask = Ui::RippleAnimation::EllipseMask(
-			Size(st::inviteLinkThreeDotsIcon.height()));
-		_actionRipple = std::make_unique<Ui::RippleAnimation>(
-			st::defaultRippleAnimation,
-			std::move(mask),
-			std::move(updateCallback));
-	}
-	_actionRipple->add(point);
-}
-
-void PeerRow::rightActionStopLastRipple() {
-	if (_actionRipple) {
-		_actionRipple->lastStop();
-	}
+[[nodiscard]] std::unique_ptr<PeerListRow> MakePeerRow(
+		not_null<PeerData*> peer) {
+	return std::make_unique<PeerListRowWithMenu>(
+		peer,
+		st::inviteLinkList.item.height);
 }
 
 class PreviewDelegate final : public DefaultElementDelegate {
@@ -315,14 +249,14 @@ public:
 		style::align align = style::al_top);
 
 	void draw(
-		Painter &p,
+		QPainter &p,
 		not_null<const MediaGeneric*> owner,
 		const PaintContext &context,
 		int outerWidth) const override;
 
 private:
 	void setupPen(
-		Painter &p,
+		QPainter &p,
 		not_null<const MediaGeneric*> owner,
 		const PaintContext &context) const override;
 	int elisionLines() const override;
@@ -340,7 +274,7 @@ TextBubblePart::TextBubblePart(
 }
 
 void TextBubblePart::draw(
-		Painter &p,
+		QPainter &p,
 		not_null<const MediaGeneric*> owner,
 		const PaintContext &context,
 		int outerWidth) const {
@@ -355,7 +289,7 @@ void TextBubblePart::draw(
 }
 
 void TextBubblePart::setupPen(
-		Painter &p,
+		QPainter &p,
 		not_null<const MediaGeneric*> owner,
 		const PaintContext &context) const {
 	auto pen = context.st->msgServiceFg()->c;
@@ -834,7 +768,7 @@ void PreviewWrap::resizeTo(int width) {
 }
 
 void PreviewWrap::paintEvent(QPaintEvent *e) {
-	auto p = Painter(this);
+	auto p = QPainter(this);
 
 	const auto clip = e->rect();
 	if (!clip.isEmpty()) {
@@ -1294,9 +1228,11 @@ void SendStarsFormRequest(
 		MTPInputInvoice invoice,
 		Fn<void(Payments::CheckoutResult, const MTPUpdates *)> done) {
 	using BalanceResult = Settings::SmallBalanceResult;
-	const auto session = &show->session();
-	if (result == BalanceResult::Success
+	if (result == BalanceResult::Cancelled || !show->valid()) {
+		done(Payments::CheckoutResult::Cancelled, nullptr);
+	} else if (result == BalanceResult::Success
 		|| result == BalanceResult::Already) {
+		const auto session = &show->session();
 		session->api().request(MTPpayments_SendStarsForm(
 			MTP_long(formId),
 			invoice
@@ -1315,8 +1251,6 @@ void SendStarsFormRequest(
 			}
 			done(Payments::CheckoutResult::Failed, nullptr);
 		}).send();
-	} else if (result == BalanceResult::Cancelled) {
-		done(Payments::CheckoutResult::Cancelled, nullptr);
 	} else {
 		done(Payments::CheckoutResult::Failed, nullptr);
 	}
@@ -2132,7 +2066,7 @@ Controller::Controller(not_null<Main::Session*> session, PickCallback pick)
 			});
 
 			for (const auto &user : usersWithBirthdays) {
-				auto row = std::make_unique<PeerRow>(user);
+				auto row = MakePeerRow(user);
 				if (auto s = status(user->birthday()); !s.isEmpty()) {
 					row->setCustomStatus(std::move(s));
 				}
@@ -2152,8 +2086,7 @@ Controller::Controller(not_null<Main::Session*> session, PickCallback pick)
 		session,
 		[=](not_null<PeerListController*> controller) {
 			for (const auto &user : _frequentUsers) {
-				controller->delegate()->peerListAppendRow(
-					std::make_unique<PeerRow>(user));
+				controller->delegate()->peerListAppendRow(MakePeerRow(user));
 			}
 			controller->delegate()->peerListRefreshRows();
 		},
@@ -2270,7 +2203,7 @@ std::unique_ptr<PeerListRow> Controller::createRow(
 		|| user->isInaccessible()) {
 		return nullptr;
 	}
-	return std::make_unique<PeerRow>(user);
+	return MakePeerRow(user);
 }
 
 void Controller::prepareViewHook() {
@@ -2486,7 +2419,10 @@ std::vector<not_null<UserData*>> CollectGiftFrequentUsers(
 void ChooseStarGiftRecipient(
 		not_null<Window::SessionController*> window) {
 	const auto session = &window->session();
-	session->promoSuggestions().requestContactBirthdays([=] {
+	session->promoSuggestions().requestContactBirthdays(crl::guard(window, [=] {
+		if (Core::App().passcodeLocked()) {
+			return;
+		}
 		auto controller = std::make_unique<Controller>(
 			session,
 			[=](not_null<PeerData*> peer, PickType type) {
@@ -2511,7 +2447,7 @@ void ChooseStarGiftRecipient(
 		window->show(
 			Box<PeerListBox>(std::move(controller), std::move(initBox)),
 			LayerOption::KeepOther);
-	});
+	}));
 }
 
 bool CanSendStarGiftTo(not_null<PeerData*> peer) {
@@ -2581,6 +2517,9 @@ void ShowStarGiftBox(
 		}
 		auto was = std::move(entry);
 		entry = Session();
+		if (Core::App().passcodeLocked()) {
+			return;
+		}
 		if (const auto strong = weak.get()) {
 			if (const auto user = peer->asUser(); user && !user->isSelf()) {
 				using Type = Api::DisallowedGiftType;
@@ -2716,7 +2655,7 @@ void AddWearGiftCover(
 	}, cover->lifetime());
 
 	cover->paintRequest() | rpl::on_next([=] {
-		auto p = Painter(cover);
+		auto p = QPainter(cover);
 
 		const auto width = cover->width();
 		const auto pointsHeight = st::uniqueGiftSubtitleTop;
@@ -3096,6 +3035,7 @@ void UpdateGiftSellPrice(
 			.slug = unique->slug,
 			.action = Data::GiftUpdate::Action::ResaleChange,
 			.listingChanged = (wasOnResale != bool(price)),
+			.offSale = !price,
 		});
 	}).fail([=](const MTP::Error &error) {
 		const auto earlyPrefix = u"STARGIFT_RESELL_TOO_EARLY_"_q;
@@ -3894,10 +3834,10 @@ void UpgradePriceValue::update() {
 	}
 
 	const auto next = std::min({
-		partDate ? partDate : TimeId(INT_MAX),
-		fullDate ? fullDate : TimeId(INT_MAX),
+		partDate ? partDate : std::numeric_limits<TimeId>::max(),
+		fullDate ? fullDate : std::numeric_limits<TimeId>::max(),
 	});
-	if (next != TimeId(INT_MAX)) {
+	if (next != std::numeric_limits<TimeId>::max()) {
 		_tillNext = next - now;
 	} else {
 		_tillNext = 0;
@@ -4570,7 +4510,8 @@ void RequestOurForm(
 	const auto fail = [=](Payments::CheckoutResult failure) {
 		done(0, {}, failure);
 	};
-	show->session().api().request(MTPpayments_GetPaymentForm(
+	const auto session = &show->session();
+	session->api().request(MTPpayments_GetPaymentForm(
 		MTP_flags(0),
 		invoice,
 		MTPDataJSON() // theme_params
@@ -4598,10 +4539,10 @@ void RequestOurForm(
 				fail(Payments::CheckoutResult::Failed);
 			}
 		}, [&](const MTPDpayments_paymentFormStars &data) {
-			show->session().data().processUsers(data.vusers());
+			session->data().processUsers(data.vusers());
 			const auto currency = qs(data.vinvoice().data().vcurrency());
 			const auto &prices = data.vinvoice().data().vprices().v;
-			if (!prices.empty()) {
+			if (show->valid() && !prices.empty()) {
 				const auto price = prices.front().data().vamount().v;
 				const auto amount = (currency == Ui::kCreditsCurrency)
 					? CreditsAmount(price)
@@ -4770,10 +4711,10 @@ void DefaultGiftHandler(
 		if (ShowTransferGiftLater(window->uiShow(), unique)) {
 			return;
 		}
-		const auto done = [=] {
+		const auto done = crl::guard(window, [=] {
 			window->session().credits().load(true);
 			window->showPeerHistory(peer);
-		};
+		});
 		if (state->transferRequested == unique) {
 			return;
 		}

@@ -47,6 +47,11 @@ cmake --build "SOURCE_ROOT\out" --config Debug --target Telegram
 
 **Never build Release** - it's extremely heavy and not needed for testing changes.
 
+**Low memory is not a result.** A configure, build or test run killed for
+low memory by the system or the agent host, or failing only for lack of
+memory (`C1060`, `C1076`, `C3859`, `LNK1102`), says nothing about the
+change: memory comes and goes. Wait 2-5 minutes and rerun the same command.
+
 **On macOS, never run an Xcode clean against `out/`** - not `--target clean`,
 not `--clean-first` with any target, not `xcodebuild ... clean` and not a
 Clean in the Xcode app. Xcode's build-products folder for `Telegram` is

@@ -22,14 +22,13 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "mainwidget.h"
 #include "media/audio/media_audio.h"
 #include "media/player/media_player_instance.h"
+#include "platform/platform_specific.h"
 #include "ui/chat/chat_style.h"
 #include "ui/chat/chat_theme.h"
 #include "ui/effects/path_shift_gradient.h"
-#include "ui/text/text_utilities.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/labels.h"
 #include "ui/widgets/tooltip.h"
-#include "ui/painter.h"
 #include "ui/rect.h"
 #include "ui/ui_utility.h"
 #include "window/themes/window_theme.h"
@@ -40,6 +39,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_chat.h"
 #include "styles/style_chat_helpers.h"
 #include "styles/style_dialogs.h"
+
+#include <QtGui/QPainter>
 
 // AyuGram includes
 #include "ayu/ayu_settings.h"
@@ -109,9 +110,15 @@ public:
 
 private:
 	void paintEvent(QPaintEvent *e) override;
+	void paintElement(QPainter &p);
 	void createView();
 	[[nodiscard]] bool goodItem() const;
 	void clear();
+	void repaintElement();
+	void setupPresenter();
+	void placePresenter();
+	void paintPresenter();
+	[[nodiscard]] QRect presenterCrop() const;
 
 	const not_null<HistoryItem*> _item;
 	const std::unique_ptr<Ui::ChatStyle> _style;
@@ -129,6 +136,9 @@ private:
 
 	rpl::event_stream<> _closeRequests;
 
+	bool _shown = false;
+	base::unique_qptr<Ui::RpWidget> _presenter;
+
 };
 
 PreviewWrap::PreviewWrap(
@@ -145,7 +155,7 @@ PreviewWrap::PreviewWrap(
 	parent,
 	_style.get(),
 	std::move(chatWideValue),
-	[=] { update(_elementGeometry); }))
+	[=] { repaintElement(); }))
 , _globalViewport(std::move(viewportValue)) {
 	const auto closeCallback = [=] { _closeRequests.fire({}); };
 	const auto isRound = _item
@@ -158,7 +168,7 @@ PreviewWrap::PreviewWrap(
 	) | rpl::on_next([=] {
 		if (isRound && !_item->out()) {
 			clear();
-		} else {
+		} else if (!_presenter) {
 			_lastFrameCache = Ui::GrabWidgetToImage(this, _elementGeometry);
 		}
 		closeCallback();
@@ -175,12 +185,12 @@ PreviewWrap::PreviewWrap(
 	session->data().viewRepaintRequest(
 	) | rpl::on_next([=](Data::RequestViewRepaint data) {
 		if (data.view == _element.get()) {
-			update(_elementGeometry);
+			repaintElement();
 		}
 	}, lifetime());
 	session->data().peerDecorationsUpdated(
 	) | rpl::on_next([=] {
-		update(_elementGeometry);
+		repaintElement();
 	}, lifetime());
 	session->data().itemViewRefreshRequest(
 	) | rpl::on_next([=](not_null<const HistoryItem*> item) {
@@ -196,7 +206,7 @@ PreviewWrap::PreviewWrap(
 	}, lifetime());
 	session->data().itemDataChanges(
 	) | rpl::on_next([=](not_null<HistoryItem*> item) {
-		if (item == _item) {
+		if (item == _item && _element) {
 			_element->itemDataChanged();
 		}
 	}, lifetime());
@@ -232,6 +242,9 @@ PreviewWrap::PreviewWrap(
 	}
 
 	QWidget::setAttribute(Qt::WA_OpaquePaintEvent, false);
+	if (isRound && Platform::ScreenshotProtectionSupported()) {
+		setupPresenter();
+	}
 	createView();
 
 	{
@@ -306,18 +319,22 @@ void PreviewWrap::createView() {
 			? rect()
 			: mapFromGlobal(globalViewport);
 		if (_viewport.width() < st::msgMinWidth) {
-			return;
+			_elementGeometry = QRect();
+		} else {
+			_element->resizeGetHeight(_viewport.width());
+			_elementGeometry = QRect(
+				(_viewport.width() - _element->width()) / 2,
+				(_viewport.height() - _element->height()) / 2,
+				_element->width(),
+				_element->height()
+			).translated(_viewport.topLeft());
+			_elementInner = _element->innerGeometry().translated(
+				_elementGeometry.topLeft());
 		}
-		_element->resizeGetHeight(_viewport.width());
-		_elementGeometry = QRect(
-			(_viewport.width() - _element->width()) / 2,
-			(_viewport.height() - _element->height()) / 2,
-			_element->width(),
-			_element->height()
-		).translated(_viewport.topLeft());
-		_elementInner = _element->innerGeometry().translated(
-			_elementGeometry.topLeft());
 		update();
+		if (_presenter) {
+			placePresenter();
+		}
 	}, _elementLifetime);
 }
 
@@ -330,33 +347,144 @@ PreviewWrap::~PreviewWrap() {
 	clear();
 }
 
+void PreviewWrap::repaintElement() {
+	if (_presenter) {
+		_presenter->update();
+	} else {
+		update(_elementGeometry);
+	}
+}
+
+void PreviewWrap::setupPresenter() {
+	_presenter = base::make_unique_q<Ui::RpWidget>(this);
+	const auto presenter = _presenter.get();
+	presenter->setWindowFlags(Qt::Dialog
+		| Qt::FramelessWindowHint
+		| Qt::NoDropShadowWindowHint
+		| Qt::WindowDoesNotAcceptFocus
+		| Qt::WindowTransparentForInput);
+	presenter->setAttribute(Qt::WA_ShowWithoutActivating);
+	presenter->hide();
+
+	presenter->winIdValue(
+	) | rpl::on_next([=](WId) {
+		Platform::SetWindowScreenshotProtection(presenter, true);
+	}, presenter->lifetime());
+
+#ifdef Q_OS_MACOS
+	presenter->events(
+	) | rpl::filter([](not_null<QEvent*> e) {
+		return (e->type() == QEvent::Show);
+	}) | rpl::on_next([=] {
+		Platform::AttachChildWindow(presenter, window());
+	}, presenter->lifetime());
+#endif // Q_OS_MACOS
+
+	events(
+	) | rpl::on_next([=](not_null<QEvent*> e) {
+		const auto type = e->type();
+		if (type == QEvent::Show) {
+			_shown = true;
+			placePresenter();
+		} else if (type == QEvent::Hide) {
+			_shown = false;
+			presenter->hide();
+		} else if (type == QEvent::Move) {
+			placePresenter();
+		}
+	}, presenter->lifetime());
+
+	base::install_event_filter(presenter, window(), [=](
+			not_null<QEvent*> e) {
+		const auto type = e->type();
+		if (type == QEvent::Move || type == QEvent::WindowStateChange) {
+			placePresenter();
+		}
+		return base::EventFilterResult::Continue;
+	});
+
+	presenter->paintRequest(
+	) | rpl::on_next([=] {
+		paintPresenter();
+	}, presenter->lifetime());
+}
+
+QRect PreviewWrap::presenterCrop() const {
+	return _elementGeometry.intersected(rect());
+}
+
+void PreviewWrap::placePresenter() {
+	const auto crop = presenterCrop();
+	if (!_shown
+		|| !_element
+		|| crop.isEmpty()
+		|| window()->isMinimized()) {
+		_presenter->hide();
+		return;
+	}
+	_presenter->setGeometry(mapToGlobal(crop));
+	_presenter->show();
+	_presenter->update();
+}
+
+void PreviewWrap::paintPresenter() {
+	const auto crop = presenterCrop();
+	auto p = QPainter(_presenter.get());
+	Ui::RenderWidget(
+		p,
+		parentWidget(),
+		QPoint(),
+		crop.translated(pos()),
+		QWidget::DrawWindowBackground);
+	if (_element) {
+		p.save();
+		p.translate(_elementGeometry.topLeft() - crop.topLeft());
+		paintElement(p);
+		p.restore();
+	}
+	Ui::RenderWidget(p, this, QPoint(), crop, QWidget::DrawChildren);
+}
+
+void PreviewWrap::paintElement(QPainter &p) {
+	auto context = _theme->preparePaintContext(
+		_style.get(),
+		Rect(_element->currentSize()),
+		Rect(_element->currentSize()),
+		Rect(_element->currentSize()),
+		!window()->isActiveWindow());
+	context.outbg = _element->hasOutLayout();
+	const auto media = _item->media();
+	const auto document = media ? media->document() : nullptr;
+	if (document
+		&& document->isVideoMessage()
+		&& _item->isIncomingUnreadMedia()
+		&& !AyuSettings::getInstance().saveDeletedMessages()) {
+		context.skipDrawingParts
+			= Ui::ChatPaintContext::SkipDrawingParts::Content;
+	}
+	_element->draw(p, context);
+}
+
 void PreviewWrap::paintEvent(QPaintEvent *e) {
-	if (!_element || _elementGeometry.isEmpty()) {
+	if (_presenter) {
+		if (!sharedPainter()) {
+			const auto crop = presenterCrop();
+			const auto damage = e->rect().intersected(crop);
+			if (!damage.isEmpty()) {
+				_presenter->update(damage.translated(-crop.topLeft()));
+			}
+		}
+		return;
+	} else if (!_element || _elementGeometry.isEmpty()) {
 		return;
 	}
 
-	auto p = Painter(this);
+	auto p = QPainter(this);
 	p.translate(_elementGeometry.topLeft());
 	if (!_lastFrameCache.isNull()) {
 		p.drawImage(0, 0, _lastFrameCache);
 	} else {
-		auto context = _theme->preparePaintContext(
-			_style.get(),
-			Rect(_element->currentSize()),
-			Rect(_element->currentSize()),
-			Rect(_element->currentSize()),
-			!window()->isActiveWindow());
-		context.outbg = _element->hasOutLayout();
-		const auto media = _item->media();
-		const auto document = media ? media->document() : nullptr;
-		if (document
-			&& document->isVideoMessage()
-			&& _item->isIncomingUnreadMedia()
-			&& !AyuSettings::getInstance().saveDeletedMessages()) {
-			context.skipDrawingParts
-				= Ui::ChatPaintContext::SkipDrawingParts::Content;
-		}
-		_element->draw(p, context);
+		paintElement(p);
 	}
 }
 

@@ -18,7 +18,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history_item.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
-#include "ui/chat/chat_style.h"
 #include "ui/effects/spoiler_mess.h"
 #include "ui/image/image.h"
 #include "ui/text/text_options.h"
@@ -53,7 +52,7 @@ ReplyPillHeader::ReplyPillHeader(
 
 	_cancel->setAccessibleName(tr::lng_cancel(tr::now));
 	_cancel->setClickedCallback([=] {
-		hideAnimated();
+		hideAnimated(true);
 	});
 
 	setShownMessage(_data->message(_replyTo.messageId));
@@ -80,7 +79,7 @@ ReplyPillHeader::ReplyPillHeader(
 
 ReplyPillHeader::~ReplyPillHeader() = default;
 
-rpl::producer<> ReplyPillHeader::closeRequests() const {
+rpl::producer<bool> ReplyPillHeader::closeRequests() const {
 	return _closeRequests.events();
 }
 
@@ -102,12 +101,12 @@ void ReplyPillHeader::setRoundedShapeBelow(bool value) {
 	update();
 }
 
-void ReplyPillHeader::hideAnimated() {
+void ReplyPillHeader::hideAnimated(bool dismissed) {
 	if (_hiding) {
 		return;
 	}
 	_hiding = true;
-	_closeRequests.fire({});
+	_closeRequests.fire_copy(dismissed);
 	_showAnimation.start(
 		[=] { animationCallback(); },
 		1.,
@@ -178,7 +177,8 @@ void ReplyPillHeader::updateShownMessageText() {
 	const auto &quote = HistoryView::Reply::ComposePreviewQuote(_replyTo);
 	_shownMessageText.setMarkedText(
 		st::messageTextStyle,
-		(quote.empty()
+		((quote.empty()
+				|| !_shownMessage->computeUnavailableReason().isEmpty())
 			? _shownMessage->inReplyText()
 			: quote),
 		Ui::DialogTextOptions(),
@@ -202,8 +202,8 @@ void ReplyPillHeader::resizeEvent(QResizeEvent *e) {
 void ReplyPillHeader::paintEvent(QPaintEvent *e) {
 	_repaintScheduled = false;
 
-	Painter p(this);
-	p.setInactive(_show->paused(Window::GifPauseReason::Layer));
+	auto p = QPainter(this);
+	const auto paused = _show->paused(Window::GifPauseReason::Layer);
 
 	const auto left = st::boxPhotoPadding.left();
 	const auto right = st::boxPhotoPadding.right();
@@ -308,7 +308,9 @@ void ReplyPillHeader::paintEvent(QPaintEvent *e) {
 		return;
 	}
 
-	const auto media = _shownMessage->media();
+	const auto media = _shownMessage->computeUnavailableReason().isEmpty()
+		? _shownMessage->media()
+		: nullptr;
 	const auto hasPreview = media && media->hasReplyPreview();
 	const auto preview = hasPreview ? media->replyPreview() : nullptr;
 	const auto spoilered = media && media->hasSpoilerForPreview();
@@ -343,34 +345,40 @@ void ReplyPillHeader::paintEvent(QPaintEvent *e) {
 				to,
 				pixmap,
 				Ui::DefaultImageSpoiler().frame(
-					_previewSpoiler->index(crl::now(), p.inactive())),
+					_previewSpoiler->index(crl::now(), paused)),
 				_spoilerCache);
 		}
 	}
 
+	const auto contentTop = pillRect.top() + st::msgReplyPadding.top();
 	p.setPen(st::historyReplyNameFg);
 	p.setFont(st::msgServiceNameFont);
-	_shownMessageName.drawElided(
+	_shownMessageName.draw(
 		p,
-		contentLeft,
-		pillRect.top() + st::msgReplyPadding.top(),
-		contentAvailable);
+		{
+			.position = { contentLeft, contentTop },
+			.availableWidth = contentAvailable,
+			.paused = paused,
+			.elisionLines = 1,
+		});
 
 	p.setPen(st::historyComposeAreaFg);
-	_shownMessageText.draw(p, {
-		.position = QPoint(
-			contentLeft,
-			pillRect.top()
-				+ st::msgReplyPadding.top()
-				+ st::msgServiceNameFont->height),
-		.availableWidth = contentAvailable,
-		.palette = &st::historyComposeAreaPalette,
-		.spoiler = Ui::Text::DefaultSpoilerCache(),
-		.now = crl::now(),
-		.pausedEmoji = p.inactive() || On(PowerSaving::kEmojiChat),
-		.pausedSpoiler = p.inactive() || On(PowerSaving::kChatSpoiler),
-		.elisionLines = 1,
-	});
+	_shownMessageText.draw(
+		p,
+		{
+			.position = {
+				contentLeft,
+				contentTop + st::msgServiceNameFont->height,
+			},
+			.availableWidth = contentAvailable,
+			.palette = &st::historyComposeAreaPalette,
+			.spoiler = Ui::Text::DefaultSpoilerCache(),
+			.now = crl::now(),
+			.paused = paused,
+			.pausedEmoji = On(PowerSaving::kEmojiChat),
+			.pausedSpoiler = On(PowerSaving::kChatSpoiler),
+			.elisionLines = 1,
+		});
 }
 
 } // namespace SendFiles

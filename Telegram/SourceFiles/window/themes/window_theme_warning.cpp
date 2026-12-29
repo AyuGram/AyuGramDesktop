@@ -44,7 +44,7 @@ void WarningWidget::keyPressEvent(QKeyEvent *e) {
 }
 
 void WarningWidget::paintEvent(QPaintEvent *e) {
-	Painter p(this);
+	auto p = QPainter(this);
 
 	if (!_cache.isNull()) {
 		if (!_animation.animating()) {
@@ -68,11 +68,21 @@ void WarningWidget::paintEvent(QPaintEvent *e) {
 
 	p.setFont(st::boxTitleFont);
 	p.setPen(st::boxTitleFg);
-	p.drawTextLeft(_inner.x() + st::boxTitlePosition.x(), _inner.y() + st::boxTitlePosition.y(), width(), tr::lng_theme_sure_keep(tr::now));
+	Ui::DrawTextLeft(
+		p,
+		_inner.x() + st::boxTitlePosition.x(),
+		_inner.y() + st::boxTitlePosition.y(),
+		width(),
+		tr::lng_theme_sure_keep(tr::now));
 
 	p.setFont(st::boxTextFont);
 	p.setPen(st::boxTextFg);
-	p.drawTextLeft(_inner.x() + st::boxTitlePosition.x(), _inner.y() + st::themeWarningTextTop, width(), _text);
+	Ui::DrawTextLeft(
+		p,
+		_inner.x() + st::boxTitlePosition.x(),
+		_inner.y() + st::themeWarningTextTop,
+		width(),
+		_text);
 }
 
 void WarningWidget::resizeEvent(QResizeEvent *e) {

@@ -384,6 +384,16 @@ stickersTrendingSubheaderFg: windowSubTextFg;
 stickersTrendingSubheaderTop: 31px;
 
 stickersHeaderBadgeFont: font(10px);
+stickersRowEdit: RoundButton(defaultLightButton) {
+	style: TextStyle(defaultTextStyle) { font: stickersHeaderBadgeFont; }
+	width: -12px;
+	height: 15px;
+	textTop: 1px;
+	textFg: windowSubTextFg;
+	textFgOver: windowFg;
+	textBg: windowBgOver;
+	textBgOver: windowBgRipple;
+}
 stickersHeaderBadgeFontTop: 12px;
 stickersHeaderBadgeFontSkip: 12px;
 
@@ -1118,6 +1128,10 @@ historyChannelBarUnmutedIcon: icon {{ "profile/mute-16x16", historyChannelBarFg 
 historyChannelBarBellSkip: 4px;
 historyChannelBarArrowIcon: icon {{ "intro_country_dropdown", historyChannelBarFg }};
 historyChannelBarArrowSkip: 6px;
+historyChannelBarChatsAddIcon: icon {{ "menu/chats_add-20x20", historyChannelBarFg }};
+historyChannelBarNewsToastIcon: icon {{ "menu/news-24x24", toastFg }};
+historyChannelBarChatsToastIcon: icon {{ "menu/chats", toastFg }};
+historyChannelBarNewsRemoveToastIcon: icon {{ "menu/news_remove-24x24", toastFg }};
 historyContactStatusButton: FlatButton(historyComposeButton) {
 	height: 49px;
 	textTop: 16px;

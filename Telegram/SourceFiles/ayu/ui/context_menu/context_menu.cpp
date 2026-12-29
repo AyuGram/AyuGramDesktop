@@ -966,7 +966,10 @@ void AddRepeatMessageAction(
 		}
 		action.clearDraft = false;
 
-		applyGhostScheduling(session, action.options);
+		const auto repeatRich = currentItem->richPage() && session->premium();
+		if (!useNoQuote || repeatRich) {
+			applyGhostScheduling(session, action.options);
+		}
 
 		if (currentItem->topic()) {
 			action.replyTo.topicRootId = currentItem->topicRootId();
@@ -977,7 +980,7 @@ void AddRepeatMessageAction(
 		}
 
 		if (useNoQuote) {
-			if (currentItem->richPage() && session->premium()) {
+			if (repeatRich) {
 				if (preserveReply) {
 					crl::async([=] {
 						AyuForward::forwardRichMessage(session, itemId, action);

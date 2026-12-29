@@ -119,11 +119,12 @@ void FilterIconPanel::setupInner() {
 
 	_inner->paintRequest(
 		) | rpl::on_next([=](QRect clip) {
-		auto p = Painter(_inner);
+		auto p = QPainter(_inner);
 		_innerBg.paint(p, _inner->rect());
 		p.setFont(st::emojiPanHeaderFont);
 		p.setPen(st::emojiPanHeaderFg);
-		p.drawTextLeft(
+		Ui::DrawTextLeft(
+			p,
 			st::windowFilterIconHeaderPosition.x(),
 			st::windowFilterIconHeaderPosition.y(),
 			_inner->width(),
@@ -250,7 +251,7 @@ void FilterIconPanel::mouseRelease(Qt::MouseButton button) {
 }
 
 void FilterIconPanel::paintEvent(QPaintEvent *e) {
-	Painter p(this);
+	auto p = QPainter(this);
 
 	// This call can finish _a_show animation and destroy _showAnimation.
 	const auto opacityAnimating = _a_opacity.animating();

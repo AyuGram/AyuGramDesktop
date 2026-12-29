@@ -713,7 +713,7 @@ rpl::producer<QString> DateRow::value() const {
 void DateRow::paintEvent(QPaintEvent *e) {
 	PanelDetailsRow::paintEvent(e);
 
-	Painter p(this);
+	auto p = QPainter(this);
 
 	const auto &_st = st::passportDetailsField;
 	const auto height = _st.heightMin;
@@ -1165,7 +1165,7 @@ void PanelDetailsRow::finishAnimating() {
 }
 
 void PanelDetailsRow::paintEvent(QPaintEvent *e) {
-	Painter p(this);
+	auto p = QPainter(this);
 
 	const auto error = _errorAnimation.value(_errorShown ? 1. : 0.);
 	p.setFont(st::semiboldFont);
@@ -1174,7 +1174,7 @@ void PanelDetailsRow::paintEvent(QPaintEvent *e) {
 		st::passportDetailsField.placeholderFgError,
 		error));
 	const auto padding = st::passportDetailsPadding;
-	p.drawTextLeft(padding.left(), padding.top(), width(), _label);
+	Ui::DrawTextLeft(p, padding.left(), padding.top(), width(), _label);
 }
 
 } // namespace Passport::Ui

@@ -7,7 +7,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "media/view/media_view_overlay_raster.h"
 
-#include "media/stories/media_stories_view.h"
 #include "media/view/media_view_pip.h"
 #include "media/view/media_view_video_stream.h"
 #include "platform/platform_overlay_widget.h"
@@ -56,7 +55,7 @@ bool OverlayWidget::RendererSW::handleHideWorkaround() {
 }
 
 void OverlayWidget::RendererSW::paintFallback(
-		Painter &p,
+		QPainter &p,
 		const QRegion &clip,
 		Ui::GL::Backend backend) {
 	if (handleHideWorkaround()) {
@@ -389,7 +388,7 @@ void OverlayWidget::RendererSW::validateOverControlImage() {
 	_overControlImage.setDevicePixelRatio(style::DevicePixelRatio());
 	_overControlImage.fill(Qt::transparent);
 
-	Painter p(&_overControlImage);
+	auto p = QPainter(&_overControlImage);
 	auto hq = PainterHighQualityEnabler(p);
 	p.setPen(Qt::NoPen);
 	auto color = OverBackgroundColor();

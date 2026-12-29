@@ -14,6 +14,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "boxes/peers/manage_community_box.h"
 #include "boxes/peers/prepare_short_info_box.h"
 #include "boxes/peer_list_box.h"
+#include "boxes/stacked_box_actions.h"
 #include "data/data_channel.h"
 #include "data/data_peer.h"
 #include "data/data_session.h"
@@ -195,17 +196,18 @@ public:
 	[[nodiscard]] virtual QSize rowRejectButtonSize() = 0;
 	virtual void rowUpdateRow(not_null<Row*> row) = 0;
 	virtual void rowPaintAccept(
-		Painter &p,
+		QPainter &p,
 		QRect geometry,
 		std::unique_ptr<Ui::RippleAnimation> &ripple,
 		int outerWidth,
 		bool over) = 0;
 	virtual void rowPaintReject(
-		Painter &p,
+		QPainter &p,
 		QRect geometry,
 		std::unique_ptr<Ui::RippleAnimation> &ripple,
 		int outerWidth,
 		bool over) = 0;
+
 };
 
 void MessageGroupOwnerBox(
@@ -213,7 +215,7 @@ void MessageGroupOwnerBox(
 		not_null<PeerData*> chat,
 		UserData *owner,
 		not_null<Window::SessionNavigation*> navigation) {
-	box->setStyle(st::futureOwnerBox);
+	auto actions = Ui::StackedBoxActions(box);
 	box->setWidth(st::boxWideWidth);
 
 	const auto content = box->verticalLayout();
@@ -273,17 +275,13 @@ void MessageGroupOwnerBox(
 	)->setTryMakeSimilarLines(true);
 
 	Ui::AddSkip(content, st::messageOwnerInfoSkip);
-	const auto message = content->add(
-		object_ptr<Ui::RoundButton>(
-			content,
-			(bot
-				? tr::lng_community_request_message_owner_bot()
-				: broadcast
-				? tr::lng_community_request_message_owner_channel()
-				: tr::lng_community_request_message_owner()),
-			st::defaultActiveButton),
-		st::boxRowPadding,
-		style::al_justify);
+	const auto message = actions.add(
+		(bot
+			? tr::lng_community_request_message_owner_bot()
+			: broadcast
+			? tr::lng_community_request_message_owner_channel()
+			: tr::lng_community_request_message_owner()),
+		st::defaultActiveButton);
 	message->setClickedCallback([=] {
 		box->closeBox();
 		if (owner) {
@@ -293,22 +291,12 @@ void MessageGroupOwnerBox(
 				ShowAtUnreadMsgId);
 		}
 	});
-	Ui::AddSkip(content);
-	const auto cancel = content->add(
-		object_ptr<Ui::RoundButton>(
-			content,
-			tr::lng_cancel(),
-			st::defaultLightButton),
-		st::boxRowPadding,
-		style::al_justify);
+	const auto cancel = actions.add(tr::lng_cancel());
 	cancel->setClickedCallback([=] {
 		box->closeBox();
 	});
 	Ui::AddSkip(content);
 
-	for (const auto &b : { message, cancel }) {
-		b->setFullRadius(true);
-	}
 }
 
 class Row final : public PeerListRow {
@@ -332,7 +320,7 @@ public:
 	float64 opacity() override;
 
 	void paintStatusText(
-		Painter &p,
+		QPainter &p,
 		const style::PeerListItem &st,
 		int x,
 		int y,
@@ -354,7 +342,7 @@ public:
 		Fn<void()> updateCallback) override;
 	void elementsStopLastRipple() override;
 	void elementsPaint(
-		Painter &p,
+		QPainter &p,
 		int outerWidth,
 		bool selected,
 		int selectedElement) override;
@@ -370,7 +358,7 @@ private:
 	[[nodiscard]] int pillTop() const;
 	[[nodiscard]] int clusterWidth() const;
 	[[nodiscard]] Pills computePills(int outerWidth) const;
-	void paintPill(Painter &p, QRect pill) const;
+	void paintPill(QPainter &p, QRect pill) const;
 
 	const not_null<RowDelegate*> _delegate;
 	UserData *_requestedBy = nullptr;
@@ -457,7 +445,7 @@ Row::Row(
 }
 
 PaintRoundImageCallback Row::generatePaintUserpicCallback(bool forceRound) {
-	return [=](Painter &p, int x, int y, int outerWidth, int size) {
+	return [=](QPainter &p, int x, int y, int outerWidth, int size) {
 		if (_composedCache.isNull() || _composedCacheSize != size) {
 			_composedCacheSize = size;
 			const auto badge = st::requestSuggestBadgeSize;
@@ -576,7 +564,7 @@ QMargins Row::rightActionMargins() const {
 	return QMargins(0, pillTop(), st::requestMembersRightSkip, 0);
 }
 
-void Row::paintPill(Painter &p, QRect pill) const {
+void Row::paintPill(QPainter &p, QRect pill) const {
 	auto hq = PainterHighQualityEnabler(p);
 	const auto radius = pill.height() / 2;
 	p.setPen(Qt::NoPen);
@@ -585,7 +573,7 @@ void Row::paintPill(Painter &p, QRect pill) const {
 }
 
 void Row::paintStatusText(
-		Painter &p,
+		QPainter &p,
 		const style::PeerListItem &st,
 		int x,
 		int y,
@@ -734,7 +722,7 @@ void Row::elementsStopLastRipple() {
 }
 
 void Row::elementsPaint(
-		Painter &p,
+		QPainter &p,
 		int outerWidth,
 		bool selected,
 		int selectedElement) {
@@ -809,13 +797,13 @@ public:
 	QSize rowRejectButtonSize() override;
 	void rowUpdateRow(not_null<Row*> row) override;
 	void rowPaintAccept(
-		Painter &p,
+		QPainter &p,
 		QRect geometry,
 		std::unique_ptr<Ui::RippleAnimation> &ripple,
 		int outerWidth,
 		bool over) override;
 	void rowPaintReject(
-		Painter &p,
+		QPainter &p,
 		QRect geometry,
 		std::unique_ptr<Ui::RippleAnimation> &ripple,
 		int outerWidth,
@@ -823,7 +811,7 @@ public:
 
 private:
 	void paintButton(
-		Painter &p,
+		QPainter &p,
 		QRect geometry,
 		const style::RoundButton &st,
 		const Ui::RoundRect &rect,
@@ -1160,7 +1148,7 @@ QSize Controller::rowRejectButtonSize() {
 }
 
 void Controller::rowPaintAccept(
-		Painter &p,
+		QPainter &p,
 		QRect geometry,
 		std::unique_ptr<Ui::RippleAnimation> &ripple,
 		int outerWidth,
@@ -1179,7 +1167,7 @@ void Controller::rowPaintAccept(
 }
 
 void Controller::rowPaintReject(
-		Painter &p,
+		QPainter &p,
 		QRect geometry,
 		std::unique_ptr<Ui::RippleAnimation> &ripple,
 		int outerWidth,
@@ -1198,7 +1186,7 @@ void Controller::rowPaintReject(
 }
 
 void Controller::paintButton(
-		Painter &p,
+		QPainter &p,
 		QRect geometry,
 		const style::RoundButton &st,
 		const Ui::RoundRect &rect,
@@ -1220,7 +1208,8 @@ void Controller::paintButton(
 	}
 	p.setFont(st.style.font);
 	p.setPen(over ? st.textFgOver : st.textFg);
-	p.drawTextLeft(
+	Ui::DrawTextLeft(
+		p,
 		geometry.x() + (geometry.width() - textWidth) / 2,
 		geometry.y() + st.textTop,
 		outerWidth,

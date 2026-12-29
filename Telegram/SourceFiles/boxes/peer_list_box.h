@@ -15,6 +15,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/unread_badge.h"
 #include "ui/userpic_view.h"
 
+class QPainter;
+
 namespace style {
 struct PeerList;
 struct PeerListItem;
@@ -42,7 +44,7 @@ class PeerListSectionHeaders;
 class PeerListSectionIndex;
 
 using PaintRoundImageCallback = Fn<void(
-	Painter &p,
+	QPainter &p,
 	int x,
 	int y,
 	int outerWidth,
@@ -106,7 +108,7 @@ public:
 	[[nodiscard]] virtual auto generatePaintUserpicCallback(
 		bool forceRound) -> PaintRoundImageCallback;
 	virtual void paintUserpicOverlay(
-		Painter &p,
+		QPainter &p,
 		const style::PeerListItem &st,
 		int x,
 		int y,
@@ -127,7 +129,7 @@ public:
 
 	// Box interface.
 	virtual int paintNameIconGetWidth(
-		Painter &p,
+		QPainter &p,
 		Fn<void()> repaint,
 		crl::time now,
 		int nameLeft,
@@ -138,7 +140,7 @@ public:
 		bool selected);
 
 	virtual int paintNameIconGetLeadingWidth(
-		Painter &p,
+		QPainter &p,
 		Fn<void()> repaint,
 		crl::time now,
 		int nameLeft,
@@ -149,7 +151,7 @@ public:
 	[[nodiscard]] QRect statusIconRect() const {
 		return _statusIconRect;
 	}
-	void paintStatusIcon(Painter &p, crl::time now, bool paused);
+	void paintStatusIcon(QPainter &p, crl::time now, bool paused);
 
 	void rememberUserpicKey();
 	[[nodiscard]] bool userpicKeyChanged();
@@ -164,7 +166,7 @@ public:
 		return false;
 	}
 	virtual void rightActionPaint(
-		Painter &p,
+		QPainter &p,
 		int x,
 		int y,
 		int outerWidth,
@@ -192,7 +194,7 @@ public:
 		Fn<void()> updateCallback);
 	virtual void elementsStopLastRipple();
 	virtual void elementsPaint(
-		Painter &p,
+		QPainter &p,
 		int outerWidth,
 		bool selected,
 		int selectedElement);
@@ -273,13 +275,13 @@ public:
 		UpdateCallback &&updateCallback);
 	void stopLastRipple();
 	void paintRipple(
-		Painter &p,
+		QPainter &p,
 		const style::PeerListItem &st,
 		int x,
 		int y,
 		int outerWidth);
 	void paintUserpic(
-		Painter &p,
+		QPainter &p,
 		const style::PeerListItem &st,
 		int x,
 		int y,
@@ -306,7 +308,7 @@ public:
 
 	virtual void lazyInitialize(const style::PeerListItem &st);
 	virtual void paintStatusText(
-		Painter &p,
+		QPainter &p,
 		const style::PeerListItem &st,
 		int x,
 		int y,
@@ -327,7 +329,7 @@ private:
 		Fn<void()> updateCallback);
 	void setCheckedInternal(bool checked, anim::type animated);
 	void paintDisabledCheckUserpic(
-		Painter &p,
+		QPainter &p,
 		const style::PeerListItem &st,
 		int x,
 		int y,
@@ -629,7 +631,7 @@ public:
 		Unexpected("PeerListController::customRowHeight.");
 	}
 	virtual void customRowPaint(
-			Painter &p,
+			QPainter &p,
 			crl::time now,
 			not_null<PeerListRow*> row,
 			bool selected) {
@@ -910,9 +912,9 @@ private:
 		bool highlightRow,
 		Fn<void(not_null<Ui::PopupMenu*>)> destroyed = nullptr);
 
-	crl::time paintRow(Painter &p, crl::time now, RowIndex index);
+	crl::time paintRow(QPainter &p, crl::time now, RowIndex index);
 	void paintRowContent(
-		Painter &p,
+		QPainter &p,
 		crl::time now,
 		RowIndex index,
 		bool selected,

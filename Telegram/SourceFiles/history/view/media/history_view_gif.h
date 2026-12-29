@@ -14,7 +14,7 @@ class Image;
 struct HistoryMessageVia;
 struct HistoryMessageReply;
 struct HistoryMessageForwarded;
-class Painter;
+class QPainter;
 class PhotoData;
 class VoiceSeekClickHandler;
 
@@ -66,7 +66,7 @@ public:
 
 	bool hideMessageText() const override;
 
-	void draw(Painter &p, const PaintContext &context) const override;
+	void draw(QPainter &p, const PaintContext &context) const override;
 	TextState textState(QPoint point, StateRequest request) const override;
 
 	void clickHandlerPressedChanged(
@@ -84,7 +84,7 @@ public:
 	QSize sizeForGroupingOptimal(int maxWidth, bool last) const override;
 	QSize sizeForGrouping(int width) const override;
 	void drawGrouped(
-		Painter &p,
+		QPainter &p,
 		const PaintContext &context,
 		const QRect &geometry,
 		RectParts sides,
@@ -102,7 +102,7 @@ public:
 	void checkAnimation() override;
 
 	void drawSpoilerTag(
-		Painter &p,
+		QPainter &p,
 		QRect rthumb,
 		const PaintContext &context,
 		Fn<QImage()> generateBackground) const override;
@@ -197,17 +197,17 @@ private:
 	void ensureTranscribeButton() const;
 
 	void paintTranscribe(
-		Painter &p,
+		QPainter &p,
 		int x,
 		int y,
 		bool right,
 		const PaintContext &context) const;
 	void paintTimestampMark(
-		Painter &p,
+		QPainter &p,
 		QRect rthumb,
 		std::optional<Ui::BubbleRounding> rounding) const;
 	void paintRoundPlaybackProgress(
-		Painter &p,
+		QPainter &p,
 		const PaintContext &context,
 		QRect rthumb,
 		bool inTTLViewer) const;
@@ -248,7 +248,7 @@ private:
 
 	[[nodiscard]] bool downloadInCorner() const;
 	void drawCornerStatus(
-		Painter &p,
+		QPainter &p,
 		const PaintContext &context,
 		QPoint position) const;
 	[[nodiscard]] TextState cornerStatusTextState(
@@ -292,6 +292,7 @@ private:
 	mutable TimeId _videoTimestamp = 0;
 	mutable std::optional<Ui::BubbleRounding> _thumbCacheRounding;
 	mutable bool _thumbCacheBlurred : 1 = false;
+	mutable bool _thumbCacheEmpty : 1 = false;
 	mutable bool _thumbIsEllipse : 1 = false;
 	mutable bool _pollingStory : 1 = false;
 	mutable bool _purchasedPriceTag : 1 = false;

@@ -23,7 +23,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/image/image.h"
 #include "ui/text/text_options.h"
 #include "ui/widgets/shadow.h"
-#include "ui/cached_round_corners.h"
 #include "ui/dynamic_image.h"
 #include "ui/dynamic_thumbnails.h"
 #include "ui/painter.h"
@@ -399,7 +398,7 @@ TextSelection Location::fromDescriptionSelection(
 	return ShiftItemSelection(selection, _title);
 }
 
-void Location::draw(Painter &p, const PaintContext &context) const {
+void Location::draw(QPainter &p, const PaintContext &context) const {
 	if (width() < st::msgPadding.left() + st::msgPadding.right() + 1) {
 		return;
 	}
@@ -422,7 +421,19 @@ void Location::draw(Painter &p, const PaintContext &context) const {
 
 		p.setPen(stm->historyTextFg);
 		if (!_title.isEmpty()) {
-			_title.drawLeftElided(p, paintx + st::msgPadding.left(), painty, textw, width(), 2, style::al_left, 0, -1, 0, false, context.selection);
+			_title.draw(
+				p,
+				{
+					.position = style::rtlpoint(
+						paintx + st::msgPadding.left(),
+						painty,
+						width() - textw),
+					.availableWidth = textw,
+					.palette = context.textPalette,
+					.paused = context.paused,
+					.selection = context.selection,
+					.elisionLines = 2,
+				});
 			painty += std::min(
 				_title.countHeight(textw),
 				2 * st::webPageTitleFont->height);
@@ -431,7 +442,19 @@ void Location::draw(Painter &p, const PaintContext &context) const {
 			if (_live) {
 				p.setPen(stm->msgDateFg);
 			}
-			_description.drawLeftElided(p, paintx + st::msgPadding.left(), painty, textw, width(), 3, style::al_left, 0, -1, 0, false, toDescriptionSelection(context.selection));
+			_description.draw(
+				p,
+				{
+					.position = style::rtlpoint(
+						paintx + st::msgPadding.left(),
+						painty,
+						width() - textw),
+					.availableWidth = textw,
+					.palette = context.textPalette,
+					.paused = context.paused,
+					.selection = toDescriptionSelection(context.selection),
+					.elisionLines = 3,
+				});
 			painty += std::min(
 				_description.countHeight(textw),
 				3 * st::webPageDescriptionFont->height);

@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #pragma once
 
 #include "api/api_common.h"
+#include "base/weak_ptr.h"
 #include "ui/text/text_entity.h"
 
 namespace Api {
@@ -25,7 +26,13 @@ class GroupCall;
 
 class History;
 
+namespace HistoryView {
+class Element;
+} // namespace HistoryView
+
 namespace HistoryView::Controls {
+
+class ListenWrap;
 
 extern const char kOptionMacCmdReplyImmediately[];
 
@@ -35,6 +42,7 @@ struct MessageToEdit {
 	TextWithTags textWithTags;
 	bool spoilered = false;
 	Api::VideoCoverEdit videoCover;
+	std::shared_ptr<Api::AlbumOrder> albumOrder;
 };
 struct VoiceToSend {
 	QByteArray bytes;
@@ -44,6 +52,7 @@ struct VoiceToSend {
 	bool video = false;
 	std::shared_ptr<::Media::Encode::VideoSource> videoSource;
 	Fn<bool()> outdated;
+	base::weak_ptr<ListenWrap> preview;
 };
 struct SendActionUpdate {
 	Api::SendProgressType type = Api::SendProgressType();
@@ -81,6 +90,7 @@ struct WriteRestriction {
 
 struct SetHistoryArgs {
 	required<History*> history;
+	Fn<Element*(const HistoryItem*)> lookupView;
 	std::shared_ptr<Data::GroupCall> videoStream;
 	MsgId topicRootId = 0;
 	PeerId monoforumPeerId = 0;

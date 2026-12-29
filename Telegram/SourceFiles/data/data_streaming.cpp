@@ -12,8 +12,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_photo.h"
 #include "data/data_session.h"
 #include "media/streaming/media_streaming_document.h"
-#include "media/streaming/media_streaming_loader.h"
 #include "media/streaming/media_streaming_reader.h"
+
+// AyuGram includes
+#include "ayu/ayu_settings.h"
+
 
 namespace Data {
 namespace {
@@ -78,6 +81,15 @@ bool PruneDestroyedAndSet(
 	return {};
 }
 
+[[nodiscard]] bool KeepsOnDisk(not_null<DocumentData*> document) {
+	return !document->forbidsFileSave()
+		|| AyuSettings::getInstance().saveDeletedMessages();
+}
+
+[[nodiscard]] bool KeepsOnDisk(not_null<PhotoData*> photo) {
+	return true;
+}
+
 } // namespace
 
 Streaming::Streaming(not_null<Session*> owner)
@@ -107,7 +119,7 @@ std::shared_ptr<Streaming::Reader> Streaming::sharedReader(
 	}
 	auto result = std::make_shared<Reader>(
 		std::move(loader),
-		&_owner->cacheBigFile());
+		KeepsOnDisk(data) ? &_owner->cacheBigFile() : nullptr);
 	if (!PruneDestroyedAndSet(readers, data, result)) {
 		readers.emplace_or_assign(data, result);
 	}

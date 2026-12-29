@@ -56,6 +56,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_menu_icons.h"
 #include "styles/style_tgw.h"
 
+#include <QtCore/QCoreApplication>
+
 // AyuGram includes
 #include "ayu/ayu_settings.h"
 #include "styles/style_ayu_styles.h"
@@ -1024,12 +1026,13 @@ void BotWidgetPage::routeWheels(not_null<Ui::RpWidget*> control) {
 	) | rpl::filter([](not_null<QEvent*> e) {
 		return (e->type() == QEvent::Wheel);
 	}) | rpl::on_next([=](not_null<QEvent*> e) {
+		QCoreApplication::sendEvent(scroll()->widget(), e);
 		scroll()->viewportEvent(e);
 	}, control->lifetime());
 }
 
 void BotWidgetPage::paintBody(QRect clip) {
-	auto p = Painter(_body.get());
+	auto p = QPainter(_body.get());
 	const auto ready = applyRenderTarget();
 	const auto core = runtimeCore();
 	const auto document = QRect(0, 0, _width, documentHeight().value_or(0));

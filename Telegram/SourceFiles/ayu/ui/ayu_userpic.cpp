@@ -10,6 +10,7 @@
 #include "ayu/ayu_ui_settings.h"
 #include "base/algorithm.h"
 #include "media/streaming/media_streaming_common.h"
+#include "ui/cached_round_corners.h"
 #include "ui/image/image_prepare.h"
 #include "ui/style/style_core.h"
 
@@ -100,17 +101,12 @@ QRect OnlineBadgeRect(int photoSize, int badgeSize, int stroke) {
 
 void ApplyFrameRounding(
 		::Media::Streaming::FrameRequest &request,
-		std::array<QImage, 4> &cornersCache,
 		QImage &ellipseCache,
 		QSize size) {
 	const auto minSide = std::min(size.width(), size.height());
 	const auto r = ComputeRadius(minSide);
-	const auto ratio = style::DevicePixelRatio();
 	if (r > 0 && r < minSide / 2) {
-		if (cornersCache[0].width() != r * ratio) {
-			cornersCache = Images::CornersMask(r);
-		}
-		request.rounding = Images::CornersMaskRef(cornersCache);
+		request.rounding = Images::CornersMaskRef(Ui::CachedCornersMasks(r));
 	} else if (r >= minSide / 2) {
 		if (ellipseCache.size() != request.outer) {
 			ellipseCache = Images::EllipseMask(size);

@@ -48,6 +48,7 @@ namespace Ui {
 class ChatTheme;
 class ChatStyle;
 struct BubblePattern;
+struct ReactionBackgroundCache;
 
 inline constexpr auto kColorPatternsCount = Text::kMaxQuoteOutlines;
 inline constexpr auto kColorIndexCount = uint8(1 << 6);
@@ -221,6 +222,7 @@ struct ChatPaintHighlight {
 
 struct ChatPaintContext {
 	not_null<const ChatStyle*> st;
+	not_null<const style::TextPalette*> textPalette = &st::defaultTextPalette;
 	const BubblePattern *bubblesPattern = nullptr;
 	std::optional<QColor> bubblesPatternAverage;
 	std::optional<QColor> backgroundAverage;
@@ -233,7 +235,7 @@ struct ChatPaintContext {
 	const HistoryView::MessageSelection *messageSelection = nullptr;
 	ChatPaintHighlight highlight;
 	QPainterPath *highlightPathCache = nullptr;
-	mutable QRect highlightInterpolateTo;
+	QRect highlightInterpolateTo;
 	crl::time now = 0;
 	Ui::Controls::SwipeContextData gestureHorizontal;
 
@@ -366,6 +368,10 @@ public:
 	void apply(not_null<ChatTheme*> theme);
 	void applyCustomPalette(const style::palette *palette);
 	void applyAdjustedServiceBg(QColor serviceBg);
+	void paintReactionBackground(
+		QPainter &p,
+		QRect rect,
+		const QColor &color) const;
 
 	[[nodiscard]] bool dark() const {
 		return _dark;
@@ -714,6 +720,7 @@ private:
 		const Type &original,
 		const Type &originalSelected);
 
+	mutable std::unique_ptr<ReactionBackgroundCache> _reactionBackground;
 	mutable CornersPixmaps _serviceBgCornersNormal;
 	mutable CornersPixmaps _serviceBgCornersInverted;
 

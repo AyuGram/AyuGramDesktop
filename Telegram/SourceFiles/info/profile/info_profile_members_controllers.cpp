@@ -8,13 +8,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "info/profile/info_profile_members_controllers.h"
 
 #include "boxes/peers/edit_participants_box.h"
-#include "data/data_chat.h"
 #include "data/data_user.h"
-#include "info/profile/info_profile_values.h"
 #include "lang/lang_keys.h"
 #include "ui/effects/ripple_animation.h"
 #include "ui/painter.h"
-#include "ui/unread_badge.h"
 
 #include "styles/style_boxes.h"
 #include "styles/style_info.h"
@@ -294,7 +291,7 @@ const QImage &MemberListRow::ensurePillCircle(const QColor &color) const {
 }
 
 void MemberListRow::paintPill(
-		Painter &p,
+		QPainter &p,
 		int x,
 		int y,
 		int width,
@@ -323,7 +320,7 @@ void MemberListRow::paintPill(
 }
 
 void MemberListRow::paintColoredPill(
-		Painter &p,
+		QPainter &p,
 		int x,
 		int y,
 		int w,
@@ -347,7 +344,8 @@ void MemberListRow::paintColoredPill(
 	}
 	p.setFont(st::normalFont);
 	p.setPen(color);
-	p.drawTextLeft(
+	Ui::DrawTextLeft(
+		p,
 		x + (w - textWidth) / 2,
 		y + pad.top(),
 		outerWidth,
@@ -356,7 +354,7 @@ void MemberListRow::paintColoredPill(
 }
 
 void MemberListRow::paintTag(
-		Painter &p,
+		QPainter &p,
 		QRect geometry,
 		int outerWidth,
 		bool over) {
@@ -407,7 +405,8 @@ void MemberListRow::paintTag(
 			}
 			p.setFont(st::normalFont);
 			p.setPen(st::rankUserFg);
-			p.drawTextLeft(
+			Ui::DrawTextLeft(
+				p,
 				x + (w - _tagTextWidth) / 2,
 				y + pad.top(),
 				outerWidth,
@@ -416,8 +415,7 @@ void MemberListRow::paintTag(
 		} else {
 			p.setFont(st::normalFont);
 			p.setPen(st::rankUserFg);
-			p.drawTextLeft(
-				x, y, outerWidth, _tagText, _tagTextWidth);
+			Ui::DrawTextLeft(p, x, y, outerWidth, _tagText, _tagTextWidth);
 		}
 	} break;
 	case TagMode::AddTag: {
@@ -438,7 +436,8 @@ void MemberListRow::paintTag(
 		p.setPen(over
 			? st::lightButtonFgOver
 			: st::lightButtonFg);
-		p.drawTextLeft(
+		Ui::DrawTextLeft(
+			p,
 			x + (w - _tagTextWidth) / 2,
 			y + pad.top(),
 			outerWidth,
@@ -451,7 +450,7 @@ void MemberListRow::paintTag(
 }
 
 void MemberListRow::paintRemove(
-		Painter &p,
+		QPainter &p,
 		QRect geometry,
 		int outerWidth,
 		bool over) {
@@ -485,7 +484,8 @@ void MemberListRow::paintRemove(
 	}
 	p.setFont(st::normalFont);
 	p.setPen(over ? st::lightButtonFgOver : st::lightButtonFg);
-	p.drawTextLeft(
+	Ui::DrawTextLeft(
+		p,
 		x + (w - _removeTextWidth) / 2,
 		y + pad.top(),
 		outerWidth,
@@ -496,7 +496,7 @@ void MemberListRow::paintRemove(
 }
 
 int MemberListRow::paintNameIconGetLeadingWidth(
-		Painter &p,
+		QPainter &p,
 		Fn<void()> repaint,
 		crl::time now,
 		int nameLeft,
@@ -517,7 +517,7 @@ int MemberListRow::paintNameIconGetLeadingWidth(
 }
 
 void MemberListRow::elementsPaint(
-		Painter &p,
+		QPainter &p,
 		int outerWidth,
 		bool selected,
 		int selectedElement) {

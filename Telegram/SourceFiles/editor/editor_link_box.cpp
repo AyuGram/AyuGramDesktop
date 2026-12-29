@@ -23,8 +23,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_session.h"
 #include "ui/chat/chat_theme.h"
 #include "ui/effects/animations.h"
-#include "ui/effects/glare.h"
-#include "ui/effects/loading_element.h"
+#include "ui/effects/skeleton_glare.h"
+#include "ui/effects/skeleton_rows.h"
 #include "ui/layers/generic_box.h"
 #include "ui/widgets/fields/input_field.h"
 #include "ui/widgets/buttons.h"
@@ -48,8 +48,6 @@ namespace {
 constexpr auto kResolveDelay = crl::time(700);
 constexpr auto kLoadingTitleRatio = 0.45;
 constexpr auto kLoadingLineRatios = std::array{ 0.32, 0.58, 0.86 };
-constexpr auto kGlareTimeout = crl::time(1000);
-constexpr auto kGlareDuration = crl::time(1000);
 
 [[nodiscard]] const style::palette &DefaultPalette(bool dark) {
 	static auto cache = std::array<std::unique_ptr<style::palette>, 2>();
@@ -61,26 +59,26 @@ constexpr auto kGlareDuration = crl::time(1000);
 	return *result;
 }
 
-class LoadingMessage final : public Ui::LoadingElement {
+class MessageSkeleton final {
 public:
-	LoadingMessage(const style::palette &palette, bool captionAbove);
+	MessageSkeleton(const style::palette &palette, bool captionAbove);
 
 	[[nodiscard]] bool captionAbove() const;
 
-	[[nodiscard]] int height() const override;
-	void paint(QPainter &p, int width) override;
+	[[nodiscard]] int height() const;
+	void paint(QPainter &p, int width);
 
 private:
 	void paintCaption(QPainter &p, int inner);
 	void paintPreview(QPainter &p, int inner);
 
 	const style::palette &_palette;
-	Ui::LoadingLine _line;
+	Ui::Skeleton::Line _line;
 	bool _captionAbove = true;
 
 };
 
-LoadingMessage::LoadingMessage(
+MessageSkeleton::MessageSkeleton(
 	const style::palette &palette,
 	bool captionAbove)
 : _palette(palette)
@@ -91,11 +89,11 @@ LoadingMessage::LoadingMessage(
 , _captionAbove(captionAbove) {
 }
 
-bool LoadingMessage::captionAbove() const {
+bool MessageSkeleton::captionAbove() const {
 	return _captionAbove;
 }
 
-int LoadingMessage::height() const {
+int MessageSkeleton::height() const {
 	const auto padding = st::photoEditorLinkLoadingPadding;
 	const auto lines = 1 + int(kLoadingLineRatios.size());
 	return padding.top()
@@ -104,7 +102,7 @@ int LoadingMessage::height() const {
 		+ padding.bottom();
 }
 
-void LoadingMessage::paint(QPainter &p, int width) {
+void MessageSkeleton::paint(QPainter &p, int width) {
 	const auto radius = st::photoEditorLinkLoadingRadius;
 	p.setPen(Qt::NoPen);
 	p.setBrush(_palette.msgInBg()->c);
@@ -122,12 +120,12 @@ void LoadingMessage::paint(QPainter &p, int width) {
 	}
 }
 
-void LoadingMessage::paintCaption(QPainter &p, int inner) {
+void MessageSkeleton::paintCaption(QPainter &p, int inner) {
 	_line.paint(p, int(inner * kLoadingTitleRatio));
 	p.translate(0, _line.height());
 }
 
-void LoadingMessage::paintPreview(QPainter &p, int inner) {
+void MessageSkeleton::paintPreview(QPainter &p, int inner) {
 	const auto quote = st::photoEditorLinkLoadingQuote;
 	const auto quoteSkip = quote + st::photoEditorLinkLoadingQuoteSkip;
 	const auto line = _line.height();
@@ -323,7 +321,6 @@ private:
 	void paintFrame(QPainter &p);
 	void paintContent(QPainter &p);
 	void paintLoading(QPainter &p, QRectF plate);
-	void paintGlare(QPainter &p, QRectF plate, int radius);
 	void clearLoading();
 	void validateGlare();
 	[[nodiscard]] QSize loadingSize() const;
@@ -344,12 +341,12 @@ private:
 	std::unique_ptr<MessageRenderer> _renderer;
 	std::optional<LinkPreview> _pillLink;
 	std::optional<LinkPill> _pill;
-	std::optional<LoadingMessage> _loading;
+	std::optional<MessageSkeleton> _loading;
 	QImage _image;
 	QSize _size;
 	QImage _from;
 	Ui::Animations::Simple _progress;
-	Ui::GlareEffect _glare;
+	Ui::Skeleton::Glare _glare;
 	rpl::event_stream<> _themeToggles;
 	rpl::event_stream<> _sourceRemovals;
 	rpl::lifetime _sourceLifetime;
@@ -404,16 +401,11 @@ QSize PreviewWidget::loadingSize() const {
 
 void PreviewWidget::clearLoading() {
 	_loading.reset();
-	_glare.animation.stop();
+	_glare.stop();
 }
 
 void PreviewWidget::validateGlare() {
-	_glare.width = _size.width();
-	_glare.validate(
-		DefaultPalette(_dark).msgInBg()->c,
-		[=] { update(); },
-		kGlareTimeout,
-		kGlareDuration);
+	_glare.validate(this, _size.width(), DefaultPalette(_dark).msgInBg()->c);
 }
 
 void PreviewWidget::setLoading(bool dark, bool captionAbove) {
@@ -627,30 +619,7 @@ void PreviewWidget::paintLoading(QPainter &p, QRectF plate) {
 	p.translate(plate.topLeft());
 	_loading->paint(p, _size.width());
 	p.restore();
-	paintGlare(p, plate, st::photoEditorLinkLoadingRadius);
-}
-
-void PreviewWidget::paintGlare(QPainter &p, QRectF plate, int radius) {
-	if (!_glare.glare.birthTime) {
-		return;
-	}
-	const auto progress = _glare.progress(crl::now());
-	if (progress < 0. || progress > 1.) {
-		return;
-	}
-	const auto width = float64(_glare.width);
-	const auto shift = plate.x()
-		- width
-		+ (plate.width() + width * 2) * progress;
-	auto path = QPainterPath();
-	path.addRoundedRect(plate, radius, radius);
-	p.save();
-	p.setClipPath(path);
-	p.drawTiledPixmap(
-		QRectF(shift, plate.y(), width, plate.height()),
-		_glare.pixmap,
-		QPointF());
-	p.restore();
+	_glare.paintRounded(p, plate, st::photoEditorLinkLoadingRadius);
 }
 
 void PreviewWidget::paintFrame(QPainter &p) {

@@ -40,7 +40,7 @@ ItemSticker::ItemSticker(
 		if (createPlayer()) {
 			return true;
 		}
-		const auto sticker = _mediaView->getStickerLarge();
+		const auto sticker = _mediaView->getStickerLargeNow();
 		if (!sticker) {
 			return false;
 		}
@@ -158,7 +158,9 @@ Media::Encode::AnimatedEntity::Kind ItemSticker::entityKind() const {
 }
 
 bool ItemSticker::hasContent() const {
-	return !content().isEmpty();
+	return !_mediaView->bytes().isEmpty()
+		|| (!_document->filepath(true).isEmpty()
+			&& (_document->location().size > 0));
 }
 
 QByteArray ItemSticker::content() const {

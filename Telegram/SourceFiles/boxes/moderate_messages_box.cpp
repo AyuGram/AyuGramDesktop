@@ -41,7 +41,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_session_settings.h"
 #include "ui/boxes/confirm_box.h"
 #include "ui/controls/userpic_button.h"
-#include "ui/effects/ripple_animation.h"
 #include "ui/effects/round_checkbox.h"
 #include "ui/effects/toggle_arrow.h"
 #include "ui/layers/generic_box.h"
@@ -57,11 +56,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/widgets/participants_check_view.h"
 #include "ui/widgets/popup_menu.h"
 #include "ui/wrap/slide_wrap.h"
-#include "ui/painter.h"
-#include "ui/painter.h"
 #include "ui/rect.h"
 #include "ui/rect.h"
-#include "ui/rect_part.h"
 #include "ui/ui_utility.h"
 #include "ui/vertical_list.h"
 #include "window/window_controller.h"
@@ -75,6 +71,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_menu_icons.h"
 #include "styles/style_moderate_messages_box.h"
 #include "styles/style_window.h"
+
+#include <QtGui/QPainter>
 
 base::options::toggle ModerateCommonGroups({
 	.id = kModerateCommonGroups,
@@ -309,7 +307,7 @@ void FillMenuModerateCommonGroups(
 				&& ranges::contains(*collectCommon, group->id)),
 			anim::type::instant);
 		state->checkboxWidget->paintOn([=](QPainter &p) {
-			auto pp = Painter(state->checkboxWidget);
+			auto pp = QPainter(state->checkboxWidget);
 			state->checkbox->paint(
 				pp,
 				st::menuWithIcons.itemIconPosition.x(),
@@ -581,7 +579,7 @@ void CreateModerateMessagesBox(
 						&st::infoTopBarMenuActive);
 					const auto minicheck = Ui::CreateChild<Ui::RpWidget>(top);
 					minicheck->paintRequest() | rpl::on_next([=] {
-						auto p = Painter(minicheck);
+						auto p = QPainter(minicheck);
 						const auto rect = minicheck->rect();
 						const auto iconSize = QSize(
 							st::mediaPlayerMenuCheck.width(),

@@ -78,7 +78,7 @@ struct AccountUserpicGeometry {
 	};
 }
 
-void PaintAccountOutline(Painter &p, QRect outer) {
+void PaintAccountOutline(QPainter &p, QRect outer) {
 	const auto line = st::mainMenuAccountLine;
 	const auto shift = st::lineWidth + (line * 0.5);
 	const auto rect = QRectF(outer).marginsRemoved(QMarginsF(
@@ -107,7 +107,7 @@ protected:
 	int contentHeight() const override;
 
 private:
-	void paint(Painter &&p);
+	void paint(QPainter &&p);
 
 	UserData *_user = nullptr;
 	mutable Ui::PeerUserpicView _userpicView;
@@ -131,7 +131,7 @@ protected:
 	int contentHeight() const override;
 
 private:
-	void paint(Painter &&p);
+	void paint(QPainter &&p);
 
 	const bool _active = false;
 	const style::Menu &_st;
@@ -164,7 +164,7 @@ AccountAction::AccountAction(
 
 	paintRequest(
 	) | rpl::on_next([=] {
-		paint(Painter(this));
+		paint(QPainter(this));
 	}, lifetime());
 
 	enableMouseSelecting();
@@ -174,7 +174,7 @@ int AccountAction::contentHeight() const {
 	return _height;
 }
 
-void AccountAction::paint(Painter &&p) {
+void AccountAction::paint(QPainter &&p) {
 	const auto selected = isSelected();
 	if (selected && _st.itemBgOver->c.alpha() < 255) {
 		p.fillRect(0, 0, width(), _height, _st.itemBg);
@@ -229,7 +229,7 @@ GlobalAction::GlobalAction(
 
 	paintRequest(
 	) | rpl::on_next([=] {
-		paint(Painter(this));
+		paint(QPainter(this));
 	}, lifetime());
 
 	enableMouseSelecting();
@@ -239,7 +239,7 @@ int GlobalAction::contentHeight() const {
 	return _height;
 }
 
-void GlobalAction::paint(Painter &&p) {
+void GlobalAction::paint(QPainter &&p) {
 	const auto selected = isSelected();
 	if (selected && _st.itemBgOver->c.alpha() < 255) {
 		p.fillRect(0, 0, width(), _height, _st.itemBg);

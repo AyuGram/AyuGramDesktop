@@ -1103,6 +1103,16 @@ bool mediaDownloadable(const Data::Media *media) {
 		&& !media->call();
 }
 
+static bool hasPrivateCommand(
+		not_null<History*> history,
+		const QString &text) {
+	auto trimmed = TextWithEntities{ text };
+	TextUtilities::Trim(trimmed);
+	return history->session().ephemeralMessages().hasEphemeralCommand(
+		history->peer,
+		trimmed.text);
+}
+
 static bool prependPseudoReplyImpl(
 		not_null<Main::Session*> session,
 		not_null<History*> history,
@@ -1114,6 +1124,9 @@ static bool prependPseudoReplyImpl(
 	const auto replyItem = session->data().message(replyTo.messageId);
 	if (!replyItem || !replyItem->isDeleted()) {
 		return false;
+	}
+	if (hasPrivateCommand(history, textWithTags.text)) {
+		return true; // a quote before the command would make it public
 	}
 	const auto shortify = [&](const QString &text, int maxLength) {
 		if (text.isEmpty() || text.length() < maxLength) {
@@ -1631,9 +1644,7 @@ void applyGhostScheduling(
 		? session->data().message(action.replyTo.messageId)
 		: nullptr;
 	if ((replyTo && replyTo->isEphemeral())
-		|| session->ephemeralMessages().hasEphemeralCommand(
-			history->peer,
-			text)) {
+		|| hasPrivateCommand(history, text)) {
 		return;
 	}
 	applyGhostScheduling(session, action.options, delaySeconds);

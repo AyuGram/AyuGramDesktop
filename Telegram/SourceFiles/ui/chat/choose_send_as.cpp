@@ -18,12 +18,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_session.h"
 #include "settings/sections/settings_premium.h"
 #include "ui/controls/send_as_button.h"
-#include "ui/text/text_utilities.h"
-#include "ui/painter.h"
 #include "window/window_session_controller.h"
 
 #include "styles/style_calls.h"
 #include "styles/style_chat_helpers.h"
+
+#include <QtGui/QPainter>
 
 namespace Ui {
 namespace {
@@ -33,7 +33,7 @@ public:
 	explicit Row(const Main::SendAsPeer &sendAsPeer);
 
 	int paintNameIconGetWidth(
-		Painter &p,
+		QPainter &p,
 		Fn<void()> repaint,
 		crl::time now,
 		int nameLeft,
@@ -75,7 +75,7 @@ Row::Row(const Main::SendAsPeer &sendAsPeer)
 }
 
 int Row::paintNameIconGetWidth(
-		Painter &p,
+		QPainter &p,
 		Fn<void()> repaint,
 		crl::time now,
 		int nameLeft,
