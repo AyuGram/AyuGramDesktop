@@ -9640,6 +9640,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "ayu_DocsText" = "Documentation";
 "ayu_CategoryGeneral" = "General";
 "ayu_CategoryAppearance" = "Appearance";
+"ayu_CenterChat" = "Center conversations";
+"ayu_ChatContentWidth" = "Maximum conversation width (px)";
 "ayu_CategoryChats" = "Chats";
 "ayu_CategoryOther" = "Other";
 "ayu_CategoryGhostMode" = "Ghost Mode";

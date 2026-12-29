@@ -214,6 +214,33 @@ void BuildAppearance(SectionBuilder &builder, AyuSectionBuilder &ayu) {
 		.setter = &AyuSettings::setHidePremiumStatuses,
 	});
 
+	ayu.addSettingToggle({
+		.id = u"ayu/centerChat"_q,
+		.title = tr::ayu_CenterChat(),
+		.getter = &AyuSettings::centerChat,
+		.setter = &AyuSettings::setCenterChat,
+	});
+	ayu.addSlider({
+		.id = u"ayu/chatContentWidth"_q,
+		.title = tr::ayu_ChatContentWidth(),
+		.steps = AyuSettings::kMaxChatContentWidth
+			- AyuSettings::kMinChatContentWidth + 1,
+		.current = settings->chatContentWidth(),
+		.indexToValue = [](int index) {
+			return AyuSettings::kMinChatContentWidth + index;
+		},
+		.onChanged = [=](int value) {
+			settings->setChatContentWidth(value);
+		},
+		.onFinalChanged = [=](int value) {
+			settings->setChatContentWidth(value);
+			AyuSettings::save();
+		},
+		.formatLabel = [](int value) {
+			return QString::number(value);
+		},
+	});
+
 	const auto controller = builder.controller();
 	builder.addButton({
 		.id = u"ayu/monoFont"_q,

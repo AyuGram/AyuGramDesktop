@@ -256,6 +256,9 @@ public:
 
 	[[nodiscard]] static AyuSettings &getInstance();
 
+	static constexpr auto kMinChatContentWidth = 700;
+	static constexpr auto kMaxChatContentWidth = 1400;
+
 	static void load();
 	static void save();
 	static void reset();
@@ -365,6 +368,11 @@ public:
 	[[nodiscard]] bool improveLinkPreviews() const { return _improveLinkPreviews.current(); }
 	[[nodiscard]] bool crashReporting() const { return _crashReporting.current(); }
 	[[nodiscard]] bool reduceNetworkActivity() const { return _reduceNetworkActivity.current(); }
+	[[nodiscard]] bool centerChat() const { return _centerChat.current(); }
+	[[nodiscard]] int chatContentWidth() const { return _chatContentWidth.current(); }
+	[[nodiscard]] rpl::producer<bool> centerChatChanges() const { return _centerChat.changes(); }
+	[[nodiscard]] rpl::producer<int> chatContentWidthChanges() const { return _chatContentWidth.changes(); }
+
 	[[nodiscard]] int avatarCorners() const { return _avatarCorners.current(); }
 	[[nodiscard]] bool singleCornerRadius() const { return _singleCornerRadius.current(); }
 	[[nodiscard]] bool streamerMode() const { return _streamerMode.current(); }
@@ -457,6 +465,8 @@ public:
 	void setImproveLinkPreviews(bool val);
 	void setCrashReporting(bool val);
 	void setReduceNetworkActivity(bool val);
+	void setCenterChat(bool value);
+	void setChatContentWidth(int value);
 	void setAvatarCorners(int val);
 	void setSingleCornerRadius(bool val);
 	void setStreamerMode(bool val);
@@ -743,6 +753,8 @@ private:
 	rpl::variable<bool> _improveLinkPreviews = false;
 	rpl::variable<bool> _crashReporting = true;
 	rpl::variable<bool> _reduceNetworkActivity = false;
+	rpl::variable<bool> _centerChat = false;
+	rpl::variable<int> _chatContentWidth = 980;
 	rpl::variable<int> _avatarCorners = 23;
 	rpl::variable<bool> _singleCornerRadius = false;
 	rpl::variable<bool> _streamerMode = false;

@@ -1439,6 +1439,7 @@ PRIVATE
     history/view/history_view_bottom_info.h
     history/view/history_view_chat_preview.cpp
     history/view/history_view_chat_preview.h
+    history/view/history_view_chat_layout.h
     history/view/history_view_chat_section.cpp
     history/view/history_view_chat_section.h
     history/view/history_view_contact_status.cpp

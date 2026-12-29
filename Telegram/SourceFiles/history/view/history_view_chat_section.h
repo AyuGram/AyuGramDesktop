@@ -286,6 +286,7 @@ private:
 	void activateChooseForReport();
 
 	void resizeEvent(QResizeEvent *e) override;
+	void wheelEvent(QWheelEvent *e) override;
 	void paintEvent(QPaintEvent *e) override;
 	[[nodiscard]] bool contentOverlapped(const QRect &globalRect) override;
 
@@ -631,6 +632,7 @@ private:
 	int _lastScrollTop = 0;
 	int _scrollTopDelta = 0;
 	int _composeControlsTop = 0;
+	int _composeControlsWidth = -1;
 	crl::time _lastUserScrolled = 0;
 
 	bool _choosingAttach = false;

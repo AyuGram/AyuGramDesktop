@@ -146,6 +146,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_layers.h"
 
 // AyuGram includes
+#include "history/view/history_view_chat_layout.h"
 #include "ayu/ayu_settings.h"
 #include "ayu/features/forward/ayu_forward.h"
 #include "data/data_ai_compose_tones.h"
@@ -1742,6 +1743,10 @@ void ComposeControls::resizeToWidth(int width) {
 		_writeRestricted->resizeToWidth(width);
 	}
 	updateHeight();
+}
+
+void ComposeControls::setCornerRadius(int radius) {
+	RoundChatControl(_wrap.get(), radius);
 }
 
 void ComposeControls::setAutocompleteBoundingRect(QRect rect) {

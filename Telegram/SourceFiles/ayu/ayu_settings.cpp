@@ -564,6 +564,11 @@ void AyuSettings::validate() {
 
 	validateRange(_messageBubbleRadius, 0, 16, defaults._messageBubbleRadius);
 	validateRange(_wideMultiplier, 0.5, 4.0, defaults._wideMultiplier);
+	validateRange(
+		_chatContentWidth,
+		kMinChatContentWidth,
+		kMaxChatContentWidth,
+		defaults._chatContentWidth);
 	validateRange(_avatarCorners, 0, AyuUiSettings::kMaxAvatarCorners, defaults._avatarCorners);
 
 	const auto embeddedType = _messageShotSettings._embeddedThemeType.current();
@@ -1125,6 +1130,20 @@ void AyuSettings::setReduceNetworkActivity(bool val) {
 	save();
 }
 
+void AyuSettings::setCenterChat(bool value) {
+	if (_centerChat.current() != value) {
+		_centerChat = value;
+		save();
+	}
+}
+
+void AyuSettings::setChatContentWidth(int value) {
+	_chatContentWidth = std::clamp(
+		value,
+		kMinChatContentWidth,
+		kMaxChatContentWidth);
+}
+
 void AyuSettings::setAvatarCorners(int val) {
 	if (_avatarCorners.current() == val) return;
 	_avatarCorners = val;
@@ -1244,6 +1263,8 @@ void to_json(nlohmann::json &j, const AyuSettings &s) {
 		{"improveLinkPreviews", s._improveLinkPreviews.current()},
 		{"crashReporting", s._crashReporting.current()},
 		{"reduceNetworkActivity", s._reduceNetworkActivity.current()},
+		{"centerChat", s._centerChat.current()},
+		{"chatContentWidth", s._chatContentWidth.current()},
 		{"avatarCorners", s._avatarCorners.current()},
 		{"singleCornerRadius", s._singleCornerRadius.current()},
 		{"streamerMode", s._streamerMode.current()},
@@ -1360,6 +1381,11 @@ void from_json(const nlohmann::json &j, AyuSettings &s) {
 	s._improveLinkPreviews = ValueOr(j, "improveLinkPreviews", defaults._improveLinkPreviews.current());
 	s._crashReporting = ValueOr(j, "crashReporting", defaults._crashReporting.current());
 	s._reduceNetworkActivity = ValueOr(j, "reduceNetworkActivity", defaults._reduceNetworkActivity.current());
+	s._centerChat = ValueOr(j, "centerChat", defaults._centerChat.current());
+	s._chatContentWidth = ValueOr(
+		j,
+		"chatContentWidth",
+		defaults._chatContentWidth.current());
 	s._avatarCorners = ValueOr(j, "avatarCorners", defaults._avatarCorners.current());
 	s._singleCornerRadius = ValueOr(j, "singleCornerRadius", defaults._singleCornerRadius.current());
 	s._streamerMode = ValueOr(j, "streamerMode", defaults._streamerMode.current());
