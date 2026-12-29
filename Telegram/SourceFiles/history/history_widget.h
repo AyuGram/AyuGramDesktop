@@ -210,6 +210,7 @@ public:
 
 	void updateControlsVisibility();
 	void updateControlsGeometry();
+	[[nodiscard]] QRect composeHorizontalRect() const;
 
 	History *history() const;
 	PeerData *peer() const;
@@ -361,6 +362,7 @@ public:
 
 protected:
 	void resizeEvent(QResizeEvent *e) override;
+	void wheelEvent(QWheelEvent *e) override;
 	void keyPressEvent(QKeyEvent *e) override;
 	void mousePressEvent(QMouseEvent *e) override;
 	void paintEvent(QPaintEvent *e) override;

@@ -192,6 +192,7 @@ public:
 
 	void move(int x, int y);
 	void resizeToWidth(int width);
+	void setCornerRadius(int radius);
 	void setAutocompleteBoundingRect(QRect rect);
 	[[nodiscard]] rpl::producer<int> height() const;
 	[[nodiscard]] int heightCurrent() const;

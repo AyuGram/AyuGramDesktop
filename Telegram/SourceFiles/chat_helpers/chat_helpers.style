@@ -1367,6 +1367,8 @@ historyComposeFieldMaxHeight: 224px;
 historyComposeFieldFadeHeight: 6px;
 historySendRight: 2px;
 historySendPadding: 9px;
+chatContentMargin: 8px;
+chatContentRadius: 12px;
 // historyMinHeight: 56px;
 
 historyAttach: IconButton(defaultIconButton) {
