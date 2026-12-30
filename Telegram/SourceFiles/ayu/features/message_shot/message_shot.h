@@ -61,9 +61,11 @@ void Wrapper(
 	Fn<void()> clearSelected);
 void Wrapper(
 	not_null<HistoryInner*> widget,
+	not_null<Window::SessionController*> controller,
 	Fn<void()> clearSelected);
 void Wrapper(
 	not_null<MessageHistory::InnerWidget*> widget,
+	not_null<Window::SessionController*> controller,
 	Fn<void()> clearSelected);
 
 } // namespace AyuFeatures::MessageShot

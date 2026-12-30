@@ -342,6 +342,7 @@ Widget::Widget(
 	) | rpl::on_next([=] {
 		AyuFeatures::MessageShot::Wrapper(
 			_inner.data(),
+			controller,
 			crl::guard(_inner.data(), [=] { _inner->clearSelected(); }));
 	}, _selectionBar->lifetime());
 	_selectionBar->clearSelectionRequest(

@@ -772,6 +772,7 @@ ListWidget::ListWidget(
 		crl::on_main(this, [=] {
 			if (_viewsCapacity.empty()) {
 				for (const auto &view : _items) {
+					view->refreshReactions();
 					view->setPendingResize();
 				}
 				const auto old = _slice;

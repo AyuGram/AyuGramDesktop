@@ -393,7 +393,8 @@ not_null<Ui::RpWidget*> AddChatFiltersTabsStrip(
 
 	const auto rebuild = [=] {
 		const auto &list = session->data().chatsFilters().list();
-		if ((list.size() <= 1 && !slider->width()) || state->ignoreRefresh) {
+		if ((!session->data().chatsFilters().has() && !slider->width())
+			|| state->ignoreRefresh) {
 			return;
 		}
 		const auto reorderAll = session->user()->isPremium();
@@ -570,7 +571,9 @@ not_null<Ui::RpWidget*> AddChatFiltersTabsStrip(
 					[=](int i) { slider->setActiveSection(i); });
 			}
 		}, state->rebuildLifetime);
-		wrap->toggle((list.size() > 1), anim::type::instant);
+		wrap->toggle(
+			session->data().chatsFilters().has(),
+			anim::type::instant);
 
 		if (state->reorder) {
 			state->reorder->start();

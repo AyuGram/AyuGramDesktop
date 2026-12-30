@@ -648,12 +648,13 @@ void ShowMessageShotBox(
 			clearSelected();
 		}
 	}, raw->lifetime());
-	Ui::show(std::move(box));
+	controller->show(std::move(box));
 }
 
 template <typename Widget, typename GetIds>
 void WrapperImpl(
 		not_null<Widget*> widget,
+		not_null<Window::SessionController*> controller,
 		GetIds getIds,
 		Fn<void()> clearSelected) {
 	const auto items = getIds(widget);
@@ -662,11 +663,6 @@ void WrapperImpl(
 	}
 
 	const auto session = &widget->session();
-	const auto controller = widget->session().tryResolveWindow();
-	if (!controller) {
-		return;
-	}
-
 	ShowMessageShotBox(
 		[=](const auto item) { return session->data().message(item); },
 		controller,
@@ -681,24 +677,29 @@ void Wrapper(
 		Fn<void()> clearSelected) {
 	WrapperImpl(
 		widget,
+		widget->controller(),
 		[](const auto widget) { return widget->getSelectedIds(); },
 		std::move(clearSelected));
 }
 
 void Wrapper(
 		not_null<HistoryInner*> widget,
+		not_null<Window::SessionController*> controller,
 		Fn<void()> clearSelected) {
 	WrapperImpl(
 		widget,
+		controller,
 		[](const auto widget) { return widget->getSelectedItems(); },
 		std::move(clearSelected));
 }
 
 void Wrapper(
 		not_null<MessageHistory::InnerWidget*> widget,
+		not_null<Window::SessionController*> controller,
 		Fn<void()> clearSelected) {
 	WrapperImpl(
 		widget,
+		controller,
 		[](const auto widget) { return widget->getSelectedIds(); },
 		std::move(clearSelected));
 }

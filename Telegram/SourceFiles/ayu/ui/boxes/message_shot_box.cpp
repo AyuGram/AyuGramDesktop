@@ -321,7 +321,9 @@ void MessageShotBox::setupContent() {
 			AyuFeatures::MessageShot::setChoosingTheme(false);
 		}, content->lifetime());
 
-		Ui::show(std::move(box), Ui::LayerOption::KeepOther);
+		_config.controller->show(
+			std::move(box),
+			Ui::LayerOption::KeepOther);
 	});
 
 	const auto addToggle = [&](

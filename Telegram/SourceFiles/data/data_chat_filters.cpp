@@ -1018,7 +1018,8 @@ bool ChatFilters::loaded() const {
 }
 
 bool ChatFilters::has() const {
-	return _list.size() > 1;
+	return (_list.size() > 1)
+		|| (!_list.empty() && _list.front().id());
 }
 
 rpl::producer<> ChatFilters::changed() const {
