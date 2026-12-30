@@ -551,7 +551,8 @@ void NewsReadMark::apply(const MTPDupdateReadFeed &data) {
 void NewsReadMark::read(
 		Data::MessagePosition till,
 		const base::flat_set<PeerId> &channels) {
-	if (!till.fullId.peer
+	if (!AyuSettings::ghost(_session).sendReadMessages()
+		|| !till.fullId.peer
 		|| !IsServerMsgId(till.fullId.msg)
 		|| till.date <= 0
 		|| !NewsFeedBefore(issuedTill(), till)) {

@@ -13,6 +13,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_session.h"
 #include "media/audio/media_audio.h"
 
+// AyuGram includes
+#include "ayu/ayu_settings.h"
+
+
 namespace Media::Player {
 namespace {
 
@@ -69,6 +73,8 @@ void MusicListenTracker::report() {
 	const auto contextId = base::take(_contextId);
 	const auto duration = static_cast<int>(base::take(_listenedMs) / 1000);
 	if (!document || duration < kReportDurationSecondsMin) {
+		return;
+	} else if (!AyuSettings::ghost(&document->session()).sendReadMessages()) {
 		return;
 	}
 
