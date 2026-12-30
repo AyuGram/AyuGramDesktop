@@ -1380,6 +1380,7 @@ ComposeControls::ComposeControls(
 				updateControlsGeometry(_wrap->size());
 			} else if (_scheduled && !hasScheduled) {
 				_scheduled = nullptr;
+				updateControlsGeometry(_wrap->size());
 			}
 		}, _wrap->lifetime());
 	}
