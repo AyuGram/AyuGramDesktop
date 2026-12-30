@@ -721,6 +721,8 @@ void AdjustPaletteForPage(const style::palette &palette, bool grayOutgoing) {
 	Set(palette.msgServiceFg(), text);
 	Set(palette.msgImgReplyBarColor(), text);
 	Set(palette.msgBotKbIconFg(), text);
+	Set(palette.historyUnreadBarBg(), pill);
+	SetContrasted(palette.historyUnreadBarFg(), { pill }, kPageTextContrast);
 	auto over = text;
 	over.setAlphaF(dark ? kPageOverAlphaDark : kPageOverAlphaLight);
 	Set(palette.msgBotKbOverBgAdd(), over);
