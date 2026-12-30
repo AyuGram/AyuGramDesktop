@@ -379,6 +379,245 @@ class StagedHook(unittest.TestCase):
         self.repo.put({**headers, **files})
         return self.repo.staged()
 
+    def test_encoding_checks_only_the_index(self):
+        self.repo.put({"new file.style": "\ufeffname: 1px;\n"})
+        path = Path(self.repo.path, "new file.style")
+        path.write_bytes("name: 1px; // caf\u00e9\r\n".encode())
+        code, why = self.repo.staged()
+        self.assertEqual(code, 1)
+        self.assertIn("new file.style: Save as UTF-8 without BOM", why)
+        self.repo.git("add", "new file.style")
+        path.write_bytes(b"\xff")
+        self.assertEqual(self.repo.staged(), (0, ""))
+
+    def test_invalid_encoding_in_modified_source_and_new_config(self):
+        Path(self.repo.path, "a.cpp").write_bytes(b"// \xff\n")
+        config = Path(self.repo.path, "CMakeLists.txt")
+        config.write_bytes("project(x)".encode("utf-16"))
+        self.repo.git("add", "a.cpp", "CMakeLists.txt")
+        code, why = self.repo.staged()
+        self.assertEqual(code, 1)
+        for name in ("a.cpp", "CMakeLists.txt"):
+            self.assertIn(name + ": Save as UTF-8 without BOM", why)
+        self.assertNotIn("Traceback", why)
+
+    def test_encoding_ignores_binary_files_and_old_content(self):
+        self.repo.put({".gitattributes": "*.sig binary\n"})
+        Path(self.repo.path, "manifest.sig").write_bytes(b"\xff")
+        Path(self.repo.path, "image.png").write_bytes(b"\x00\xff")
+        Path(self.repo.path, "lang.strings").write_bytes(b"\xff\n")
+        self.repo.git("add", "manifest.sig", "image.png", "lang.strings")
+        code, why = self.repo.staged()
+        self.assertEqual(code, 1)
+        self.assertEqual(why.strip(), "lang.strings: Save as UTF-8 without BOM.")
+        self.repo.git("commit", "-qm", "base")
+        self.repo.put({"lang.strings": "valid\n"})
+        self.repo.git("rm", "manifest.sig")
+        self.assertEqual(self.repo.staged(), (0, ""))
+
+    def test_void_cast_checks_only_staged_casts(self):
+        original = "void run() {\n\t(void)oldValue;\n}\n"
+        self.repo.commit({"a.cpp": original})
+        updated = original.replace("}", "\tstatic_cast< void >(read());\n\t(void)read();\n}")
+        self.repo.put({"a.cpp": updated})
+        Path(self.repo.path, "a.cpp").write_text(original)
+        code, why = self.repo.staged()
+        self.assertEqual(code, 1, why)
+        self.assertIn("a.cpp:3: Do not discard a result", why)
+        self.assertIn("a.cpp:4: Do not discard a result", why)
+        self.assertNotIn("a.cpp:2:", why)
+
+    def test_void_cast_ignores_other_void_types(self):
+        code, why = self.stage({"a.cpp": (
+            "void run(void) {\n"
+            "\t// (void)oldValue;\n"
+            "\tinvoke<void>();\n"
+            "\tconst auto fn = static_cast<void (*)(int)>(callback);\n"
+            "}\n")})
+        self.assertEqual((code, why), (0, ""))
+
+    def test_qstring_literal_checks_staged_calls(self):
+        old = 'const auto old = QStringLiteral("old");\n'
+        self.repo.commit({"a.cpp": old})
+        self.repo.put({"a.cpp": old + 'setTitle(QStringLiteral("new"));\n'})
+        Path(self.repo.path, "a.cpp").write_text(old)
+        code, why = self.repo.staged()
+        self.assertEqual(code, 1, why)
+        self.assertEqual(why.strip(),
+            'a.cpp:2: Use u"..."_q instead of QStringLiteral(...).')
+
+    def test_qstring_literal_ignores_mentions_and_other_calls(self):
+        self.assertEqual(self.stage({"a.cpp": (
+            '// QStringLiteral("example")\n'
+            'const auto text = u"QStringLiteral(value)"_q;\n'
+            'const auto raw = R"tag(QStringLiteral("raw"))tag";\n'
+            'const auto other = MyQStringLiteral("value");\n')}), (0, ""))
+
+    def test_trailing_return_width_counts_only_the_opening_line(self):
+        prefix = "    [[nodiscard]] static QString "
+        for width in (77, 78):
+            name = "f" * (width - len(prefix) - 1)
+            code, why = self.stage({"widget.h": (
+                "struct Widget {\n"
+                f"\t[[nodiscard]] static auto {name}(\n"
+                "\t\tconst QString &parameter)\n"
+                "\t-> QString;\n\n"
+                "};\n")})
+            if width == 77:
+                self.assertEqual(code, 1, why)
+                self.assertIn("Use a leading return type", why)
+            else:
+                self.assertEqual((code, why), (0, ""))
+
+    def test_trailing_return_arrow_and_qualified_definition(self):
+        name = "HistoryView::Controls::SetupCaptionAiButton"
+        result = "not_null<HistoryView::Controls::ComposeAiButton*>"
+        source = (f"auto {name}(\n"
+            "\t\tSetupCaptionAiButtonArgs &&args) const\n"
+            f"-> {result} {{\n"
+            "\treturn button;\n"
+            "}\n")
+        self.assertEqual(self.stage({"a.cpp": source}), (0, ""))
+        inline = source.replace("SetupCaptionAiButtonArgs &&args", "int n")
+        code, why = self.stage({"a.cpp": inline.replace("\n->", " ->")})
+        self.assertEqual(code, 1, why)
+        self.assertIn("Start the trailing return type", why)
+        self.assertNotIn("columns (limit", why)
+
+    def test_trailing_return_rejects_short_declaration_and_definition(self):
+        code, why = self.stage({"a.cpp": (
+            "auto title() -> QString;\n\n"
+            "auto Widget::name() const\n"
+            "-> const QString & {\n"
+            "\treturn _name;\n"
+            "}\n")})
+        self.assertEqual(code, 1, why)
+        for line in (1, 4):
+            self.assertIn(f"a.cpp:{line}: Use a leading return type", why)
+
+    def test_trailing_return_excludes_other_arrows(self):
+        self.assertEqual(self.stage({"a.cpp": (
+            "using Callback = auto(int) -> int;\n"
+            "const auto get = [](int n) -> int { return n; };\n"
+            "auto callback()\n"
+            "-> void (*)(int);\n"
+            "auto self() const\n"
+            "-> decltype(this);\n"
+            "template <typename T>\n"
+            "auto value(const T &t)\n"
+            "-> decltype(t.value());\n")}), (0, ""))
+
+    def test_trailing_return_ignores_body_only_edit(self):
+        source = "auto value() -> int {\n\treturn 0;\n}\n"
+        self.repo.commit({"a.cpp": source})
+        self.assertEqual(self.stage({"a.cpp": source.replace("0", "1")}), (0, ""))
+
+    def test_plural_count_warns_only_for_new_and_edited_forms(self):
+        path = "Telegram/Resources/langs/lang.strings"
+        old = '"lng_old#one" = "An item";\n'
+        self.repo.commit({path: old + '"lng_items#one" = "{count} item";\n'})
+        self.repo.put({path: old + (
+            '"lng_items#one" = "One item"; // {count}\n'
+            '"lng_items#other" = "Several \\"items\\"";\n')})
+        Path(self.repo.path, path).write_text(old)
+        code, why = self.repo.staged()
+        self.assertEqual(code, 0, why)
+        self.assertEqual(why.count("warning:"), 2, why)
+        self.assertIn(f"{path}:2: warning: lng_items#one is missing {{count}}", why)
+        self.assertIn(f"{path}:3: warning: lng_items#other is missing {{count}}", why)
+
+    def test_plural_count_ignores_valid_forms_plain_keys_and_comments(self):
+        self.assertEqual(self.stage({"Telegram/Resources/langs/lang.strings": (
+            '"lng_items#one" = "{count} item";\n'
+            '"lng_items#other" = "\\"{name}\\" has {count} items";\n'
+            '"lng_single_item" = "One item";\n'
+            '// "lng_old#one" = "An item";\n'
+            '/*\n"lng_old#other" = "Some items";\n*/\n')}), (0, ""))
+
+    def test_style_duration_warns_only_for_staged_numbers(self):
+        path = "panel.style"
+        self.repo.commit({path: "oldDuration: 300;\nslideDuration:\n\t100;\n"})
+        self.repo.put({path: "oldDuration: 300;\nslideDuration:\n\t150;\n"
+            "fadeDuration: 0; // disabled\n"})
+        Path(self.repo.path, path).write_text("otherDuration: 200;\n")
+        code, why = self.repo.staged()
+        self.assertEqual(code, 0, why)
+        self.assertEqual(why.count("warning:"), 2, why)
+        self.assertIn("panel.style:3: warning: slideDuration", why)
+        self.assertIn("panel.style:4: warning: fadeDuration", why)
+        self.assertIn("constexpr auto kName = crl::time(N);", why)
+
+    def test_style_duration_ignores_references_and_mentions(self):
+        self.assertEqual(self.stage({"panel.style": (
+            "slideDuration: universalDuration;\n"
+            "fadeDuration: int;\n"
+            "fadeDurationWidth: 20px;\n"
+            "fadeDuration: 12px;\n"
+            "duration: 100;\n"
+            "// fadeDuration: 50;\n"
+            "/*\nfadeDuration: 60;\n*/\n"
+            'text: "fadeDuration: 70;";\n')}), (0, ""))
+
+    def test_input_hints_warn_without_blocking_the_commit(self):
+        self.repo.put({"a.cpp": "auto date = Qt::ImhDate;\n"
+            "auto time = Qt ::\n\tImhTime | Qt::ImhNoPredictiveText;\n"})
+        Path(self.repo.path, "a.cpp").write_text("")
+        code, why = self.repo.staged()
+        self.assertEqual(code, 0, why)
+        self.assertIn("a.cpp:1: warning: Qt::ImhDate", why)
+        self.assertIn("a.cpp:2: warning: Qt::ImhTime", why)
+        self.assertIn("Qt::ImhDigitsOnly", why)
+        self.assertIn("AGENTS.md", why)
+
+    def test_input_hints_ignore_old_code_and_mentions(self):
+        old = "auto date = Qt::ImhDate;\n"
+        self.repo.commit({"a.cpp": old})
+        self.assertEqual(self.stage({"a.cpp": old + (
+            "auto hint = Qt::ImhDigitsOnly | Qt::ImhNoPredictiveText;\n"
+            "auto other = OtherQt::ImhTime | Qt::ImhDateExtra;\n"
+            'auto text = u"Qt::ImhTime"_q;\n'
+            "// Qt::ImhDate\n")}), (0, ""))
+
+    def test_q_os_linux_warns_without_blocking_the_commit(self):
+        self.repo.put({"a.cpp": "#if defined(Q_OS_LINUX)\n#endif\n"})
+        Path(self.repo.path, "a.cpp").write_text("")
+        code, why = self.repo.staged()
+        self.assertEqual(code, 0, why)
+        self.assertIn("a.cpp:1: warning: Q_OS_LINUX", why)
+        self.assertIn("#if !defined Q_OS_WIN && !defined Q_OS_MAC", why)
+
+    def test_q_os_linux_ignores_old_checks_and_mentions(self):
+        old = "#ifdef Q_OS_LINUX\n#endif\n"
+        self.repo.commit({"a.cpp": old})
+        self.assertEqual(self.stage({"a.cpp": old + (
+            "#if !defined Q_OS_WIN && !defined Q_OS_MAC\n"
+            "#endif // Q_OS_LINUX\n"
+            'const auto text = u"Q_OS_LINUX"_q;\n'
+            "#ifdef Q_OS_LINUX_EXTRA\n#endif\n")}), (0, ""))
+
+    def test_new_qobject_class_in_index(self):
+        self.repo.put({"widget.h": "class Widget final : public QObject {\n"
+            "\tQ_OBJECT\n\npublic:\n\tWidget();\n\n};\n"})
+        Path(self.repo.path, "widget.h").write_text("class Widget {};\n")
+        code, why = self.repo.staged()
+        self.assertEqual(code, 1, why)
+        self.assertIn("widget.h:2: Do not use Q_OBJECT", why)
+
+    def test_new_nested_qobject_in_existing_file(self):
+        self.repo.commit({"widget.h": "class Outer {\n};\n"})
+        code, why = self.stage({"widget.h": "class Outer {\n"
+            "\tstruct Inner : QObject {\n#ifdef FEATURE\n"
+            "\t\tQ_OBJECT\n#endif\n\t};\n};\n"})
+        self.assertEqual(code, 1, why)
+        self.assertIn("widget.h:4: Do not use Q_OBJECT", why)
+
+    def test_existing_class_and_qobject_mentions_pass(self):
+        self.repo.commit({"widget.h": "class Old {\n};\n"})
+        self.assertEqual(self.stage({"widget.h": "class Old {\n\tQ_OBJECT\n};\n"
+            "struct New {\n\t// Q_OBJECT\n\tconst char *text = \"Q_OBJECT\";\n"
+            "#if defined(Q_OBJECT) && FEATURE\n\tint Q_OBJECT_ID;\n#endif\n};\n"}),
+            (0, ""))
+
     def test_new_cpp_requires_header_in_index(self):
         name = "new file.cpp"
         Path(self.repo.path, "new file.h").touch()
@@ -411,6 +650,25 @@ class StagedHook(unittest.TestCase):
         self.assertIn("moved.cpp: Stage the matching header moved.h.", why)
         self.repo.git("mv", "paired.h", "moved.h")
         self.assertEqual(self.repo.staged(), (0, ""))
+
+    def test_standalone_tests_only_skip_header_pairing(self):
+        name = "Telegram/SourceFiles/tests/test_example.cpp"
+        self.repo.put({name: ""})
+        self.assertEqual(self.repo.staged(), (0, ""))
+        self.repo.put({name: "QTimer timer;\n"})
+        code, why = self.repo.staged()
+        self.assertEqual(code, 1)
+        self.assertIn("QTimer is banned", why)
+
+    def test_other_sources_still_require_headers(self):
+        names = ["Telegram/SourceFiles/tests/helper.cpp",
+            "Telegram/SourceFiles/test/test_example.cpp",
+            "Telegram/SourceFiles/core/test_example.cpp"]
+        self.repo.put({name: "" for name in names})
+        code, why = self.repo.staged()
+        self.assertEqual(code, 1)
+        for name in names:
+            self.assertIn(f"{name}: Stage the matching header", why)
 
     def test_platform_cpp_may_be_unpaired(self):
         self.repo.put({
@@ -479,6 +737,31 @@ class StagedHook(unittest.TestCase):
         body = b"void f() {\n\touter(\n\t\tinner(\n\t\t\ta,\n\t\t\tb),\n\t\tc);\n}\n"
         self.assertEqual(join_short_argument_lists(body), b"void f() {\n\touter(inner(a, b), c);\n}\n")
 
+    def test_multiline_range_initializer(self):
+        def check(values):
+            source = ("void check() {\n"
+                f"\tfor (const auto key : {values}) {{\n"
+                "\t\tuse(key);\n"
+                "\t}\n"
+                "}\n")
+            return self.stage({"a.cpp": source})
+
+        code, why = check("{ Key::Folders, Key::Account, Key::Full,\n"
+            "\t\t\tKey::Json, Key::WorkDir }")
+        self.assertEqual(code, 1, why)
+        for line in (2, 3):
+            self.assertIn(f"a.cpp:{line}: Put each entry of the multiline initializer", why)
+        code, why = check("{ Key::Json, Key::Full }")
+        self.assertEqual(code, 0, why)
+        code, why = check("{\n"
+            "\t\tKey::Folders,\n"
+            "\t\tKey::Account,\n"
+            "\t\tKey::Full,\n"
+            "\t\tKey::Json,\n"
+            "\t\tKey::WorkDir,\n"
+            "\t}")
+        self.assertEqual(code, 0, why)
+
     def test_single_multiline_designated_initializer_braces(self):
         packed = "Widget make() {\n\treturn { .widget = makeWidget(\n\t\t1,\n\t\t2) };\n}\n"
         self.repo.commit({"a.cpp": packed})
@@ -516,6 +799,258 @@ class StagedHook(unittest.TestCase):
             self.assertIn(f"{path}:{line}: ConvertScale()", why)
         self.assertIn(".style", why)
         self.assertIn("st::sharePreviewInset", why)
+
+    def test_translation_helpers_warn_for_wrappers_and_projections(self):
+        path = "Telegram/SourceFiles/boxes/panel.cpp"
+        self.repo.put({path: (
+            "auto a = tr::lng_name(lt_name, Ui::Text::Bold(name));\n"
+            "auto b = ::tr::lng_name(lt_name, ::Ui::Text::Italic(name));\n"
+            "auto c = tr::lng_title(tr::now, Ui::Text::RichLangValue);\n"
+            "auto d = tr::lng_title(Ui::Text::WithEntities);\n"), path[:-4] + ".h": ""})
+        Path(self.repo.path, path).write_text("")
+        code, why = self.repo.staged()
+        self.assertEqual(code, 0, why)
+        self.assertEqual(why.count("warning:"), 4, why)
+        for number, (helper, replacement) in enumerate([
+                ("Bold", "bold"), ("Italic", "italic"),
+                ("RichLangValue", "rich"), ("WithEntities", "marked")], 1):
+            self.assertIn(f"{path}:{number}: warning: Use tr::{replacement}"
+                f" instead of Ui::Text::{helper}", why)
+
+    def test_translation_helpers_only_warn_for_changed_arguments(self):
+        path = "Telegram/SourceFiles/boxes/panel.cpp"
+        old = ("auto title = tr::lng_some_key(\n"
+            "\ttr::now,\n"
+            "\tlt_name,\n"
+            "\ttr::bold(name),\n"
+            "\tUi::Text::RichLangValue);\n")
+        self.repo.commit({path: old})
+        code, why = self.stage({path: old.replace("tr::bold", "Ui::Text::Bold")})
+        self.assertEqual(code, 0, why)
+        self.assertIn(f"{path}:4: warning: Use tr::bold", why)
+        self.assertNotIn("RichLangValue", why)
+
+    def test_translation_helpers_ignore_unrelated_and_unchanged_uses(self):
+        path = "Telegram/SourceFiles/boxes/panel.cpp"
+        old = "auto a = tr::lng_title(Ui::Text::RichLangValue);\n"
+        self.repo.commit({path: old})
+        self.assertEqual(self.stage({path: old + (
+            "auto b = Ui::Text::Bold(name);\n"
+            "auto c = other::lng_title(Ui::Text::WithEntities);\n"
+            "auto d = tr::other(Ui::Text::Italic(name));\n"
+            "auto e = tr::lng_title(lt_name, tr::bold(name), tr::rich);\n"
+            "auto f = tr::lng_title(Other::Ui::Text::WithEntities);\n"
+            'auto g = u"tr::lng_title(Ui::Text::WithEntities)"_q;\n'
+            "// tr::lng_title(Ui::Text::RichLangValue);\n")}), (0, ""))
+
+    def test_widget_size_literals_warn(self):
+        path = "Telegram/SourceFiles/boxes/panel.cpp"
+        calls = [
+            "w->setFixedHeight(48)",
+            "w.setFixedWidth((12))",
+            "setFixedSize(0, 48)",
+            "QWidget::setMinimumHeight(0x0F)",
+            "setMinimumWidth(+ 2)",
+            "setMinimumSize(QSize(40, st::height))",
+            "setMaximumHeight(16U)",
+            "setMaximumWidth(12.5)",
+            "setMaximumSize(QSize{ st::width, 40 })",
+            "setFixedSize({ 20, 30 })",
+        ]
+        source = "void resize() {\n" + "".join(f"\t{call};\n" for call in calls) + "}\n"
+        code, why = self.stage({path: source})
+        self.assertEqual(code, 0, why)
+        self.assertEqual(why.count("hardcoded dimension"), len(calls), why)
+        for line, call in enumerate(calls, 2):
+            name = call[call.index("set"):call.index("(")]
+            self.assertIn(f"{path}:{line}: warning: {name}()", why)
+        self.assertIn(".style", why)
+        self.assertIn("st::", why)
+
+    def test_widget_size_only_new_nonzero_literals(self):
+        path = "Telegram/SourceFiles/boxes/panel.cpp"
+        existing = "void resize() {\n\tsetFixedHeight(48);\n"
+        self.repo.commit({path: existing + "}\n"})
+        source = (existing
+            + '\tsetFixedHeight(st::height);\n'
+            '\tsetFixedSize(QSize(0, (0x0U)));\n'
+            '\tsetMinimumSize(-0, 0.0f);\n'
+            '\tsetMaximumWidth(st::width * 2);\n'
+            '\tsetFixedWidth(scale(12));\n'
+            '\tresetFixedHeight(48);\n'
+            '\tauto text = "setFixedHeight(48)";\n'
+            '\t// setFixedWidth(48);\n}\n')
+        code, why = self.stage({path: source})
+        self.assertEqual(code, 0, why)
+        self.assertNotIn("hardcoded dimension", why)
+
+    def test_on_next_capture_writes_warn_without_blocking(self):
+        path = "Telegram/SourceFiles/boxes/panel.cpp"
+        code, why = self.stage({path: (
+            "void subscribe(int total) {\n"
+            "\tauto count = 0;\n"
+            "\tevents | rpl::on_next([last = 0](int v) mutable {\n"
+            "\t\tshow(last);\n"
+            "\t\tlast = v;\n"
+            "\t}, life);\n"
+            "\tevents | rpl::on_next([count]() mutable { ++count; }, life);\n"
+            "\tevents | rpl::on_next([=](int v) mutable { total += v; }, life);\n"
+            "\tevents | rpl::on_next([=]() mutable { count++; }, life);\n"
+            "}\n")})
+        self.assertEqual(code, 0, why)
+        self.assertEqual(why.count("warning:"), 4, why)
+        for line, name in ((5, "last"), (7, "count"), (8, "total"), (9, "count")):
+            self.assertIn(f"{path}:{line}: warning: rpl::on_next", why)
+            self.assertIn(f"captured {name}", why)
+        self.assertIn("lifetime.make_state", why)
+
+    def test_on_next_capture_ignores_references_locals_and_nested_lambdas(self):
+        path = "Telegram/SourceFiles/boxes/panel.cpp"
+        code, why = self.stage({path: (
+            "void subscribe(int count, int *state) {\n"
+            "\tevents | rpl::on_next([=, &count](int v) mutable {\n"
+            "\t\tcount++;\n"
+            "\t\t*state = v;\n"
+            "\t\t++v;\n"
+            "\t\tauto local = 0;\n"
+            "\t\tlocal += v;\n"
+            "\t}, life);\n"
+            "\tevents | rpl::on_next([&n = count]() mutable { ++n; }, life);\n"
+            "\tevents | rpl::on_next([count]() mutable {\n"
+            "\t\tshow(count);\n"
+            "\t\tpost([count]() mutable { ++count; });\n"
+            "\t}, life);\n"
+            "\tevents | rpl::on_done([count]() mutable { ++count; }, life);\n"
+            "}\n")})
+        self.assertEqual((code, why), (0, ""))
+
+    def test_on_next_capture_warns_only_on_changed_writes_or_capture(self):
+        path = "Telegram/SourceFiles/boxes/panel.cpp"
+        source = ("void subscribe(int n) {\n"
+            "\tevents | rpl::on_next([n]() mutable {\n"
+            "\t\tshow(n);\n"
+            "\t\t++n;\n"
+            "\t}, life);\n}\n")
+        self.repo.commit({path: source})
+        self.assertEqual(self.stage({path: source.replace("show(n)", "print(n)")}), (0, ""))
+        code, why = self.stage({path: source.replace("++n", "--n")})
+        self.assertEqual(code, 0, why)
+        self.assertIn(f"{path}:4: warning: rpl::on_next", why)
+        code, why = self.stage({path: source.replace("[n]", "[=]")})
+        self.assertEqual(code, 0, why)
+        self.assertIn(f"{path}:2: warning: rpl::on_next", why)
+
+    def test_on_next_capture_ignores_take_one_only(self):
+        path = "Telegram/SourceFiles/boxes/panel.cpp"
+        source = ("void subscribe() {\n"
+            "\tevents | rpl::take(1) | rpl::on_next([n = 0]() mutable {\n"
+            "\t\tshow(n);\n"
+            "\t\t++n;\n"
+            "\t}, life);\n}\n")
+        self.assertEqual(self.stage({path: source}), (0, ""))
+        code, why = self.stage({path: source.replace("take(1)", "take(2)")})
+        self.assertEqual(code, 0, why)
+        self.assertIn(f"{path}:4: warning: rpl::on_next", why)
+
+    def test_discarded_on_next_warns_without_blocking_the_commit(self):
+        path = "Telegram/SourceFiles/boxes/panel.cpp"
+        code, why = self.stage({path: (
+            "void subscribe() {\n"
+            "\tupdates() | rpl::on_next([=] {\n"
+            "\t\trefresh();\n"
+            "\t\tnotify();\n"
+            "\t});\n"
+            "\t(events | ::rpl::on_next(consume));\n"
+            "\tvalues | rpl::map(convert) | rpl::on_next(show);\n"
+            "}\n")})
+        self.assertEqual(code, 0, why)
+        self.assertEqual(why.count("warning:"), 3, why)
+        for line in (2, 6, 7):
+            self.assertIn(f"{path}:{line}: warning: Pass a lifetime to rpl::on_next", why)
+
+    def test_discarded_rpl_error_and_done_subscriptions(self):
+        path = "Telegram/SourceFiles/boxes/panel.cpp"
+        code, why = self.stage({path: (
+            "void subscribe() {\n"
+            "\tevents | rpl::on_error(fail);\n"
+            "\tevents | ::rpl::on_done(finish);\n"
+            "\tevents | rpl::on_next_error_done(show, fail, finish);\n"
+            "}\n")})
+        self.assertEqual(code, 0, why)
+        self.assertEqual(why.count("warning:"), 3, why)
+        for line, handler in enumerate(("on_error", "on_done", "on_next_error_done"), 2):
+            self.assertIn(f"{path}:{line}: warning: Pass a lifetime to rpl::{handler} ", why)
+
+    def test_owned_rpl_error_and_done_subscriptions(self):
+        path = "Telegram/SourceFiles/boxes/panel.cpp"
+        self.assertEqual(self.stage({path: (
+            "auto subscribe() {\n"
+            "\tevents | rpl::on_error(fail, lifetime);\n"
+            "\tevents | rpl::on_done(finish, lifetime);\n"
+            "\tevents | rpl::on_next_error_done(show, fail, finish, lifetime);\n"
+            "\tauto sub = events | rpl::on_error(fail);\n"
+            "\t_sub = events | rpl::on_done(finish);\n"
+            "\treturn events | rpl::on_next_error_done(show, fail, finish);\n"
+            "}\n")}), (0, ""))
+
+    def test_discarded_rpl_start_and_paired_subscriptions(self):
+        path = "Telegram/SourceFiles/boxes/panel.cpp"
+        code, why = self.stage({path: (
+            "void subscribe() {\n"
+            "\tevents | rpl::start();\n"
+            "\tevents | rpl::on_next_error(show, fail);\n"
+            "\tevents | ::rpl::on_next_done(show, finish);\n"
+            "\tevents | rpl::on_error_done(fail, finish);\n"
+            "}\n")})
+        self.assertEqual(code, 0, why)
+        handlers = ("start", "on_next_error", "on_next_done", "on_error_done")
+        self.assertEqual(why.count("warning:"), len(handlers), why)
+        for line, handler in enumerate(handlers, 2):
+            self.assertIn(f"{path}:{line}: warning: Pass a lifetime to rpl::{handler} ", why)
+
+    def test_owned_rpl_start_and_paired_subscriptions(self):
+        path = "Telegram/SourceFiles/boxes/panel.cpp"
+        self.assertEqual(self.stage({path: (
+            "auto subscribe() {\n"
+            "\tevents | rpl::start(lifetime);\n"
+            "\tevents | rpl::on_next_error(show, fail, lifetime);\n"
+            "\tevents | rpl::on_next_done(show, finish, lifetime);\n"
+            "\tevents | rpl::on_error_done(fail, finish, lifetime);\n"
+            "\tauto sub = events | rpl::start();\n"
+            "\t_sub = events | rpl::on_next_error(show, fail);\n"
+            "\tkeep(events | rpl::on_next_done(show, finish));\n"
+            "\tevents | other::start();\n"
+            "\tevents | rpl::map(convert);\n"
+            "\treturn events | rpl::on_error_done(fail, finish);\n"
+            "}\n")}), (0, ""))
+
+    def test_on_next_ignores_owned_subscriptions_and_other_calls(self):
+        path = "Telegram/SourceFiles/boxes/panel.cpp"
+        code, why = self.stage({path: (
+            "auto subscribe() {\n"
+            "\tevents | rpl::on_next(show, lifetime);\n"
+            "\tauto sub = updates() | rpl::on_next(refresh);\n"
+            "\t_sub = events | rpl::on_next(show);\n"
+            "\tkeep(events | rpl::on_next(show));\n"
+            "\tevents | other::on_next(show);\n"
+            "\treturn updates() | rpl::on_next(refresh);\n"
+            "}\n")})
+        self.assertEqual((code, why), (0, ""))
+
+    def test_on_next_removing_lifetime_warns_but_body_edit_does_not(self):
+        path = "Telegram/SourceFiles/boxes/panel.cpp"
+        source = ("void subscribe() {\n"
+            "\tupdates() | rpl::on_next([=] {\n"
+            "\t\trefresh();\n"
+            "\t\tnotify();\n"
+            "\t}, lifetime);\n}\n")
+        self.repo.commit({path: source})
+        dropped = source.replace("}, lifetime);", "});")
+        code, why = self.stage({path: dropped})
+        self.assertEqual(code, 0, why)
+        self.assertIn(f"{path}:5: warning: Pass a lifetime", why)
+        self.repo.commit({path: dropped})
+        self.assertEqual(self.stage({path: dropped.replace("refresh", "update")}), (0, ""))
 
     def test_widget_paint_handler(self):
         path = "Telegram/SourceFiles/ui/widget.cpp"
@@ -1340,6 +1875,65 @@ class ClangTidyHook(unittest.TestCase):
             self.skipTest("built stylecheck plugin and clang-tidy required")
         return str(plugin), tidy
 
+    def test_platform_filter_matches_cmake(self):
+        from clang_style import excluded_by_platform
+        cases = {
+            "platform/win/example.cpp": {"Windows"},
+            "tests/test_cli_win.cpp": {"Windows"},
+            "platform/mac/example.h": {"Darwin"},
+            "platform/linux/example.cpp": {"Linux", "FreeBSD"},
+            "tests/test_cli_linux.cpp": {"Linux", "FreeBSD"},
+            "platform/posix/example.cpp": {"Darwin", "Linux", "FreeBSD"},
+            "platform/win/example_mac.cpp": {"Windows"},
+            "core/window.cpp": {"Windows", "Darwin", "Linux", "FreeBSD"},
+        }
+        for path, supported in cases.items():
+            name = "Telegram/SourceFiles/" + path
+            self.assertFalse(excluded_by_platform(name, None))
+            for system in ("Windows", "Darwin", "Linux", "FreeBSD"):
+                with self.subTest(path=path, system=system):
+                    self.assertEqual(excluded_by_platform(name, system),
+                        system not in supported)
+
+    def test_missing_sources_use_target_system_and_respect_database(self):
+        plugin, tidy = self.clang_tools()
+        repo = Repository()
+        self.addCleanup(repo.folder.cleanup)
+        root = Path(repo.path)
+        database = root / "out/clang-tidy"
+        database.mkdir(parents=True)
+        target = root / "out/CMakeFiles/4.0/CMakeSystem.cmake"
+        target.parent.mkdir(parents=True)
+        env = dict(os.environ, CLANG_TIDY=tidy, STYLECHECK_PLUGIN=plugin,
+            STYLECHECK_DB=str(database))
+        commands = database / "compile_commands.json"
+        commands.write_text("[]")
+        name = "Telegram/SourceFiles/tests/test_example_win.cpp"
+        repo.put({name: "struct Item {};\nvoid use() {\n\tItem *item = nullptr;\n}\n"})
+        self.assertIn("is missing from", repo.staged(env)[1])
+        target.write_text('set(CMAKE_HOST_SYSTEM_NAME "Darwin")\n'
+            'set(CMAKE_SYSTEM_NAME "Windows")\n')
+        self.assertIn("is missing from", repo.staged(env)[1])
+        target.write_text('set(CMAKE_HOST_SYSTEM_NAME "Windows")\n'
+            'set(CMAKE_SYSTEM_NAME "Darwin")\n')
+        self.assertEqual(repo.staged(env), (0, ""))
+        other = root / "out/CMakeFiles/3.0/CMakeSystem.cmake"
+        other.parent.mkdir(parents=True)
+        other.write_text('set(CMAKE_SYSTEM_NAME "Windows")\n')
+        self.assertIn("is missing from", repo.staged(env)[1])
+        other.unlink()
+        commands.write_text(json.dumps([{
+            "directory": str(root), "file": str(root / name),
+            "arguments": ["clang++", "-std=c++20", "-c", str(root / name)],
+        }]))
+        code, why = repo.staged(env)
+        self.assertEqual(code, 1, why)
+        self.assertIn("tdesktop-pointer-nullptr-auto", why)
+        common = "Telegram/SourceFiles/tests/test_example.cpp"
+        repo.put({common: "int example = 0;\n",
+            "Telegram/SourceFiles/tests/test_example.h": "#pragma once\n"})
+        self.assertIn(common + " is missing from", repo.staged(env)[1])
+
     def test_constructor_indent_checks_only_staged_parameter_lines(self):
         plugin, tidy = self.clang_tools()
         repo = Repository()
@@ -1631,7 +2225,7 @@ class CommitMsgHook(unittest.TestCase):
         repo.commit({name: "before\n", "ordinary.txt": "before\n",
             ".clang-tidy": "",
             **{"tools/rules/" + source: (Path(HERE) / source).read_text()
-                for source in ("hook.py", "clang_style.py", "cpp_layout.py",
+                for source in ("hook.py", "clang_style.py", "cpp_layout.py", "rpl_captures.py",
                     "laws/catalog.json", "laws/closing_parenthesis.py")}})
         self.install(repo)
 

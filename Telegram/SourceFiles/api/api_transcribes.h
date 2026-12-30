@@ -7,10 +7,14 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
+#include "data/data_transcription_unit.h"
 #include "mtproto/sender.h"
 #include "spellcheck/spellcheck_types.h"
 
 class ApiWrap;
+class History;
+struct HistoryTranscription;
+struct HistoryMessageTranscription;
 
 namespace Main {
 class Session;
@@ -22,6 +26,8 @@ enum class TranscriptionResult : uchar;
 } // namespace Speech
 
 namespace Api {
+
+struct SendAction;
 
 struct SummaryEntry {
 	TextWithEntities result;
@@ -37,12 +43,7 @@ public:
 	explicit Transcribes(not_null<ApiWrap*> api);
 	~Transcribes();
 
-	struct Unit {
-		int from = 0;
-		int till = 0;
-		int startMs = 0;
-		int endMs = 0;
-	};
+	using Unit = Data::TranscriptionUnit;
 	struct Entry {
 		QString result;
 		std::vector<Unit> units;
@@ -55,11 +56,16 @@ public:
 		bool round = false;
 		bool local = false;
 		bool unrecognized = false;
+		bool saved = false;
+		bool searched = false;
 		mtpRequestId requestId = 0;
 	};
 
 	void toggle(not_null<HistoryItem*> item);
 	[[nodiscard]] const Entry &entry(not_null<HistoryItem*> item) const;
+	[[nodiscard]] bool savedShown(not_null<HistoryItem*> item);
+	void markSearched(not_null<HistoryItem*> item);
+	void collapseSaved(not_null<History*> history);
 	[[nodiscard]] bool onDevice(not_null<HistoryItem*> item) const;
 
 	void toggleSummary(not_null<HistoryItem*> item);
@@ -68,6 +74,11 @@ public:
 	void checkSummaryToTranslate(FullMsgId id);
 
 	void apply(const MTPDupdateTranscribedAudio &update);
+
+	void whenSent(
+		rpl::producer<HistoryTranscription> transcription,
+		const SendAction &action,
+		Fn<void(HistoryTranscription)> send);
 
 	[[nodiscard]] bool freeFor(not_null<HistoryItem*> item) const;
 	[[nodiscard]] bool isRated(not_null<HistoryItem*> item) const;
@@ -83,6 +94,7 @@ private:
 	void transcribeLocally(not_null<HistoryItem*> item);
 	void localFinished(FullMsgId id, Speech::TranscriptionResult result);
 	void setOnDevice(bool onDevice);
+	void retireSaved(FullMsgId id);
 	void forget(FullMsgId id);
 	void requestResize(FullMsgId id);
 	void summarize(not_null<HistoryItem*> item);
@@ -102,6 +114,24 @@ private:
 
 	base::flat_map<FullMsgId, SummaryEntry> _summaries;
 
+	base::flat_map<uint64, rpl::lifetime> _sending;
+	uint64 _sendingId = 0;
+
 };
+
+[[nodiscard]] std::vector<Data::TranscriptionUnit> TranscriptionUnits(
+	const QString &text,
+	const MTPVector<MTPTranscriptionTimestamp> *timestamps);
+
+[[nodiscard]] Data::TranscriptionUnit AppendTranscriptionUnit(
+	QString &text,
+	const QString &unit,
+	float64 start,
+	float64 end);
+
+[[nodiscard]] MTPVector<MTPTranscriptionTimestamp> TranscriptionTimestamps(
+	const HistoryMessageTranscription *saved);
+[[nodiscard]] bool IsTranscriptionError(const QString &type);
+void ClearSentTranscription(not_null<HistoryItem*> item);
 
 } // namespace Api

@@ -54,10 +54,7 @@ constexpr auto kDelayedWriteTimeout = crl::time(1000);
 constexpr auto kWriteSearchSuggestionsDelay = 5 * crl::time(1000);
 constexpr auto kMaxSavedPlaybackPositions = 256;
 
-constexpr auto kStickersVersionTag = quint32(-1);
 constexpr auto kStickersSerializeVersion = 4;
-constexpr auto kMaxSavedStickerSetsCount = 1000;
-constexpr auto kDefaultStickerInstallDate = TimeId(1);
 
 constexpr auto kSinglePeerTypeUserOld = qint32(1);
 constexpr auto kSinglePeerTypeChatOld = qint32(2);
@@ -277,6 +274,7 @@ base::flat_set<QString> Account::collectGoodNames() const {
 		_roundPlaceholderKey,
 		_inlineBotsDownloadsKey,
 		_mediaLastPlaybackPositionsKey,
+		_giftMarketAttributesKey,
 	};
 	auto result = base::flat_set<QString>{
 		"map0",
@@ -597,6 +595,8 @@ Account::ReadMapResult Account::readMapWith(
 
 	if (_prefsKey) {
 		readPrefs();
+		_giftMarketAttributesKey = readPref<QByteArray>(
+			kGiftMarketAttributesKeyPref).toULongLong();
 	}
 	if (_locationsKey) {
 		readLocations();
@@ -818,6 +818,8 @@ void Account::writeMap() {
 }
 
 void Account::reset() {
+	_readingFeatured = 0;
+	_preloadedStickerSets.clear();
 	_writeSearchSuggestionsTimer.cancel();
 
 	auto names = collectGoodNames();
@@ -827,6 +829,8 @@ void Account::reset() {
 	_botStoragesMap.clear();
 	_botStoragesNotReadMap.clear();
 	_prefsKey = _locationsKey = _trustedPeersKey = 0;
+	_trustedPeers.clear();
+	_trustedPayPerMessage.clear();
 	_prefs.clear();
 	_prefsChanged = false;
 	_writePrefsTimer.cancel();
@@ -847,8 +851,10 @@ void Account::reset() {
 	_settingsKey = _recentHashtagsAndBotsKey = _exportSettingsKey = 0;
 	_searchSuggestionsKey = 0;
 	_roundPlaceholderKey = 0;
+	_roundPlaceholder = QImage();
 	_inlineBotsDownloadsKey = 0;
 	_mediaLastPlaybackPositionsKey = 0;
+	_giftMarketAttributesKey = 0;
 	_walletEngineStoragesMap.clear();
 	_oldMapVersion = 0;
 	_fileLocations.clear();
@@ -861,6 +867,8 @@ void Account::reset() {
 	_cacheBigFileTotalSizeLimit = Database::Settings().totalSizeLimit;
 	_cacheBigFileTotalTimeLimit = Database::Settings().totalTimeLimit;
 	_mediaLastPlaybackPosition.clear();
+	_recentSentHashtags.clear();
+	_recentSearchHashtags.clear();
 
 	const auto wvbots = _webviewStorageIdBots.path;
 	const auto wvother = _webviewStorageIdOther.path;
@@ -2028,6 +2036,10 @@ void Account::writeStickerSets(
 		const Data::StickersSetsOrder &order) {
 	using SetFlag = Data::StickersSetFlag;
 
+	if (_readingFeatured == stickersKey) {
+		_readingFeatured = 0;
+	}
+	_preloadedStickerSets.remove(stickersKey);
 	const auto &sets = _owner->session().data().stickers().sets();
 	if (sets.empty()) {
 		if (stickersKey) {
@@ -2122,278 +2134,6 @@ void Account::writeStickerSets(
 
 	FileWriteDescriptor file(stickersKey, _basePath);
 	file.writeEncrypted(data, _localKey);
-}
-
-void Account::readStickerSets(
-		FileKey &stickersKey,
-		Data::StickersSetsOrder *outOrder,
-		Data::StickersSetFlags readingFlags) {
-	using SetFlag = Data::StickersSetFlag;
-
-	if (!stickersKey) {
-		return;
-	}
-
-	FileReadDescriptor stickers;
-	if (!ReadEncryptedFile(stickers, stickersKey, _basePath, _localKey)) {
-		ClearKey(stickersKey, _basePath);
-		stickersKey = 0;
-		writeMapDelayed();
-		return;
-	}
-
-	const auto failed = [&] {
-		ClearKey(stickersKey, _basePath);
-		stickersKey = 0;
-	};
-
-	auto &sets = _owner->session().data().stickers().setsRef();
-	if (outOrder) outOrder->clear();
-
-	quint32 versionTag = 0;
-	qint32 version = 0;
-	stickers.stream >> versionTag >> version;
-	if (versionTag != kStickersVersionTag || version < 2) {
-		// Old data, without sticker set thumbnails.
-		return failed();
-	}
-	qint32 count = 0;
-	stickers.stream >> count;
-	if (!CheckStreamStatus(stickers.stream)
-		|| (count < 0)
-		|| (count > kMaxSavedStickerSetsCount)) {
-		return failed();
-	}
-	for (auto i = 0; i != count; ++i) {
-		quint64 setId = 0, setAccessHash = 0, setHash = 0;
-		quint64 setThumbnailDocumentId = 0;
-		QString setTitle, setShortName;
-		qint32 scnt = 0;
-		qint32 setInstallDate = 0;
-		Data::StickersSetFlags setFlags = 0;
-		qint32 setFlagsValue = 0;
-		qint32 setThumbnailType = qint32(StickerType::Webp);
-		ImageLocation setThumbnail;
-
-		stickers.stream
-			>> setId
-			>> setAccessHash
-			>> setHash
-			>> setTitle
-			>> setShortName
-			>> scnt
-			>> setFlagsValue
-			>> setInstallDate;
-		if (version > 2) {
-			stickers.stream >> setThumbnailDocumentId;
-			if (version > 3) {
-				stickers.stream >> setThumbnailType;
-			}
-		}
-
-		constexpr auto kLegacyFlagWebm = (1 << 8);
-		if ((version < 4) && (setFlagsValue & kLegacyFlagWebm)) {
-			setThumbnailType = qint32(StickerType::Webm);
-		}
-		const auto thumbnail = Serialize::readImageLocation(
-			stickers.version,
-			stickers.stream);
-		if (!thumbnail || !CheckStreamStatus(stickers.stream)) {
-			return failed();
-		} else if (thumbnail->valid() && thumbnail->isLegacy()) {
-			// No thumb_version information in legacy location.
-			return failed();
-		} else {
-			setThumbnail = *thumbnail;
-		}
-
-		setFlags = Data::StickersSetFlags::from_raw(setFlagsValue);
-		if (setId == Data::Stickers::DefaultSetId) {
-			setTitle = tr::lng_stickers_default_set(tr::now);
-			setFlags |= SetFlag::Official | SetFlag::Special;
-		} else if (setId == Data::Stickers::CustomSetId) {
-			setTitle = u"Custom stickers"_q;
-			setFlags |= SetFlag::Special;
-		} else if ((setId == Data::Stickers::CloudRecentSetId)
-				|| (setId == Data::Stickers::CloudRecentAttachedSetId)) {
-			setTitle = tr::lng_recent_stickers(tr::now);
-			setFlags |= SetFlag::Special;
-		} else if (setId == Data::Stickers::FavedSetId) {
-			setTitle = Lang::Hard::FavedSetTitle();
-			setFlags |= SetFlag::Special;
-		} else if (!setId) {
-			continue;
-		}
-
-		auto it = sets.find(setId);
-		auto settingSet = (it == sets.cend());
-		if (settingSet) {
-			// We will set this flags from order lists when reading those stickers.
-			setFlags &= ~(SetFlag::Installed | SetFlag::Featured);
-			it = sets.emplace(setId, std::make_unique<Data::StickersSet>(
-				&_owner->session().data(),
-				setId,
-				setAccessHash,
-				setHash,
-				setTitle,
-				setShortName,
-				0,
-				setFlags,
-				setInstallDate)).first;
-			it->second->thumbnailDocumentId = setThumbnailDocumentId;
-		}
-		const auto set = it->second.get();
-		const auto inputSet = set->identifier();
-		const auto fillStickers = set->stickers.isEmpty();
-
-		if (scnt < 0) { // disabled not loaded set
-			if (!set->count || fillStickers) {
-				set->count = -scnt;
-			}
-			continue;
-		}
-
-		if (fillStickers) {
-			set->stickers.reserve(scnt);
-			set->count = 0;
-		}
-
-		Serialize::Document::StickerSetInfo info(
-			setId,
-			setAccessHash,
-			setShortName);
-		base::flat_set<DocumentId> read;
-		for (int32 j = 0; j < scnt; ++j) {
-			auto document = Serialize::Document::readStickerFromStream(
-				&_owner->session(),
-				stickers.version,
-				stickers.stream, info);
-			if (!CheckStreamStatus(stickers.stream)) {
-				return failed();
-			} else if (!document
-				|| !document->sticker()
-				|| read.contains(document->id)) {
-				continue;
-			}
-			read.emplace(document->id);
-			if (fillStickers) {
-				set->stickers.push_back(document);
-				if (!(set->flags & SetFlag::Special)) {
-					if (!document->sticker()->set.id) {
-						document->sticker()->set = inputSet;
-					}
-				}
-				++set->count;
-			}
-		}
-
-		qint32 datesCount = 0;
-		stickers.stream >> datesCount;
-		if (datesCount > 0) {
-			if (datesCount != scnt) {
-				return failed();
-			}
-			const auto fillDates
-				= ((set->id == Data::Stickers::CloudRecentSetId)
-					|| (set->id == Data::Stickers::CloudRecentAttachedSetId))
-				&& (set->stickers.size() == datesCount);
-			if (fillDates) {
-				set->dates.clear();
-				set->dates.reserve(datesCount);
-			}
-			for (auto i = 0; i != datesCount; ++i) {
-				qint32 date = 0;
-				stickers.stream >> date;
-				if (fillDates) {
-					set->dates.push_back(TimeId(date));
-				}
-			}
-		}
-
-		qint32 emojiCount = 0;
-		stickers.stream >> emojiCount;
-		if (!CheckStreamStatus(stickers.stream) || emojiCount < 0) {
-			return failed();
-		}
-		for (int32 j = 0; j < emojiCount; ++j) {
-			QString emojiString;
-			qint32 stickersCount;
-			stickers.stream >> emojiString >> stickersCount;
-			Data::StickersPack pack;
-			pack.reserve(stickersCount);
-			for (int32 k = 0; k < stickersCount; ++k) {
-				quint64 id;
-				stickers.stream >> id;
-				const auto doc = _owner->session().data().document(id);
-				if (!doc->sticker()) continue;
-
-				pack.push_back(doc);
-			}
-			if (fillStickers) {
-				if (auto emoji = Ui::Emoji::Find(emojiString)) {
-					emoji = emoji->original();
-					set->emoji[emoji] = std::move(pack);
-				}
-			}
-		}
-
-		if (settingSet) {
-			if (version < 4
-				&& setThumbnailType == qint32(StickerType::Webp)
-				&& !set->stickers.empty()
-				&& set->stickers.front()->sticker()) {
-				const auto first = set->stickers.front();
-				setThumbnailType = qint32(first->sticker()->type);
-			}
-			const auto thumbType = [&] {
-				switch (setThumbnailType) {
-				case qint32(StickerType::Webp): return StickerType::Webp;
-				case qint32(StickerType::Tgs): return StickerType::Tgs;
-				case qint32(StickerType::Webm): return StickerType::Webm;
-				}
-				return StickerType::Webp;
-			}();
-			set->setThumbnail(
-				ImageWithLocation{ .location = setThumbnail }, thumbType);
-		}
-	}
-
-	// Read orders of installed and featured stickers.
-	if (outOrder) {
-		auto outOrderCount = quint32();
-		stickers.stream >> outOrderCount;
-		if (!CheckStreamStatus(stickers.stream) || outOrderCount > 1000) {
-			return failed();
-		}
-		outOrder->reserve(outOrderCount);
-		for (auto i = 0; i != outOrderCount; ++i) {
-			auto value = uint64();
-			stickers.stream >> value;
-			if (!CheckStreamStatus(stickers.stream)) {
-				outOrder->clear();
-				return failed();
-			}
-			outOrder->push_back(value);
-		}
-	}
-	if (!CheckStreamStatus(stickers.stream)) {
-		return failed();
-	}
-
-	// Set flags that we dropped above from the order.
-	if (readingFlags && outOrder) {
-		for (const auto setId : std::as_const(*outOrder)) {
-			auto it = sets.find(setId);
-			if (it != sets.cend()) {
-				const auto set = it->second.get();
-				set->flags |= readingFlags;
-				if ((readingFlags == SetFlag::Installed)
-					&& !set->installDate) {
-					set->installDate = kDefaultStickerInstallDate;
-				}
-			}
-		}
-	}
 }
 
 void Account::writeInstalledStickers() {
@@ -2677,41 +2417,10 @@ void Account::readInstalledStickers() {
 		return importOldRecentStickers();
 	}
 
-	_owner->session().data().stickers().setsRef().clear();
 	readStickerSets(
 		_installedStickersKey,
 		&_owner->session().data().stickers().setsOrderRef(),
 		Data::StickersSetFlag::Installed);
-}
-
-void Account::readFeaturedStickers() {
-	DEBUG_LOG(("Init: Read featured sticker sets."));
-
-	readStickerSets(
-		_featuredStickersKey,
-		&_owner->session().data().stickers().featuredSetsOrderRef(),
-		Data::StickersSetFlag::Featured);
-
-	const auto &sets = _owner->session().data().stickers().sets();
-	const auto &order = _owner->session().data().stickers().featuredSetsOrder();
-	int unreadCount = 0;
-	for (const auto setId : order) {
-		auto it = sets.find(setId);
-		if (it != sets.cend()
-			&& (it->second->flags & Data::StickersSetFlag::Unread)) {
-			++unreadCount;
-		}
-	}
-	_owner->session().data().stickers().setFeaturedSetsUnreadCount(unreadCount);
-}
-
-void Account::readFeaturedCustomEmoji() {
-	DEBUG_LOG(("Init: Read featured emoji sets."));
-
-	readStickerSets(
-		_featuredCustomEmojiKey,
-		&_owner->session().data().stickers().featuredEmojiSetsOrderRef(),
-		Data::StickersSetFlag::Featured);
 }
 
 void Account::readRecentStickers() {
@@ -2777,6 +2486,7 @@ void Account::readInstalledCustomEmoji() {
 }
 
 void Account::writeSavedGifs() {
+	_preloadedStickerSets.remove(_savedGifsKey);
 	const auto &saved = _owner->session().data().stickers().savedGifs();
 	if (saved.isEmpty()) {
 		if (_savedGifsKey) {
@@ -2807,28 +2517,27 @@ void Account::writeSavedGifs() {
 void Account::readSavedGifs() {
 	DEBUG_LOG(("Init: Read saved GIFs."));
 
-	if (!_savedGifsKey) {
+	const auto file = _preloadedStickerSets.take(
+		_savedGifsKey).value_or(nullptr);
+	if (!file) {
 		return;
 	}
-
-	FileReadDescriptor gifs;
-	if (!ReadEncryptedFile(gifs, _savedGifsKey, _basePath, _localKey)) {
-		ClearKey(_savedGifsKey, _basePath);
-		_savedGifsKey = 0;
-		writeMapDelayed();
-		return;
-	}
-
+	auto &gifs = *file;
 	auto &saved = _owner->session().data().stickers().savedGifsRef();
 	const auto failed = [&] {
 		ClearKey(_savedGifsKey, _basePath);
 		_savedGifsKey = 0;
+		writeMapDelayed();
 		saved.clear();
 	};
 	saved.clear();
 
-	quint32 cnt;
+	auto cnt = quint32();
 	gifs.stream >> cnt;
+	if (!CheckStreamStatus(gifs.stream)
+		|| cnt > gifs.buffer.bytesAvailable() / qint64(sizeof(quint64))) {
+		return failed();
+	}
 	saved.reserve(cnt);
 	OrderedSet<DocumentId> read;
 	for (uint32 i = 0; i < cnt; ++i) {
@@ -2850,13 +2559,10 @@ void Account::readSavedGifs() {
 }
 
 void Account::writeRecentHashtagsAndBots() {
-	const auto &write = cRecentWriteHashtags();
-	const auto &search = cRecentSearchHashtags();
 	const auto &bots = _owner->session().recentInlineBots().list();
+	const auto &write = _recentSentHashtags;
+	const auto &search = _recentSearchHashtags;
 
-	if (write.isEmpty() && search.isEmpty() && bots.empty()) {
-		readRecentHashtagsAndBots();
-	}
 	if (write.isEmpty() && search.isEmpty() && bots.empty()) {
 		if (_recentHashtagsAndBotsKey) {
 			ClearKey(_recentHashtagsAndBotsKey, _basePath);
@@ -2938,8 +2644,8 @@ void Account::readRecentHashtagsAndBots() {
 			search.push_back({ tag.trimmed(), count });
 		}
 	}
-	cSetRecentWriteHashtags(write);
-	cSetRecentSearchHashtags(search);
+	_recentSentHashtags = std::move(write);
+	_recentSearchHashtags = std::move(search);
 
 	if (!hashtags.stream.atEnd()) {
 		hashtags.stream >> botsCount;
@@ -2967,12 +2673,11 @@ void Account::readRecentHashtagsAndBots() {
 	}
 }
 
-std::optional<RecentHashtagPack> Account::saveRecentHashtags(
-		Fn<RecentHashtagPack()> getPack,
+void Account::saveRecentHashtags(
+		RecentHashtagPack &recent,
 		const QString &text) {
 	auto found = false;
 	auto m = QRegularExpressionMatch();
-	auto recent = getPack();
 	for (auto i = 0, next = 0
 		; (m = TextUtilities::RegExpHashtag(false).match(text, i)).hasMatch()
 		; i = next) {
@@ -2990,36 +2695,53 @@ std::optional<RecentHashtagPack> Account::saveRecentHashtags(
 		if (TextUtilities::RegExpHashtagExclude().match(tag).hasMatch()) {
 			continue;
 		}
-		if (!found
-			&& cRecentWriteHashtags().isEmpty()
-			&& cRecentSearchHashtags().isEmpty()) {
+		if (!found) {
 			readRecentHashtagsAndBots();
-			recent = getPack();
+			found = true;
 		}
-		found = true;
 		Local::incrementRecentHashtag(recent, tag);
 	}
-	return found ? base::make_optional(recent) : std::nullopt;
+	if (found) {
+		writeRecentHashtagsAndBots();
+	}
+}
+
+void Account::removeRecentHashtag(
+		RecentHashtagPack &recent,
+		const QString &tag) {
+	readRecentHashtagsAndBots();
+	const auto removed = recent.removeIf([&](const auto &entry) {
+		return entry.first == tag;
+	});
+	if (removed) {
+		writeRecentHashtagsAndBots();
+	}
 }
 
 void Account::saveRecentSentHashtags(const QString &text) {
-	const auto result = saveRecentHashtags(
-		[] { return cRecentWriteHashtags(); },
-		text);
-	if (result) {
-		cSetRecentWriteHashtags(*result);
-		writeRecentHashtagsAndBots();
-	}
+	saveRecentHashtags(_recentSentHashtags, text);
 }
 
 void Account::saveRecentSearchHashtags(const QString &text) {
-	const auto result = saveRecentHashtags(
-		[] { return cRecentSearchHashtags(); },
-		text);
-	if (result) {
-		cSetRecentSearchHashtags(*result);
-		writeRecentHashtagsAndBots();
-	}
+	saveRecentHashtags(_recentSearchHashtags, text);
+}
+
+const RecentHashtagPack &Account::recentSentHashtags() {
+	readRecentHashtagsAndBots();
+	return _recentSentHashtags;
+}
+
+const RecentHashtagPack &Account::recentSearchHashtags() {
+	readRecentHashtagsAndBots();
+	return _recentSearchHashtags;
+}
+
+void Account::removeRecentSentHashtag(const QString &tag) {
+	removeRecentHashtag(_recentSentHashtags, tag);
+}
+
+void Account::removeRecentSearchHashtag(const QString &tag) {
+	removeRecentHashtag(_recentSearchHashtags, tag);
 }
 
 void Account::writeExportSettings(const Export::Settings &settings) {
@@ -3031,6 +2753,7 @@ void Account::writeExportSettings(const Export::Settings &settings) {
 		&& settings.path == check.path
 		&& settings.format == check.format
 		&& settings.availableAt == check.availableAt
+		&& !settings.hasDateLimits()
 		&& !settings.onlySinglePeer()) {
 		if (_exportSettingsKey) {
 			ClearKey(_exportSettingsKey, _basePath);
@@ -3078,6 +2801,10 @@ void Account::writeExportSettings(const Export::Settings &settings) {
 	});
 	data.stream << qint32(settings.singlePeerFrom);
 	data.stream << qint32(settings.singlePeerTill);
+	if (settings.onlySingleTopic()) {
+		data.stream << qint32(settings.singleTopicRootId);
+		data.stream << settings.singleTopicTitle;
+	}
 
 	FileWriteDescriptor file(_exportSettingsKey, _basePath);
 	file.writeEncrypted(data, _localKey);
@@ -3174,6 +2901,12 @@ Export::Settings Account::readExportSettings() {
 	}();
 	result.singlePeerFrom = singlePeerFrom;
 	result.singlePeerTill = singlePeerTill;
+	if (!file.stream.atEnd()) {
+		file.stream >> result.singleTopicRootId;
+	}
+	if (!file.stream.atEnd()) {
+		file.stream >> result.singleTopicTitle;
+	}
 	return (file.stream.status() == QDataStream::Ok && result.validate())
 		? result
 		: Export::Settings();
@@ -3470,22 +3203,11 @@ void Account::readTrustedPeers() {
 	}
 	qint32 payPerMessageCount = 0;
 	trusted.stream >> payPerMessageCount;
-	const auto owner = _owner->sessionExists()
-		? &_owner->session().data()
-		: nullptr;
 	for (int i = 0; i < payPerMessageCount; ++i) {
 		auto value = quint64();
 		auto stars = qint32();
 		trusted.stream >> value >> stars;
-		const auto peerId = DeserializePeerId(value);
-		const auto peer = owner ? owner->peerLoaded(peerId) : nullptr;
-		const auto now = peer ? peer->starsPerMessage() : stars;
-		if (now > 0 && now <= stars) {
-			_trustedPayPerMessage.emplace(peerId, stars);
-		}
-	}
-	if (_trustedPayPerMessage.size() != payPerMessageCount) {
-		writeTrustedPeers();
+		_trustedPayPerMessage.emplace(DeserializePeerId(value), stars);
 	}
 }
 
@@ -3580,18 +3302,9 @@ bool Account::isPeerTrustedPayForMessage(
 		&& (i->second >= starsPerMessage);
 }
 
-bool Account::peerTrustedPayForMessageRead() const {
-	return _trustedPeersRead;
-}
-
-bool Account::hasPeerTrustedPayForMessageEntry(PeerId peerId) const {
-	return _trustedPayPerMessage.contains(peerId);
-}
-
 void Account::clearPeerTrustedPayForMessage(PeerId peerId) {
-	const auto i = _trustedPayPerMessage.find(peerId);
-	if (i != end(_trustedPayPerMessage)) {
-		_trustedPayPerMessage.erase(i);
+	readTrustedPeers();
+	if (_trustedPayPerMessage.remove(peerId)) {
 		writeTrustedPeers();
 	}
 }

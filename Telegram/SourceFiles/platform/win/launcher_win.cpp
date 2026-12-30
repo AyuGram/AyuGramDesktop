@@ -7,10 +7,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "platform/win/launcher_win.h"
 
+#include "base/platform/base_platform_file_utilities.h"
 #include "core/crash_reports.h"
 #include "core/update_checker.h"
-#include "base/platform/base_platform_file_utilities.h"
+#include "platform/win/command_line_win.h"
 #include "platform/win/update_install_win.h"
+#include "platform/platform_cli.h"
 
 #include <QtCore/QDateTime>
 #include <QtCore/QDir>
@@ -148,30 +150,27 @@ void InstallTestAgentCrashHandling() {
 
 } // namespace
 
+std::optional<int> RunCliCommand(const Core::Cli::ParseResult &request) {
+	using Core::Cli::InstallUpdate;
+	if (const auto install = std::get_if<InstallUpdate>(&request)) {
+		return RunUpdateInstaller(install->package, install->beta);
+	}
+	return std::nullopt;
+}
+
 Launcher::Launcher(int argc, char *argv[])
 : Core::Launcher(argc, argv) {
 }
 
-int Launcher::exec() {
-	const auto native = readArgumentsHook(0, nullptr);
-	if (const auto result = InstallUpdateIfRequested(
-			native ? *native : arguments())) {
-		return *result;
-	}
-	return Core::Launcher::exec();
-}
-
 void Launcher::initHook() {
-	if (cTestAgent()) {
+	if (launchRequest().options.testAgent) {
 		InstallTestAgentCrashHandling();
 	}
 }
 
-std::optional<QStringList> Launcher::readArgumentsHook(
-		int argc,
-		char *argv[]) const {
+std::optional<QStringList> Launcher::readArgumentsHook() const {
 	auto count = 0;
-	if (const auto list = CommandLineToArgvW(GetCommandLine(), &count)) {
+	if (const auto list = CommandLineToArgvW(GetCommandLineW(), &count)) {
 		const auto guard = gsl::finally([&] { LocalFree(list); });
 		if (count > 0) {
 			auto result = QStringList();
@@ -205,37 +204,14 @@ bool Launcher::launchUpdater(UpdaterLaunch action) {
 		? (cExeDir() + cExeName())
 		: (cExeDir() + u"Updater.exe"_q);
 
-	auto argumentsList = QStringList();
-	const auto pushArgument = [&](const QString &argument) {
-		argumentsList.push_back(argument.trimmed());
-	};
-	if (cLaunchMode() == LaunchModeAutoStart) {
-		pushArgument(u"-autostart"_q);
-	}
-	if (Logs::DebugEnabled()) {
-		pushArgument(u"-debug"_q);
-	}
-	if (cStartInTray()) {
-		pushArgument(u"-startintray"_q);
-	}
-	if (customWorkingDir()) {
-		pushArgument(u"-workdir"_q);
-		pushArgument('"' + cWorkingDir() + '"');
-	}
-	if (cDataFile() != u"data"_q) {
-		pushArgument(u"-key"_q);
-		pushArgument('"' + cDataFile() + '"');
-	}
-
-	if (action == UpdaterLaunch::JustRelaunch) {
-		if (!_updating || _updateFailed) {
-			pushArgument(u"-noupdate"_q);
-		}
-		if (cRestartingToSettings()) {
-			pushArgument(u"-tosettings"_q);
-		}
-	} else {
-		pushArgument(u"-update"_q);
+	const auto relaunch = (action == UpdaterLaunch::JustRelaunch);
+	auto argumentsList = restartArguments(
+		relaunch
+			? Core::Cli::RestartTarget::Application
+			: Core::Cli::RestartTarget::WindowsUpdater,
+		!_updating || _updateFailed);
+	if (!relaunch) {
+		argumentsList << u"-update"_q;
 		auto created = FILETIME();
 		auto exited = FILETIME();
 		auto kernel = FILETIME();
@@ -245,16 +221,16 @@ bool Launcher::launchUpdater(UpdaterLaunch action) {
 			// the updater can terminate us if remaining process teardown hangs.
 			const auto creationTime = (quint64(created.dwHighDateTime) << 32)
 				| created.dwLowDateTime;
-			pushArgument(u"-finishprocess"_q);
-			pushArgument(QString::number(GetCurrentProcessId()));
-			pushArgument(QString::number(creationTime));
+			argumentsList
+				<< u"-finishprocess"_q
+				<< QString::number(GetCurrentProcessId())
+				<< QString::number(creationTime);
 		} else {
 			const auto error = GetLastError();
 			LOG(("Update Error: could not query process creation time: %1"
 				).arg(error));
 		}
-		pushArgument(u"-exename"_q);
-		pushArgument('"' + cExeName() + '"');
+		argumentsList << u"-exename"_q << cExeName();
 	}
 	return launch(binaryPath, argumentsList);
 }
@@ -262,19 +238,16 @@ bool Launcher::launchUpdater(UpdaterLaunch action) {
 bool Launcher::installProtectedUpdate() {
 	const auto executable = cExeDir() + cExeName();
 	const auto package = ReadyUpdatePackagePath(cWorkingDir());
-	const auto parameters = u"-installupdate \""_q
-		+ QDir::toNativeSeparators(package)
-		+ '"'
-		+ (cInstallBetaVersion() ? u" -beta"_q : QString());
+	const auto nativeParameters = L"-installupdate "
+		+ QuotedArgument(QDir::toNativeSeparators(package).toStdWString())
+		+ (cInstallBetaVersion() ? L" -beta" : L"");
 	const auto nativeExecutable = QDir::toNativeSeparators(
 		executable).toStdWString();
 	const auto nativeDirectory = QDir::toNativeSeparators(
 		cExeDir()).toStdWString();
-	const auto nativeParameters = parameters.toStdWString();
 
-	DEBUG_LOG(("Application Info: installing with privilege %1 %2"
-		).arg(executable
-		).arg(parameters));
+	DEBUG_LOG(("Application Info: installing with privilege %1"
+		).arg(executable));
 	Logs::closeMain();
 	CrashReports::Finish();
 
@@ -326,12 +299,15 @@ bool Launcher::launch(
 	};
 	const auto nativeBinaryPath = convertPath(binaryPath);
 	const auto nativeWorkingDir = convertPath(cWorkingDir());
-	const auto arguments = argumentsList.join(' ');
+	auto arguments = std::wstring();
+	for (const auto &argument : argumentsList) {
+		if (!arguments.empty()) {
+			arguments += L' ';
+		}
+		arguments += QuotedArgument(argument.toStdWString());
+	}
 
-	DEBUG_LOG(("Application Info: executing %1 %2"
-		).arg(binaryPath
-		).arg(arguments
-		));
+	DEBUG_LOG(("Application Info: executing %1").arg(binaryPath));
 
 	Logs::closeMain();
 	CrashReports::Finish();
@@ -341,15 +317,13 @@ bool Launcher::launch(
 		hwnd,
 		nullptr,
 		nativeBinaryPath.c_str(),
-		arguments.toStdWString().c_str(),
+		arguments.c_str(),
 		nativeWorkingDir.empty() ? nullptr : nativeWorkingDir.c_str(),
 		SW_SHOWNORMAL);
 	if (int64(result) < 32) {
-		DEBUG_LOG(("Application Error: failed to execute %1, working directory: '%2', result: %3"
-			).arg(binaryPath
-			).arg(cWorkingDir()
-			).arg(int64(result)
-			));
+		DEBUG_LOG(("Application Error: failed to execute %1, result: %2")
+			.arg(binaryPath)
+			.arg(int64(result)));
 		return false;
 	}
 	return true;

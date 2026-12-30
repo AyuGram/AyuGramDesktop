@@ -62,8 +62,12 @@ public:
 
 	bool overlaps(const QRect &globalRect) const;
 
+	enum class HideOption {
+		Default,
+		IgnoreShow,
+	};
 	void showAnimated();
-	void hideAnimated();
+	void hideAnimated(HideOption option = HideOption::Default);
 	void toggleAnimated();
 
 	~TabbedPanel();
@@ -95,7 +99,6 @@ private:
 	void opacityAnimationCallback();
 
 	void hideFinished();
-	void showStarted();
 
 	bool preventAutoHide() const;
 	void updateContentHeight();
@@ -126,6 +129,7 @@ private:
 	QPixmap _cache;
 	Ui::Animations::Simple _a_opacity;
 	base::Timer _hideTimer;
+	rpl::lifetime _gifPauseLifetime;
 
 };
 

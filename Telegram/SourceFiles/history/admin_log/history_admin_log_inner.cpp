@@ -75,16 +75,17 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/inactive_press.h"
 #include "ui/ui_utility.h"
 #include "ui/vertical_list.h"
+#include "window/window_moderation_undo.h"
 #include "window/window_session_controller.h"
 
 #include "styles/style_chat.h"
 #include "styles/style_layers.h"
 #include "styles/style_menu_icons.h"
 
+#include <QtGui/QClipboard>
+#include <QtGui/QGuiApplication>
 #include <QtGui/QPainter>
 #include <QtWidgets/QApplication>
-#include <QtGui/QGuiApplication>
-#include <QtGui/QClipboard>
 
 namespace AdminLog {
 namespace {
@@ -2419,7 +2420,7 @@ void InnerWidget::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 					&& !row->previousRestricted();
 			};
 			if (item
-				&& !Ui::SkipTranslate(getSelectedText().rich)
+				&& !Ui::SkipTranslate(&session(), getSelectedText().rich)
 				&& selectionAllowed()) {
 				const auto peer = item->history()->peer;
 				_menu->addAction(tr::lng_context_translate_selected({}), [=] {
@@ -2460,7 +2461,7 @@ void InnerWidget::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 					? FindOwnedItem(_items, itemId)
 					: nullptr;
 				if (!item->isService()
-					&& !Ui::SkipTranslate(item->originalText())
+					&& !Ui::SkipTranslate(&session(), item->originalText())
 					&& row
 					&& !row->restricted()) {
 					_menu->addAction(tr::lng_context_translate({}), [=] {
@@ -2587,7 +2588,8 @@ void InnerWidget::copyContextText(FullMsgId itemId) {
 void InnerWidget::showUnbanMenu(
 		not_null<Ui::PopupMenu*> parent,
 		not_null<PeerData*> participant) {
-	if (parent->isHidden()) {
+	if (parent->isHidden()
+		|| ranges::any_of(parent->items(), &Ui::Menu::ItemBase::isDown)) {
 		return;
 	}
 	using Phase = Ui::PopupMenu::AnimatePhase;
@@ -2652,6 +2654,10 @@ void InnerWidget::showUnbanMenu(
 		const auto insideMenu = menu->geometry().contains(global);
 		const auto insideParent = weakParent
 			&& weakParent->geometry().contains(global);
+		if (insideParent && e->type() == QEvent::MouseButtonPress) {
+			menu->setAttribute(Qt::WA_NoMouseReplay);
+			weakParent->setAttribute(Qt::WA_NoMouseReplay);
+		}
 		if (!insideMenu && !insideParent) {
 			if (e->type() == QEvent::MouseButtonPress) {
 				menu->hideMenu(true);
@@ -2852,11 +2858,14 @@ void InnerWidget::suggestRestrictParticipant(
 			}, [=] {
 				lifetime->destroy();
 			}, *lifetime);
-			participant->session().api().chatParticipants().kick(
+			const auto changed = crl::guard(this, [=](bool banned) {
+				setParticipantBanned(participant, banned);
+			});
+			const auto apply = Window::MakeModerationAction(
 				_channel,
-				participant,
-				{ _channel->restrictions(), 0 });
-			setParticipantBanned(participant, true);
+				std::nullopt,
+				changed);
+			apply(participant, _channel);
 		};
 		const auto addAction = Ui::Menu::CreateAddActionCallback(_menu);
 		addAction({

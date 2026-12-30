@@ -22,6 +22,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_document.h"
 #include "data/data_document_media.h"
 #include "data/data_file_origin.h"
+#include "data/data_groups.h"
+#include "data/data_histories.h"
 #include "data/data_peer.h"
 #include "data/data_photo.h"
 #include "data/data_photo_media.h"
@@ -422,6 +424,21 @@ void SetupStoryEditorClose(
 		: audio.title;
 }
 
+[[nodiscard]] Api::StoryMusicFile StoryMusic(
+		const Editor::AudioTrack &audio) {
+	const auto played = std::min(audio.length(), Api::kStoryVideoMaxDuration);
+	return {
+		.path = audio.path,
+		.content = audio.content,
+		.title = StoryAudioTitle(audio),
+		.performer = audio.performer,
+		.cover = audio.cover,
+		.duration = audio.duration,
+		.from = audio.from,
+		.till = (played < audio.duration) ? (audio.from + played) : 0,
+	};
+}
+
 [[nodiscard]] Api::SendStoryMedia StoryPhotoMedia(
 		QImage composed,
 		const QImage &image,
@@ -485,14 +502,7 @@ void SetupStoryEditorClose(
 	auto music = std::optional<Api::StoryMusicFile>();
 	if (const auto audio = mods.paint ? mods.paint->audio() : nullptr) {
 		if (!audio->empty() && audio->volume > 0.) {
-			music = Api::StoryMusicFile{
-				.path = audio->path,
-				.content = audio->content,
-				.title = StoryAudioTitle(*audio),
-				.performer = audio->performer,
-				.cover = audio->cover,
-				.duration = audio->duration,
-			};
+			music = StoryMusic(*audio);
 		}
 	}
 	return Api::SendStoryVideo{
@@ -847,12 +857,14 @@ void OpenStoryPhotoEditor(
 		Editor::StoryVideoObject object,
 		QString originalPath,
 		Media::Encode::CanvasBackground background,
-		StoryEditorDone done) {
+		StoryEditorDone done,
+		int groupsChecked = 0) {
 	const auto session = &controller->session();
 	const auto items = Editor::ParseSceneItems(
 		setup.sceneItems,
 		[](int) { return QString(); });
-	for (const auto &message : items.messages) {
+	for (auto i = 0; i != int(items.messages.size()); ++i) {
+		const auto &message = items.messages[i];
 		const auto peer = session->data().peer(PeerId(message.peerBare));
 		if (const auto channel = peer->asChannel()) {
 			if (!channel->accessHash() && message.channelAccessHash) {
@@ -860,26 +872,34 @@ void OpenStoryPhotoEditor(
 			}
 		}
 		const auto msgId = MsgId(message.msgBare);
-		if (session->data().message(peer->id, msgId)) {
+		const auto item = session->data().message(peer->id, msgId);
+		if (item
+			&& (i < groupsChecked
+				|| !session->data().groups().isGroupOfOne(item))) {
 			continue;
 		}
-		session->api().requestMessageData(peer, msgId, crl::guard(
-			controller,
-			[=] {
-				if (!session->data().message(peer->id, msgId)) {
-					controller->showToast(tr::lng_story_draft_lost(tr::now));
-					return;
-				}
-				OpenStoryPhotoEditor(
-					controller,
-					image,
-					initial,
-					setup,
-					object,
-					originalPath,
-					background,
-					done);
-			}));
+		const auto nextChecked = item ? (i + 1) : groupsChecked;
+		const auto resume = crl::guard(controller, [=] {
+			if (!session->data().message(peer->id, msgId)) {
+				controller->showToast(tr::lng_story_draft_lost(tr::now));
+				return;
+			}
+			OpenStoryPhotoEditor(
+				controller,
+				image,
+				initial,
+				setup,
+				object,
+				originalPath,
+				background,
+				done,
+				nextChecked);
+		});
+		if (item) {
+			session->data().histories().loadGroup(item, resume);
+		} else {
+			session->api().requestMessageData(peer, msgId, resume);
+		}
 		return;
 	}
 	const auto parent = controller->widget();
@@ -1708,13 +1728,15 @@ void EditStory(
 					&& !setup.storyAudio.empty()
 					&& (*found)->music()
 					&& (!video || !video->music);
-				const auto &original = setup.storyAudio.path;
+				const auto original = StoryMusic(setup.storyAudio);
 				if (fromSource
 					&& video
 					&& video->music
 					&& (*found)->music()
-					&& !original.isEmpty()
-					&& video->music->path == original) {
+					&& !original.path.isEmpty()
+					&& video->music->path == original.path
+					&& video->music->from == original.from
+					&& video->music->till == original.till) {
 					video->music.reset();
 				}
 				session->api().stories().send({

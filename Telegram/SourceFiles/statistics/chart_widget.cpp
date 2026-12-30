@@ -36,7 +36,7 @@ namespace {
 constexpr auto kHeightLimitsUpdateTimeout = crl::time(320);
 
 inline float64 InterpolationRatio(float64 from, float64 to, float64 result) {
-	return (result - from) / (to - from);
+	return (from == to) ? 0.5 : (result - from) / (to - from);
 };
 
 void FillLineColorsByKey(Data::StatisticalChart &chartData) {
@@ -122,13 +122,7 @@ void PaintBottomLine(
 			start--;
 		}
 
-		auto end = endXIndex - captionIndicesOffset;
-		while ((end % step != 0) || end < (chartData.x.size() - 1)) {
-			end++;
-		}
-
 		start += captionIndicesOffset;
-		end += captionIndicesOffset;
 
 		const auto offset = fullWidth * xPercentageLimits.min;
 
@@ -139,12 +133,11 @@ void PaintBottomLine(
 			? 1.
 			: std::max(resultAlpha - kFastAlphaSpeed, 0.);
 
-		for (auto i = start; i < end; i += step) {
+		for (auto i = start; i <= endXIndex; i += step) {
 			if ((i < 0) || (i >= (chartData.x.size() - 1))) {
 				continue;
 			}
-			const auto xPercentage = (chartData.x[i] - chartData.x.front())
-				/ float64(chartData.x.back() - chartData.x.front());
+			const auto xPercentage = chartData.xPercentage[i];
 			const auto xPoint = xPercentage * fullWidth - offset;
 			const auto r = QRectF(
 				xPoint - captionMaxWidth / 2.,
@@ -160,9 +153,12 @@ void PaintBottomLine(
 					0.,
 					1. + ((chartWidth - rect::right(r)) / edgeAlphaSize))
 				: 1.;
-			p.setOpacity(opacity
-				* edgeAlpha
-				* (hasFastAlpha ? fastAlpha : resultAlpha));
+			const auto alpha = edgeAlpha
+				* (hasFastAlpha ? fastAlpha : resultAlpha);
+			if (!alpha) {
+				continue;
+			}
+			p.setOpacity(opacity * alpha);
 			p.drawText(r, chartData.getDayString(i), style::al_center);
 		}
 	}
@@ -256,7 +252,7 @@ private:
 	Ui::Animations::Simple _moveCenterAnimation;
 	bool _draggedAfterPress = false;
 
-	const QPen _sidePen;
+	QPen _sidePen;
 
 	float64 _width = 0.;
 	float64 _widthBetweenSides = 0.;
@@ -280,6 +276,12 @@ ChartWidget::Footer::Footer(not_null<Ui::RpWidget*> parent)
 	st::statisticsChartLineWidth,
 	Qt::SolidLine,
 	Qt::RoundCap) {
+	style::PaletteChanged(
+	) | rpl::on_next([=] {
+		_sidePen.setColor(st::premiumButtonFg->c);
+		update();
+	}, lifetime());
+
 	sizeValue(
 	) | rpl::take(2) | rpl::on_next([=](const QSize &s) {
 		const auto current = xPercentageLimits();
@@ -843,6 +845,15 @@ ChartWidget::ChartWidget(not_null<Ui::RpWidget*> parent)
 	) | rpl::on_next([=] {
 		if (_chartData) {
 			FillLineColorsByKey(_chartData);
+			_rulersView.refreshColors(_chartData);
+			if (_filterButtons) {
+				for (auto i = 0; i != _chartData.lines.size(); ++i) {
+					_filterButtons->setButtonColor(
+						i,
+						_chartData.lines[i].color);
+				}
+			}
+			_chartArea->update();
 		}
 	}, lifetime());
 	setupChartArea();

@@ -932,6 +932,9 @@ std::array<StickersBox::Inner*, 5> StickersBox::widgets() const {
 }
 
 void StickersBox::installSet(uint64 setId) {
+	if (session().data().stickers().undoRemoval(setId)) {
+		return;
+	}
 	const auto &sets = session().data().stickers().sets();
 	const auto it = sets.find(setId);
 	if (it == sets.cend()) {
@@ -2191,7 +2194,7 @@ void StickersBox::Inner::checkGroupLevel(Fn<void()> done) {
 		return std::make_optional(Ui::AskBoostReason{
 			Ui::AskBoostEmojiPack{ required }
 		});
-	}, [=] { _checkingGroupLevel = false; });
+	}, crl::guard(weak, [=] { _checkingGroupLevel = false; }));
 }
 
 void StickersBox::Inner::setRowRemovedBySetId(uint64 setId, bool removed) {

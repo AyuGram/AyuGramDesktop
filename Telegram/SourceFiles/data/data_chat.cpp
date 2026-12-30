@@ -118,15 +118,12 @@ bool ChatData::anyoneCanAddMembers() const {
 }
 
 void ChatData::setName(const QString &newName) {
-	auto filteredName = newName;
+	auto single = TextUtilities::SingleLine(newName);
 	const auto &settings = AyuSettings::getInstance();
 	if (settings.filterZalgo()) {
-		filteredName = filterZalgo(filteredName);
+		single = filterZalgo(single);
 	}
-	updateNameDelayed(
-		filteredName.isEmpty() ? name() : filteredName,
-		{},
-		{});
+	updateNameDelayed(single.isEmpty() ? name() : single, {}, {});
 }
 
 void ChatData::applyEditAdmin(not_null<UserData*> user, bool isAdmin) {

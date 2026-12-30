@@ -10,6 +10,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/call_delayed.h"
 #include "base/event_filter.h"
 #include "boxes/sticker_set_box.h"
+#include "core/application.h"
 #include "core/shortcuts.h"
 #include "data/stickers/data_custom_emoji.h"
 #include "data/data_document.h"
@@ -29,6 +30,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/cached_special_layer_shadow_corners.h"
 #include "ui/painter.h"
 #include "ui/rect.h"
+#include "ui/ui_utility.h"
+#include "window/window_controller.h"
 #include "window/window_media_preview.h"
 #include "window/window_session_controller.h"
 
@@ -57,6 +60,14 @@ void SetupOverlayKeyHandling(
 		}
 		return base::EventFilterResult::Cancel;
 	}, clickable->lifetime());
+}
+
+[[nodiscard]] rpl::producer<> CloseAtOnceRequests(
+		not_null<Window::SessionController*> controller) {
+	return rpl::merge(
+		controller->window().sessionControllerValue(
+		) | rpl::skip(1) | rpl::to_empty,
+		Core::App().passcodeLockChanges() | rpl::to_empty);
 }
 
 struct PreviewOverlayState {
@@ -137,6 +148,10 @@ template <typename MediaData>
 	// Prevent running state destructor from within a child widget's
 	// destructor, which would trigger a double-delete through unique_qptr.
 	mainwidget->death() | rpl::on_next([s = state] {
+	}, state->shutdownGuard);
+
+	CloseAtOnceRequests(controller) | rpl::on_next([=] {
+		state->clear();
 	}, state->shutdownGuard);
 
 	return { state, hideAll };
@@ -350,15 +365,6 @@ bool AttachReactionPreviewToMenu(
 	preview->setCustomDuration(menu->st().showDuration);
 	preview->showPreview(origin, document);
 
-	// Menu hides children, so widget's own pause release never runs.
-	const auto weak = base::make_weak(controller);
-	QObject::connect(menu.get(), &QObject::destroyed, [weak] {
-		if (const auto strong = weak.get()) {
-			strong->disableGifPauseReason(
-				Window::GifPauseReason::MediaPreview);
-		}
-	});
-
 	const auto background = menu->useTransparency()
 		? nullptr
 		: Ui::CreateChild<Ui::RpWidget>(menu.get());
@@ -408,15 +414,13 @@ void ShowWidgetPreview(
 		Fn<void(not_null<Ui::RpWidget*>)> setupContent,
 		Fn<void(not_null<Ui::DropdownMenu*>)> fillMenu) {
 	struct State {
-		base::unique_qptr<Ui::RpWidget> preview;
 		base::unique_qptr<Ui::AbstractButton> clickable;
 		base::unique_qptr<Ui::FadeWrap<Ui::DropdownMenu>> menuWrap;
 	};
-	const auto state = std::make_shared<State>();
 	const auto mainwidget = controller->widget()->bodyWidget();
 
-	state->preview = base::make_unique_q<Ui::RpWidget>(mainwidget);
-	const auto previewRaw = state->preview.get();
+	const auto previewRaw = Ui::CreateChild<Ui::RpWidget>(mainwidget);
+	const auto state = previewRaw->lifetime().make_state<State>();
 	setupContent(previewRaw);
 	previewRaw->setAttribute(Qt::WA_TransparentForMouseEvents);
 
@@ -432,11 +436,8 @@ void ShowWidgetPreview(
 		}
 		base::call_delayed(
 			st::defaultToggle.duration,
-			[s = state] {
-				s->preview.reset();
-				s->menuWrap.reset();
-				s->clickable.reset();
-			});
+			previewRaw,
+			[=] { previewRaw->deleteLater(); });
 	};
 	SetupOverlayKeyHandling(state->clickable.get(), hideAll);
 
@@ -460,6 +461,10 @@ void ShowWidgetPreview(
 	mainwidget->sizeValue(
 	) | rpl::skip(1) | rpl::on_next([=](QSize) {
 		hideAll();
+	}, previewRaw->lifetime());
+
+	CloseAtOnceRequests(controller) | rpl::on_next([=] {
+		Ui::DestroyChild(previewRaw);
 	}, previewRaw->lifetime());
 
 	const auto fullW = previewRaw->width();

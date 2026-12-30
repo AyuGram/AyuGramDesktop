@@ -664,11 +664,21 @@ ChatParticipants::Parsed ChatParticipants::ParseRecent(
 	const auto result = Parse(channel, data);
 	const auto applyLast = channel->isMegagroup()
 		&& channel->canViewMembers()
-		&& (channel->mgInfo->lastParticipants.size() <= result.list.size());
+		&& ((channel->mgInfo->lastParticipants.size() <= result.list.size())
+			|| ListsAllMembers(channel, result.availableCount, result.list));
 	if (applyLast) {
 		ApplyLastList(channel, result.availableCount, result.list);
 	}
 	return result;
+}
+
+bool ChatParticipants::ListsAllMembers(
+		not_null<ChannelData*> channel,
+		int availableCount,
+		Members list) {
+	return channel->membersCountKnown()
+		&& (availableCount == int(list.size()))
+		&& (availableCount >= channel->membersCount());
 }
 
 void ChatParticipants::Restrict(
@@ -677,7 +687,7 @@ void ChatParticipants::Restrict(
 		ChatRestrictionsInfo oldRights,
 		ChatRestrictionsInfo newRights,
 		Fn<void()> onDone,
-		Fn<void(const QString&)> onFail) {
+		Fn<void(const MTP::Error&)> onFail) {
 	channel->session().api().request(MTPchannels_EditBanned(
 		channel->inputChannel(),
 		participant->input(),
@@ -685,12 +695,22 @@ void ChatParticipants::Restrict(
 	)).done([=](const MTPUpdates &result) {
 		channel->session().api().applyUpdates(result);
 		channel->applyEditBanned(participant, oldRights, newRights);
+		if ((oldRights.flags & ChatRestriction::ViewMessages)
+			&& !(newRights.flags & ChatRestriction::ViewMessages)) {
+			auto &participants = channel->session().api().chatParticipants();
+			participants.applyKicked(channel, participant, false);
+			if (channel->kickedCount() > 0) {
+				channel->setKickedCount(channel->kickedCount() - 1);
+			} else {
+				channel->updateFullForced();
+			}
+		}
 		if (onDone) {
 			onDone();
 		}
 	}).fail([=](const MTP::Error &error) {
 		if (onFail) {
-			onFail(error.type());
+			onFail(error);
 		}
 	}).send();
 }
@@ -894,7 +914,8 @@ void ChatParticipants::kick(
 void ChatParticipants::kick(
 		not_null<ChannelData*> channel,
 		not_null<PeerData*> participant,
-		ChatRestrictionsInfo currentRights) {
+		ChatRestrictionsInfo currentRights,
+		Fn<void()> done) {
 	const auto kick = KickRequest(channel, participant);
 	if (_kickRequests.contains(kick)) return;
 
@@ -909,6 +930,9 @@ void ChatParticipants::kick(
 		_kickRequests.remove(KickRequest(channel, participant));
 		channel->applyEditBanned(participant, currentRights, rights);
 		applyKicked(channel, participant, true);
+		if (done) {
+			done();
+		}
 	}).fail([this, kick] {
 		_kickRequests.remove(kick);
 	}).send();

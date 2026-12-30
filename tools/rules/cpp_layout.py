@@ -8,6 +8,7 @@ import re
 from tree_sitter import Parser
 
 from laws import closing_parenthesis
+from rpl_captures import capture_warnings
 
 
 CATALOG = Path(os.environ.get("STYLECHECK_CATALOG",
@@ -20,6 +21,8 @@ ARG_CHAIN_MESSAGE = "Align multiline QString .arg links, one per line."
 CALL_MESSAGE = ("Put each argument of the multiline call on its own line"
     " after the opening parenthesis.")
 PARAMETER_MESSAGE = "Put each parameter of a multiline function signature on its own line."
+SHORT_RETURN_MESSAGE = "Use a leading return type when the opening fits in 77 columns."
+RETURN_ARROW_MESSAGE = "Start the trailing return type on a new line with ->."
 CLOSE_ARGUMENT_MESSAGE = "Keep the closing parenthesis with the final argument."
 LAMBDA_PARAMETER_MESSAGE = "Keep the sole lambda parameter on the same line as the capture."
 LAMBDA_BODY_MESSAGE = "Keep the short lambda body on one line."
@@ -30,6 +33,7 @@ SUM_MESSAGE = "Start each continuation term on its own line with + or -."
 LOGICAL_MESSAGE = "Start the continuation with {operator} and its right operand."
 ASSIGNMENT_MESSAGE = "Start the continuation with = and its right operand."
 EMPTY_MARKED_MESSAGE = "Use tr::marked() to create empty TextWithEntities."
+QSTRING_LITERAL_MESSAGE = 'Use u"..."_q instead of QStringLiteral(...).'
 PAINTER_QUALITY_MESSAGE = (
     'Replace the manual high-quality render hints with a named guard: include'
     ' "ui/painter.h" and declare auto hq = PainterHighQualityEnabler(p); using your'
@@ -71,6 +75,9 @@ TERNARY_BRACE_MESSAGE = "Align the closing brace with the ternary branch marker.
 NEW_EXPRESSION_MESSAGE = (
     'Raw new is forbidden. For a UI child, use '
     'Ui::CreateChild<Type>(parent, args...) from "ui/qt_object_factory.h".')
+VOID_CAST_MESSAGE = (
+    "Do not discard a result with a cast to void. Use the result or revise"
+    " the API instead of silencing [[nodiscard]].")
 SUM_OPERATORS = ("+", "-")
 LOGICAL_OPERATORS = ("&&", "||")
 
@@ -326,6 +333,49 @@ def fix_includes(source, path):
     return apply_layout_edits(source, include_edits(source, root, path, line_starts, line_at))
 
 
+def leading_return_fits(result, prefix, name, parameters):
+    declarator = result.child_by_field_name("declarator")
+    if declarator and declarator.type not in (
+            "abstract_pointer_declarator", "abstract_reference_declarator"):
+        return False
+    words = set(re.findall(rb"\w+", result.text))
+    if b"this" in words:
+        return False
+    for parameter in parameters.named_children:
+        variable = parameter.child_by_field_name("declarator")
+        if variable and words.intersection(re.findall(rb"\w+", variable.text)):
+            return False
+    spelling = re.sub(rb" ([*&]+)$", rb"\1", b" ".join(result.text.split()))
+    opening = prefix + spelling + b" " + name.text + b"("
+    return line_width(opening.decode("utf-8")) <= 77
+
+
+def trailing_return_error(node, source, starts, line_at):
+    owner = node.parent
+    if owner.type not in ("declaration", "field_declaration", "function_definition"):
+        return None
+    trailing = next((child for child in node.named_children
+        if child.type == "trailing_return_type"), None)
+    if trailing is None or node.has_error:
+        return None
+    placeholder = owner.child_by_field_name("type")
+    name = node.child_by_field_name("declarator")
+    if (placeholder is None or placeholder.text != b"auto"
+            or name.type == "parenthesized_declarator"):
+        return None
+    result = next((child for child in trailing.named_children
+        if child.type == "type_descriptor"), None)
+    arrow = line_at(trailing.start_byte)
+    start = starts[line_at(placeholder.start_byte) - 1]
+    parameters = node.child_by_field_name("parameters")
+    prefix = source[start:placeholder.start_byte]
+    if result and leading_return_fits(result, prefix, name, parameters):
+        return arrow, SHORT_RETURN_MESSAGE
+    if source[starts[arrow - 1]:trailing.start_byte].strip():
+        return arrow, RETURN_ARROW_MESSAGE
+    return None
+
+
 def inline_method_error(node, added_lines, line_at):
     owner = node.parent
     if owner is None or owner.type != "field_declaration_list":
@@ -431,11 +481,12 @@ def initializer_layout_errors(node, source, line_starts, added_lines, line_at):
             yield last, SINGLE_INITIALIZER_MESSAGE
     parent = node.parent
     is_argument = parent is not None and parent.type == "argument_list"
+    is_range = parent is not None and parent.type == "for_range_loop"
     declarator = (parent.child_by_field_name("declarator")
         if parent is not None and parent.type == "init_declarator" else None)
     if (entries and all(entry.type == "initializer_pair" for entry in entries)
             or declarator is not None and declarator.type == "array_declarator"
-            or is_argument):
+            or is_argument or is_range):
         for previous, entry in zip(entries, entries[1:]):
             line = line_at(entry.start_byte)
             if line == line_at(previous.end_byte - 1) and line in added_lines:
@@ -911,6 +962,42 @@ def bitwise_or(node):
         and node.child_by_field_name("operator").type == "|")
 
 
+RPL_CALLBACK_COUNTS = {
+    b"start": 0,
+    b"on_next": 1,
+    b"on_error": 1,
+    b"on_done": 1,
+    b"on_next_error": 2,
+    b"on_next_done": 2,
+    b"on_error_done": 2,
+    b"on_next_error_done": 3,
+}
+
+
+def discarded_subscription_warning(node, added, line_at):
+    stage = node.child_by_field_name("right")
+    while stage.type == "parenthesized_expression":
+        stage = next((child for child in stage.named_children if not child.is_extra), None)
+        if stage is None:
+            return None
+    if stage.type != "call_expression":
+        return None
+    function = stage.child_by_field_name("function")
+    handler = re.fullmatch(rb"(?:::\s*)?rpl\s*::\s*(\w+)", function.text)
+    if not handler or handler[1] not in RPL_CALLBACK_COUNTS:
+        return None
+    callbacks = RPL_CALLBACK_COUNTS[handler[1]]
+    arguments = stage.child_by_field_name("arguments")
+    if sum(not child.is_extra for child in arguments.named_children) != callbacks:
+        return None
+    for offset in (function.start_byte, arguments.end_byte - 1, node.start_byte):
+        number = line_at(offset)
+        if number in added:
+            return (number, f"Pass a lifetime to rpl::{handler[1].decode()} or store"
+                " the lifetime returned by the pipeline.")
+    return None
+
+
 def alignment_pair(node, added_lines, line_at):
     pending = [node]
     horizontal, vertical, changed = [], [], []
@@ -938,13 +1025,76 @@ def alignment_pair(node, added_lines, line_at):
     return None
 
 
-def is_native_tooltip_call(node):
+def is_void_cast(node):
+    if node.text != b"void":
+        return False
+    parent = node.parent
+    if parent.type == "cast_expression":
+        return True
+    if parent.type != "template_argument_list":
+        return False
+    function = parent.parent
+    return (function.type == "template_function"
+        and function.child_by_field_name("name").text == b"static_cast"
+        and function.parent.type == "call_expression")
+
+
+TEXT_PROJECTIONS = {
+    b"Ui::Text::Bold": "tr::bold",
+    b"Ui::Text::Italic": "tr::italic",
+    b"Ui::Text::RichLangValue": "tr::rich",
+    b"Ui::Text::WithEntities": "tr::marked",
+}
+TRANSLATION_CALL = re.compile(rb"(?:::\s*)?tr\s*::\s*lng_\w+")
+
+
+def in_translation_arguments(node):
+    parent = node.parent
+    while parent is not None and parent.type != "lambda_expression":
+        if parent.type == "argument_list" and parent.parent.type == "call_expression":
+            function = parent.parent.child_by_field_name("function")
+            if (function.type == "qualified_identifier"
+                    and TRANSLATION_CALL.fullmatch(function.text)):
+                return True
+        parent = parent.parent
+    return False
+
+
+def call_name(node):
     name = node.child_by_field_name("function")
     if name is not None and name.type == "field_expression":
         name = name.child_by_field_name("field")
     while name is not None and name.type == "qualified_identifier":
         name = name.child_by_field_name("name")
-    return name is not None and name.text == b"setToolTip"
+    return name
+
+
+SIZE_SETTER = re.compile(rb"set(?:Fixed|Minimum|Maximum)(?:Width|Height|Size)")
+ZERO_DIMENSION = re.compile(
+    rb"[+-]?(?:(?:0[xX]0+|0[bB]0+|0+)[uUlLzZ]*"
+    rb"|(?:0[xX][0.]+[pP][+-]?\d+|[0.]+(?:[eE][+-]?\d+)?)[fFlL]?)")
+
+
+def size_literals(node):
+    if node.type == "number_literal":
+        if not ZERO_DIMENSION.fullmatch(node.text.replace(b"'", b"")):
+            yield node
+        return
+    if node.type == "call_expression":
+        if node.child_by_field_name("function").text != b"QSize":
+            return
+        node = node.child_by_field_name("arguments")
+    elif node.type == "compound_literal_expression":
+        if node.child_by_field_name("type").text != b"QSize":
+            return
+        node = node.child_by_field_name("value")
+    elif node.type == "unary_expression":
+        if node.child_by_field_name("operator").type not in ("+", "-"):
+            return
+    elif node.type not in ("argument_list", "initializer_list", "parenthesized_expression"):
+        return
+    for child in node.named_children:
+        yield from size_literals(child)
 
 
 def convert_scale_integer(node):
@@ -1049,7 +1199,26 @@ def qstring_chain_edit(node, source, starts, line_at):
     return (start, stop, replacement) if replacement != source[start:stop] else None
 
 
-def layout_errors(source, added_lines, path="", deletion_lines=()):
+def new_class_qobject(node, added, line_at):
+    if node.type not in ("identifier", "type_identifier", "field_identifier"):
+        return False
+    if node.text != b"Q_OBJECT":
+        return False
+    while node.parent:
+        parent = node.parent
+        if parent.type == "field_declaration_list":
+            return (parent.parent.type in ("class_specifier", "struct_specifier")
+                and line_at(parent.start_byte) in added)
+        if parent.type == "compound_statement":
+            return False
+        if parent.type.startswith("preproc_") and node in (
+                parent.child_by_field_name("name"), parent.child_by_field_name("condition")):
+            return False
+        node = parent
+    return False
+
+
+def layout_errors(source, added_lines, path="", deletion_lines=(), *, warnings=None):
     file = Path(path)
     application = file.parts[:2] == ("Telegram", "SourceFiles")
     check_tooltips = (application
@@ -1110,12 +1279,24 @@ def layout_errors(source, added_lines, path="", deletion_lines=()):
     for finding in closing_parenthesis.select(findings, ((line, line) for line in added_lines)):
         yield finding.last_line, CLOSE_ARGUMENT_MESSAGE
     added_set = set(added_lines)
+    check_qobject = b"Q_OBJECT" in source
     for node in changed_nodes(tree.root_node, added_lines, line_at):
+        if check_qobject and new_class_qobject(node, added_set, line_at):
+            yield line_at(node.start_byte), "Do not use Q_OBJECT in new classes or structs."
         if application and node.type == "qualified_identifier" and node.parent.type != "qualified_identifier":
             alias = QT_STYLE_ALIASES.get(qt_style_name(node))
             if alias:
                 yield line_at(node.start_byte), f"Use style::{alias} instead of the Qt spelling."
+            if warnings is not None:
+                helper = b"".join(node.text.split()).removeprefix(b"::")
+                projection = TEXT_PROJECTIONS.get(helper)
+                if projection and in_translation_arguments(node):
+                    number = added_lines[bisect_left(added_lines, line_at(node.start_byte))]
+                    warnings.add((number,
+                        f"Use {projection} instead of {helper.decode()} in tr::lng_* calls."))
         if application and bitwise_or(node):
+            if warnings is not None:
+                warnings.update(capture_warnings(node, added_set, line_at))
             body = simple_widget_paint(node)
             if body is not None:
                 first, last = line_at(node.start_byte), line_at(body.start_byte)
@@ -1124,6 +1305,10 @@ def layout_errors(source, added_lines, path="", deletion_lines=()):
             parent = node.parent
             while parent.type == "parenthesized_expression":
                 parent = parent.parent
+            if warnings is not None and parent.type == "expression_statement":
+                warning = discarded_subscription_warning(node, added_set, line_at)
+                if warning:
+                    warnings.add(warning)
             if not bitwise_or(parent):
                 pair = alignment_pair(node, added_set, line_at)
                 if pair:
@@ -1147,6 +1332,10 @@ def layout_errors(source, added_lines, path="", deletion_lines=()):
             if change < len(added_lines) and added_lines[change] <= last:
                 yield first, message
         if node.type == "call_expression":
+            function = node.child_by_field_name("function")
+            if (function.type == "identifier" and function.text == b"QStringLiteral"
+                    and line_at(function.start_byte) in added_set):
+                yield line_at(function.start_byte), QSTRING_LITERAL_MESSAGE
             if qstring_chain_edit(node, source, line_starts, line_at) is not None:
                 yield line_at(node.start_byte), ARG_CHAIN_MESSAGE
             compact = single_line_call_edit(node, source, line_starts, line_at)
@@ -1154,8 +1343,20 @@ def layout_errors(source, added_lines, path="", deletion_lines=()):
                 yield line_at(node.start_byte), "Keep the call on one line when it fits."
             if application and convert_scale_integer(node):
                 yield line_at(node.start_byte), CONVERT_SCALE_MESSAGE
-            if check_tooltips and is_native_tooltip_call(node):
+            name = call_name(node) if application else None
+            if check_tooltips and name is not None and name.text == b"setToolTip":
                 yield line_at(node.start_byte), NATIVE_TOOLTIP_MESSAGE
+            if (warnings is not None and name is not None
+                    and name.type in ("identifier", "field_identifier")
+                    and SIZE_SETTER.fullmatch(name.text)):
+                setter_line = line_at(name.start_byte)
+                for literal in size_literals(node.child_by_field_name("arguments")):
+                    number = line_at(literal.start_byte)
+                    if number in added_set or setter_line in added_set:
+                        warnings.add((number if number in added_set else setter_line,
+                            f"{name.text.decode()}() uses a hardcoded dimension."
+                            " Define it in a .style file and use st:: for runtime scaling."))
+                        break
             if manual_painter_quality(node):
                 yield line_at(node.start_byte), PAINTER_QUALITY_MESSAGE
             split = member_call_layout(node, source, line_starts, line_at)
@@ -1165,6 +1366,10 @@ def layout_errors(source, added_lines, path="", deletion_lines=()):
                 if change < len(added_lines) and added_lines[change] <= arrow:
                     yield first, MEMBER_CALL_MESSAGE
             error = None if compact else call_layout_error(node, source, line_starts, line_at)
+            if error is not None:
+                yield error
+        elif node.type == "function_declarator":
+            error = trailing_return_error(node, source, line_starts, line_at)
             if error is not None:
                 yield error
         elif (node.type == "parameter_list"
@@ -1203,6 +1408,8 @@ def layout_errors(source, added_lines, path="", deletion_lines=()):
                     yield error
         elif node.type == "new_expression":
             yield line_at(node.start_byte), NEW_EXPRESSION_MESSAGE
+        elif node.type == "type_descriptor" and is_void_cast(node):
+            yield line_at(node.start_byte), VOID_CAST_MESSAGE
 
 
 def format_braced_argument_indentation(source, added_lines, *, keep_width=False):

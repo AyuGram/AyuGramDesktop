@@ -39,6 +39,7 @@ namespace Core {
 
 inline constexpr auto kScreenReaderModeDisabledKey
 	= "screen-reader-mode-disabled"_cs;
+inline constexpr auto kTranslateButtonChosenKey = "translate_button_chosen"_cs;
 
 struct WindowPosition {
 	int32 moncrc = 0;
@@ -546,6 +547,13 @@ public:
 	}
 	[[nodiscard]] rpl::producer<bool> cornerReplyValue() const {
 		return _cornerReply.value();
+	}
+	void setPlainMode(bool value);
+	[[nodiscard]] bool plainMode() const {
+		return _plainMode.current();
+	}
+	[[nodiscard]] rpl::producer<bool> plainModeValue() const {
+		return _plainMode.value();
 	}
 	void setPullToNextChannel(bool value) {
 		_pullToNextChannel = value;
@@ -1135,6 +1143,7 @@ private:
 	bool _suggestStickersByEmoji = true;
 	bool _suggestAnimatedEmoji = true;
 	rpl::variable<bool> _cornerReply = true;
+	rpl::variable<bool> _plainMode = false;
 	rpl::variable<bool> _cornerReaction = true;
 	rpl::variable<bool> _pullToNextChannel = true;
 	rpl::variable<bool> _spellcheckerEnabled = true;

@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "inline_bots/inline_results_widget.h"
 
+#include "data/data_chat_participant_status.h"
 #include "data/data_session.h"
 #include "data/data_user.h"
 #include "inline_bots/inline_bot_result.h"
@@ -86,6 +87,12 @@ Widget::Widget(
 	forceRepaintOnScroll->setGeometry(innerRect().x() + st::roundRadiusSmall, innerRect().y() + st::roundRadiusSmall, st::roundRadiusSmall, st::roundRadiusSmall);
 	forceRepaintOnScroll->setAttribute(Qt::WA_TransparentForMouseEvents);
 	forceRepaintOnScroll->show();
+
+	shownValue() | rpl::on_next([=](bool shown) {
+		if (!shown) {
+			_gifPauseLifetime.destroy();
+		}
+	}, lifetime());
 
 	setMouseTracking(true);
 	setAttribute(Qt::WA_OpaquePaintEvent, false);
@@ -185,6 +192,7 @@ void Widget::paintContent(QPainter &p) {
 }
 
 void Widget::hideFast() {
+	_gifPauseLifetime.destroy();
 	if (isHidden()) return;
 
 	_hiding = false;
@@ -282,8 +290,7 @@ Widget::~Widget() = default;
 
 void Widget::hideFinished() {
 	hide();
-	_controller->disableGifPauseReason(
-		Window::GifPauseReason::InlineResults);
+	_gifPauseLifetime.destroy();
 
 	_inner->hideFinished();
 	_a_show.stop();
@@ -303,7 +310,7 @@ void Widget::showStarted() {
 		recountContentMaxHeight();
 		_inner->preloadImages();
 		show();
-		_controller->enableGifPauseReason(
+		_gifPauseLifetime = _controller->pauseGifs(
 			Window::GifPauseReason::InlineResults);
 		startShowAnimation();
 	} else if (_hiding) {
@@ -435,7 +442,7 @@ void Widget::queryInlineBot(UserData *bot, PeerData *peer, QString query) {
 		force = true;
 	}
 
-	if (_inlineQuery != query || force) {
+	if (_inlineNextQuery != query || force) {
 		if (_inlineRequestId) {
 			_api.request(_inlineRequestId).cancel();
 			_inlineRequestId = 0;
@@ -460,7 +467,10 @@ void Widget::onInlineRequest() {
 	auto it = _inlineCache.find(_inlineQuery);
 	if (it != _inlineCache.cend()) {
 		nextOffset = it->second->nextOffset;
-		if (nextOffset.isEmpty()) {
+		if (nextOffset.isEmpty()
+			|| Data::RestrictionError(
+				_inlineQueryPeer,
+				ChatRestriction::SendInline)) {
 			return;
 		}
 	}

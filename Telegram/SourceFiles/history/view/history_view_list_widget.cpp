@@ -32,6 +32,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_document.h"
 #include "data/data_file_click_handler.h"
 #include "data/data_folder.h"
+#include "data/data_histories.h"
 #include "data/data_media_types.h"
 #include "data/data_message_reactions.h"
 #include "data/data_peer.h"
@@ -48,8 +49,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/view/reactions/history_view_reactions_button.h"
 #include "history/view/reactions/history_view_reactions_selector_keyboard.h"
 #include "history/view/history_view_about_view.h"
-#include "history/view/history_view_about_view.h"
 #include "history/view/history_view_add_poll_option.h"
+#include "history/view/history_view_bot_thread_button.h"
 #include "history/view/history_view_context_menu.h"
 #include "history/view/history_view_copy_selection.h"
 #include "history/view/history_view_cursor_state.h"
@@ -183,8 +184,10 @@ Api::ReadMetricTag ListDelegate::listReadMetricTag(
 }
 
 WindowListDelegate::WindowListDelegate(
-	not_null<Window::SessionController*> window)
-: _window(window) {
+	not_null<Window::SessionController*> window,
+	PlainMode plainMode)
+: _window(window)
+, _plainMode(plainMode) {
 }
 
 not_null<Window::SessionController*> WindowListDelegate::listWindow() {
@@ -241,7 +244,7 @@ auto WindowListDelegate::listSendingAnimation()
 
 Ui::ChatPaintContext WindowListDelegate::listPreparePaintContext(
 		Ui::ChatPaintContextArgs &&args) {
-	return _window->preparePaintContext(std::move(args));
+	return _window->preparePaintContext(std::move(args), listChatStyle());
 }
 
 bool WindowListDelegate::listMarkingContentRead() {
@@ -424,6 +427,13 @@ void ListWidget::enumerateUserpics(Method method) {
 			return true;
 		}
 
+		if (view->bubbleless()) {
+			return !view->hasPlainNameLine()
+				|| method(
+					view,
+					view->plainUserpicGeometry().translated(0, itemtop));
+		}
+
 		if (lowestAttachedItemTop < 0 && view->isAttachedToNext()) {
 			lowestAttachedItemTop = itemtop + view->marginTop();
 		}
@@ -450,7 +460,12 @@ void ListWidget::enumerateUserpics(Method method) {
 
 			// Call the template callback function that was passed
 			// and return if it finished everything it needed.
-			if (!method(view, userpicBottom - st::msgPhotoSize)) {
+			const auto geometry = QRect(
+				st::historyPhotoLeft,
+				userpicBottom - st::msgPhotoSize,
+				st::msgPhotoSize,
+				st::msgPhotoSize);
+			if (!method(view, geometry)) {
 				return false;
 			}
 		}
@@ -694,6 +709,22 @@ ListWidget::ListWidget(
 			repaintItem(data.view, data.rect);
 		}
 	}, lifetime());
+	_session->data().histories().pendingMessages().changes(
+	) | rpl::on_next([=](not_null<History*> history) {
+		auto changed = false;
+		for (const auto &view : _items) {
+			if (view->history() == history) {
+				view->setPendingResize();
+				changed = true;
+			}
+		}
+		if (changed) {
+			saveScrollState();
+			_resizePending = true;
+			updateItemsGeometry();
+			update();
+		}
+	}, lifetime());
 	_session->data().viewResizeRequest(
 	) | rpl::on_next([this](auto view) {
 		if (view->delegate() == this) {
@@ -829,11 +860,17 @@ ListWidget::ListWidget(
 		}, lifetime());
 	}
 
-	_delegate->listChatWideValue(
-	) | rpl::on_next([=](bool wide) {
-		_isChatWide = wide;
+	rpl::combine(
+		_delegate->listChatWideValue(),
+		_delegate->listBubblelessIncomingValue()
+	) | rpl::on_next([=](bool wide, bool bubbleless) {
+		_isChatWide = wide && !bubbleless;
+		const auto was = std::exchange(_bubblelessIncoming, bubbleless);
 		if (_overlayHost) {
 			_overlayHost->hide();
+		}
+		if (was != bubbleless && _itemsWidth > 0) {
+			applyBubblelessIncoming();
 		}
 	}, lifetime());
 
@@ -2807,6 +2844,14 @@ SelectionModeResult ListWidget::elementInSelectionMode(
 	return inSelectionMode();
 }
 
+QRect ListWidget::elementViewport(not_null<const Element*> view) {
+	return QRect(
+		0,
+		_visibleTop - itemTop(view),
+		width(),
+		_visibleBottom - _visibleTop);
+}
+
 bool ListWidget::elementIntersectsRange(
 		not_null<const Element*> view,
 		int from,
@@ -3046,23 +3091,24 @@ void ListWidget::restoreState(not_null<ListMemento*> memento) {
 
 void ListWidget::updateItemsGeometry() {
 	invalidateAccessibleElements();
+	refreshAttachmentsFromTill(refreshFirstShown(), int(_items.size()));
+}
+
+int ListWidget::refreshFirstShown() {
 	const auto count = int(_items.size());
 	const auto showBars = _delegate->listShowForumThreadBars();
-	const auto first = [&] {
-		for (auto i = 0; i != count; ++i) {
-			const auto view = _items[i].get();
-			if (view->isHidden()) {
-				view->refreshForumThreadBar(nullptr, showBars);
-				view->setDisplayDate(false);
-			} else {
-				view->setDisplayDate(!HidesDates(_context));
-				view->setAttachToPrevious(false);
-				return i;
-			}
+	for (auto i = 0; i != count; ++i) {
+		const auto view = _items[i].get();
+		if (view->isHidden()) {
+			view->refreshForumThreadBar(nullptr, showBars);
+			view->setDisplayDate(false);
+		} else {
+			view->setDisplayDate(!HidesDates(_context));
+			view->setAttachToPrevious(false);
+			return i;
 		}
-		return count;
-	}();
-	refreshAttachmentsFromTill(first, count);
+	}
+	return count;
 }
 
 void ListWidget::updateSize() {
@@ -3406,6 +3452,17 @@ int ListWidget::resizeGetHeight(int newWidth) {
 	startItemRevealAnimations();
 	_itemsWidth = newWidth;
 	_itemsHeight = newHeight - _itemsRevealHeight;
+	if (_itemsKnownTillEnd
+		&& !_items.empty()
+		&& _delegate->listShowForumThreadBars()) {
+		BotThreadButton::Refresh(
+			_botThreadButton,
+			this,
+			controller(),
+			_items.back()->data());
+	} else {
+		_botThreadButton = nullptr;
+	}
 	if (_thanosController) {
 		_thanosController->flushRemovals(_itemsHeight);
 	}
@@ -3818,25 +3875,20 @@ void ListWidget::paintUserpics(
 		return;
 	}
 	const auto session = &this->session();
-	enumerateUserpics([&](not_null<Element*> view, int userpicTop) {
+	enumerateUserpics([&](not_null<Element*> view, QRect geometry) {
 		// stop the enumeration if the userpic is below the painted rect
-		if (userpicTop >= clip.top() + clip.height()) {
+		if (geometry.y() >= clip.top() + clip.height()) {
 			return false;
 		}
 
 		// paint the userpic if it intersects the painted rect
-		if (userpicTop + st::msgPhotoSize > clip.top()) {
+		if (rect::bottom(geometry) > clip.top()) {
 			const auto item = view->data();
 			const auto shift = context.gestureHorizontal.visualTranslationFor(
 				item->id.bare);
 			if (shift) {
 				p.translate(shift, 0);
-				update(
-					QRect(
-						st::historyPhotoLeft + std::min(shift, 0),
-						userpicTop,
-						st::msgPhotoSize + std::abs(shift),
-						st::msgPhotoSize));
+				update(geometry.united(geometry.translated(shift, 0)));
 			}
 			if (const auto from = view->displayFrom()) {
 				Dialogs::Ui::PaintUserpic(
@@ -3844,33 +3896,33 @@ void ListWidget::paintUserpics(
 					from,
 					validateVideoUserpic(from),
 					_userpics[from],
-					st::historyPhotoLeft,
-					userpicTop,
+					geometry.x(),
+					geometry.y(),
 					view->width(),
-					st::msgPhotoSize,
+					geometry.width(),
 					context.paused);
 			} else if (const auto info = item->displayHiddenSenderInfo()) {
 				if (info->customUserpic.empty()) {
 					info->emptyUserpic.paintCircle(
 						p,
-						st::historyPhotoLeft,
-						userpicTop,
+						geometry.x(),
+						geometry.y(),
 						view->width(),
-						st::msgPhotoSize);
+						geometry.width());
 				} else {
 					auto &userpic = _hiddenSenderUserpics[item->id];
 					const auto valid = info->paintCustomUserpic(
 						p,
 						userpic,
-						st::historyPhotoLeft,
-						userpicTop,
+						geometry.x(),
+						geometry.y(),
 						view->width(),
-						st::msgPhotoSize);
+						geometry.width());
 					if (!valid) {
 						info->customUserpic.load(session, item->fullId());
 					}
 				}
-			} else {
+			} else if (!view->bubbleless()) {
 				Unexpected("Corrupt forwarded information in message.");
 			}
 			if (shift) {
@@ -3897,18 +3949,14 @@ ListWidget::VideoUserpic *ListWidget::validateVideoUserpic(
 		if (_resizePending) {
 			return;
 		}
-		enumerateUserpics([&](not_null<Element*> view, int userpicTop) {
-			if (userpicTop >= _visibleBottom) {
+		enumerateUserpics([&](not_null<Element*> view, QRect geometry) {
+			if (geometry.y() >= _visibleBottom) {
 				return false;
 			}
-			if (userpicTop + st::msgPhotoSize > _visibleTop) {
+			if (rect::bottom(geometry) > _visibleTop) {
 				if (const auto from = view->data()->displayFrom()) {
 					if (from == peer) {
-						rtlupdate(
-							st::historyPhotoLeft,
-							userpicTop,
-							st::msgPhotoSize,
-							st::msgPhotoSize);
+						rtlupdate(geometry);
 					}
 				}
 			}
@@ -4672,14 +4720,21 @@ void ListWidget::setupHighlightedMenuShortcut() {
 	}, lifetime());
 	Shortcuts::Requests(
 	) | rpl::on_next([=](not_null<Shortcuts::Request*> request) {
-		if (const auto id = _highlighter.highlightedId(); id
-			&& isVisible()
-			&& window()->isActiveWindow()
-			&& controllerOrNull()
-			&& !controller()->isLayerShown()
+		if (!isVisible()
+			|| !window()->isActiveWindow()
+			|| !controllerOrNull()
+			|| controller()->isLayerShown()) {
+			return;
+		}
+		const auto highlighted = _highlighter.highlightedId();
+		const auto id = highlighted
+			? highlighted
+			: controller()->activeChatEntryCurrent().fullId;
+		if (id
+			&& (highlighted || viewForItem(id))
 			&& request->check(
 				Shortcuts::Command::ShowHighlightedMessageMenu,
-				2)) {
+				highlighted ? 2 : 1)) {
 			request->handle([=] {
 				if (const auto view = viewForItem(id)) {
 					showHighlightedMenu(view);
@@ -4692,6 +4747,16 @@ void ListWidget::setupHighlightedMenuShortcut() {
 }
 
 void ListWidget::showHighlightedMenu(not_null<Element*> view) {
+	if (view->isHiddenByGroup()) {
+		const auto group = session().data().groups().find(view->data());
+		const auto leader = group
+			? viewForItem(group->items.front())
+			: nullptr;
+		if (!leader) {
+			return;
+		}
+		view = leader;
+	}
 	const auto local = view->countGeometry().translated(0, itemTop(view));
 	if (!visibleRegion().intersects(local)) {
 		return;
@@ -5635,6 +5700,17 @@ void ListWidget::mouseActionStart(
 	}
 }
 
+StateRequest ListWidget::rowTextStateRequest() const {
+	auto result = StateRequest();
+	if (_mouseAction == MouseAction::Selecting) {
+		result.flags |= Ui::Text::StateRequest::Flag::LookupSymbol;
+	}
+	if (base::IsAltPressed()) {
+		result.flags &= ~Ui::Text::StateRequest::Flag::LookupLink;
+	}
+	return result;
+}
+
 Reactions::ButtonParameters ListWidget::reactionButtonParameters(
 		not_null<const Element*> view,
 		QPoint position,
@@ -5869,8 +5945,16 @@ void ListWidget::mouseActionUpdate() {
 	}
 	_widgetSelection->update();
 
+	auto underParameters = Reactions::ButtonParameters();
+	const auto underButton = stateUnderReactionButton(
+		point,
+		&underParameters);
+	const auto textWins = underButton.state.overMessageText
+		&& (underButton.state.link
+			|| !(underButton.request->flags
+				& Ui::Text::StateRequest::Flag::LookupLink));
 	const auto reactionState = _reactionsManager
-		? _reactionsManager->buttonTextState(point)
+		? _reactionsManager->buttonTextState(point, textWins)
 		: TextState();
 	const auto reactionItem = session().data().message(reactionState.itemId);
 	const auto reactionView = viewForItem(reactionItem);
@@ -5891,6 +5975,8 @@ void ListWidget::mouseActionUpdate() {
 		? replyBtnView
 		: aboutView
 		? aboutView
+		: underButton.view
+		? *underButton.view
 		: strictFindItemByY(point.y());
 	const auto item = view ? view->data().get() : nullptr;
 	const auto itemPoint = mapPointToItem(point, view);
@@ -5907,12 +5993,20 @@ void ListWidget::mouseActionUpdate() {
 		repaintItem(_overElement);
 	}
 	if (_reactionsManager) {
-		_reactionsManager->updateButton(view
+		const auto calculated = view
+			&& (underButton.view == view)
+			&& view->bubbleless()
+			&& !reactionState.itemId;
+		auto parameters = calculated
+			? underParameters
+			: view
 			? reactionButtonParameters(
 				view,
 				itemPoint,
 				reactionState)
-			: Reactions::ButtonParameters());
+			: Reactions::ButtonParameters();
+		parameters.textWins = textWins;
+		_reactionsManager->updateButton(parameters);
 	}
 	if (_replyButtonManager) {
 		_replyButtonManager->updateButton(view
@@ -5954,14 +6048,9 @@ void ListWidget::mouseActionUpdate() {
 				_mouseAction = MouseAction::Selecting;
 			}
 		}
-		StateRequest request;
-		if (_mouseAction == MouseAction::Selecting) {
-			request.flags |= Ui::Text::StateRequest::Flag::LookupSymbol;
-		} else {
+		const auto request = rowTextStateRequest();
+		if (_mouseAction != MouseAction::Selecting) {
 			inTextSelection = false;
-		}
-		if (base::IsAltPressed()) {
-			request.flags &= ~Ui::Text::StateRequest::Flag::LookupLink;
 		}
 
 		const auto dateHeight = st::msgServicePadding.bottom()
@@ -6029,6 +6118,9 @@ void ListWidget::mouseActionUpdate() {
 				if (barTop <= point.y()) {
 					auto barWidth = 0;
 					if (const auto bar = view->Get<ForumThreadBar>()) {
+						if (bar->thread.get() == view->history()) {
+							return false;
+						}
 						barWidth = bar->width;
 					} else {
 						barWidth = _forumThreadBarWidth;
@@ -6065,31 +6157,43 @@ void ListWidget::mouseActionUpdate() {
 			});
 		}
 		if (!dragState.link) {
-			dragState = view->textState(itemPoint, request);
+			const auto resolved = underButton.request
+				&& (underButton.view == view)
+				&& (underButton.request->flags == request.flags);
+			dragState = resolved
+				? underButton.state
+				: view->textState(itemPoint, request);
 			_overItemExact = session().data().message(dragState.itemId);
 			lnkhost = view;
-			if (!dragState.link
-				&& itemPoint.x() >= st::historyPhotoLeft
-				&& itemPoint.x() < st::historyPhotoLeft + st::msgPhotoSize) {
-				if (view->hasFromPhoto()) {
-					enumerateUserpics([&](not_null<Element*> view, int userpicTop) {
-						// stop enumeration if the userpic is below our point
-						if (userpicTop > point.y()) {
-							return false;
-						}
-
-						// stop enumeration if we've found a userpic under the cursor
-						if (point.y() >= userpicTop && point.y() < userpicTop + st::msgPhotoSize) {
-							dragState = TextState(nullptr, view->fromPhotoLink());
-							dragState.cursor = CursorState::FromPhoto;
-							dragStateUserpicItemId = view->data()->fullId();
-							_overItemExact = nullptr;
-							lnkhost = view;
-							return false;
-						}
-						return true;
-					});
+			const auto overUserpic = [&](not_null<Element*> view) {
+				dragState = TextState(nullptr, view->fromPhotoLink());
+				dragState.cursor = CursorState::FromPhoto;
+				dragStateUserpicItemId = view->data()->fullId();
+				_overItemExact = nullptr;
+				lnkhost = view;
+			};
+			if (!dragState.link && view->bubbleless()) {
+				if (view->hasPlainNameLine()
+					&& view->plainUserpicGeometry().contains(itemPoint)) {
+					overUserpic(view);
 				}
+			} else if (!dragState.link
+				&& itemPoint.x() >= st::historyPhotoLeft
+				&& itemPoint.x() < st::historyPhotoLeft + st::msgPhotoSize
+				&& view->hasFromPhoto()) {
+				enumerateUserpics([&](not_null<Element*> view, QRect geometry) {
+					// stop enumeration if the userpic is below our point
+					if (geometry.y() > point.y()) {
+						return false;
+					}
+
+					// stop enumeration if we've found a userpic under the cursor
+					if (geometry.contains(itemPoint.x(), point.y())) {
+						overUserpic(view);
+						return false;
+					}
+					return true;
+				});
 			}
 		}
 	}
@@ -6329,6 +6433,9 @@ AboutView *ListWidget::aboutView() const {
 }
 
 int ListWidget::countBottomPadding() const {
+	if (_botThreadButton) {
+		return st::historyPaddingBottom + _botThreadButton->reservedHeight();
+	}
 	const auto about = aboutView();
 	return (about && about->view() && !about->aboveHistory())
 		? std::max(st::historyPaddingBottom, about->height)
@@ -6349,6 +6456,12 @@ int ListWidget::countItemsTop() const {
 }
 
 void ListWidget::setItemsTop(int top) {
+	if (_botThreadButton) {
+		_botThreadButton->place(
+			_itemsWidth,
+			top + _itemsHeight + _itemsRevealHeight + collapseGapsTotal(),
+			_isChatWide);
+	}
 	if (_itemsTop != top) {
 		if (_thanosController) {
 			_thanosController->shiftGaps(top - _itemsTop);
@@ -6490,7 +6603,9 @@ void ListWidget::refreshAttachmentsAtIndex(int index) {
 	Expects(index >= 0 && index < _items.size());
 
 	const auto from = [&] {
-		if (index > 0) {
+		if (_bubblelessIncoming) {
+			return refreshPlainRunStart(index);
+		} else if (index > 0) {
 			for (auto i = index - 1; i != 0; --i) {
 				if (!_items[i]->isHidden()) {
 					return i;
@@ -6501,12 +6616,12 @@ void ListWidget::refreshAttachmentsAtIndex(int index) {
 	}();
 	const auto till = [&] {
 		const auto count = int(_items.size());
-		for (auto i = index + 1; i != count; ++i) {
+		for (auto i = std::max(from, index) + 1; i < count; ++i) {
 			if (!_items[i]->isHidden()) {
 				return i + 1;
 			}
 		}
-		return index + 1;
+		return count;
 	}();
 	refreshAttachmentsFromTill(from, till);
 }
@@ -6531,9 +6646,12 @@ void ListWidget::refreshAttachmentsFromTill(int from, int till) {
 		}
 		return nullptr;
 	};
+	const auto count = int(_items.size());
 	auto view = _items[from].get();
 	view->refreshForumThreadBar(previousShown(), showBars);
-	for (auto i = from + 1; i != till; ++i) {
+	auto run = startPlainRun(view);
+	auto i = from + 1;
+	for (; i != count && (i < till || run.mayMove); ++i) {
 		const auto next = _items[i].get();
 		if (next->isHidden()) {
 			next->refreshForumThreadBar(nullptr, showBars);
@@ -6545,14 +6663,18 @@ void ListWidget::refreshAttachmentsFromTill(int from, int till) {
 			next->setDisplayDate(!hidesDates
 				&& (nextDate.date() != viewDate.date()
 					|| view->data()->hideDisplayDate()));
-			auto attached = next->computeIsAttachToPrevious(view);
+			const auto attached = continuePlainRun(
+				run,
+				view,
+				next,
+				next->computeIsAttachToPrevious(view));
 			next->setAttachToPrevious(attached, view);
 			view->setAttachToNext(attached, next);
 			view = next;
 		}
 	}
-	if (till == int(_items.size())) {
-		_items.back()->setAttachToNext(false);
+	if (i == count) {
+		view->setAttachToNext(false);
 	}
 }
 
@@ -6793,6 +6915,10 @@ auto ListWidget::replyToMessageRequested() const
 void ListWidget::replyToMessageRequestNotify(
 		FullReplyTo to,
 		bool forceAnotherChat) {
+	const auto item = session().data().message(to.messageId);
+	if (item && IsAnchoredEphemeral(item)) {
+		return;
+	}
 	if (!to.quote.empty() || to.richQuote) {
 		clearTextSelection();
 	}
@@ -6821,8 +6947,7 @@ void ListWidget::replyNextMessage(FullMsgId fullId, bool next) {
 	const auto reply = [&](Element *view) {
 		if (view) {
 			const auto newFullId = view->data()->fullId();
-			if (!view->data()->isRegular()
-				&& !CanReplyToEphemeral(view->data())) {
+			if (!CanReplyToItem(view->data())) {
 				return replyNextMessage(newFullId, next);
 			}
 			replyToMessageRequestNotify({ newFullId });

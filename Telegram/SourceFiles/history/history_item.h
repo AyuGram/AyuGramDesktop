@@ -101,6 +101,7 @@ struct HistoryItemCommonFields {
 	EffectId effectId = 0;
 	HistoryMessageMarkupData markup;
 	HistoryMessageSuggestInfo suggest;
+	HistoryTranscription transcription;
 	bool ignoreForwardFrom = false;
 	bool ignoreForwardCaptions = false;
 	bool mediaSpoiler = false;
@@ -539,6 +540,11 @@ public:
 		Data::PaidReactionSend send,
 		bool success);
 	void updateReactionsUnknown();
+	[[nodiscard]] auto reactionParticipantsHandler(
+		const Data::ReactionId &filter)
+		-> Fn<void(const MTPDmessages_messageReactionsList&)>;
+	[[nodiscard]] auto reactionParticipants(const Data::ReactionId &id) const
+		-> const std::vector<not_null<PeerData*>> &;
 	[[nodiscard]] auto reactions() const
 		-> const std::vector<Data::MessageReaction> &;
 	[[nodiscard]] auto reactionsWithLocal() const
@@ -716,6 +722,9 @@ private:
 		const TextWithEntities &textWithEntities) const;
 	void detectTextLinks(const TextWithEntities &textWithEntities);
 	void setTextValue(TextWithEntities text, bool force = false);
+	void setTextOrTranscription(
+		TextWithEntities text,
+		HistoryTranscription transcription);
 	[[nodiscard]] bool isTooOldForEdit(TimeId now) const;
 
 	[[nodiscard]] bool checkDiscussionLink(ChannelId id) const;
@@ -723,7 +732,8 @@ private:
 		const TextWithEntities &textWithEntities,
 		const MTPMessageMedia *media,
 		std::shared_ptr<const Iv::RichPage> richPage,
-		std::shared_ptr<const Iv::RichPage> preservedFullPage = nullptr);
+		std::shared_ptr<const Iv::RichPage> preservedFullPage = nullptr,
+		HistoryTranscription transcription = {});
 
 	void setReplyMarkup(
 		HistoryMessageMarkupData &&markup,

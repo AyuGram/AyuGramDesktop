@@ -28,6 +28,7 @@ struct SessionsList;
 struct DialogsInfo;
 struct DialogInfo;
 struct MessagesSlice;
+struct MessagePage;
 struct Message;
 struct Story;
 struct FileOrigin;
@@ -50,9 +51,6 @@ public:
 	rpl::producer<Output::Result> ioErrors() const;
 
 	struct StartInfo {
-		int userpicsCount = 0;
-		int storiesCount = 0;
-		int profileMusicCount = 0;
 		int dialogsCount = 0;
 	};
 	void startExport(
@@ -76,6 +74,7 @@ public:
 		int itemIndex = 0;
 		int64 ready = 0;
 		int64 total = 0;
+		bool messagesCountUnknown = false;
 	};
 	void requestUserpics(
 		FnMut<bool(Data::UserpicsInfo&&)> start,
@@ -139,12 +138,13 @@ private:
 	struct AbstractMessagesProcess;
 	struct ChatProcess;
 	struct TopicProcess;
+	enum class MessageDateLimits {
+		Ignore,
+		Apply,
+	};
 
 	void startMainSession(FnMut<void()> done);
 	void sendNextStartRequest();
-	void requestUserpicsCount();
-	void requestStoriesCount();
-	void requestProfileMusicCount();
 	void requestSplitRanges();
 	void requestDialogsCount();
 	void requestLeftChannelsCount();
@@ -208,18 +208,25 @@ private:
 		std::vector<Data::DialogInfo> &&from,
 		int splitIndex);
 
-	void requestMessagesCount(int localSplitIndex);
-	void requestMessagesCountFromDate(int localSplitIndex, int count);
-	void checkFirstMessageDate(int localSplitIndex, int count);
-	void messagesCountLoaded(int localSplitIndex, int count);
+	void requestMessagesCount(int index);
+	void countMessages(
+		int index,
+		const Data::MessagePage &page,
+		Fn<void(int)> done);
+	[[nodiscard]] bool startChat();
 	void requestMessagesSlice();
+	void consumeMessagesSlice(
+		const MTPmessages_Messages &result,
+		const Data::MessagePage &page);
 	void requestChatMessages(
 		int splitIndex,
 		int offsetId,
 		int offsetDate,
 		int addOffset,
 		int limit,
-		FnMut<void(MTPmessages_Messages&&)> done);
+		MessageDateLimits dateLimits,
+		FnMut<void(MTPmessages_Messages&&)> done,
+		Fn<void()> onProbeFailure = {});
 	void startMessagesSlice(Data::MessagesSlice &&slice);
 	void resumeMessagesSlice();
 	void hydrateMessageDone(
@@ -240,8 +247,7 @@ private:
 		Data::Message &message);
 	void loadNextMessageFile();
 	[[nodiscard]] std::optional<QByteArray> getCustomEmoji(
-		Data::Message &message,
-		QByteArray &data);
+		const QByteArray &data);
 	bool messageCustomEmojiReady(Data::Message &message);
 	bool loadMessageFileProgress(int index, FileProgress value);
 	void loadMessageFileDone(

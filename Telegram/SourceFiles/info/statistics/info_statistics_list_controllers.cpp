@@ -203,7 +203,9 @@ Data::RecentPostId PeerListRowWithFullId::contextId() const {
 	return _contextId;
 }
 
-class MembersController final : public PeerListController {
+class MembersController final
+	: public PeerListController
+	, public base::has_weak_ptr {
 public:
 	MembersController(MembersDescriptor d);
 
@@ -295,12 +297,12 @@ void MembersController::loadMoreRows() {
 }
 
 void MembersController::rowClicked(not_null<PeerListRow*> row) {
-	crl::on_main([=, peer = row->peer()] {
-		_showPeerInfo(peer);
-	});
+	crl::on_main(this, [=, peer = row->peer()] { _showPeerInfo(peer); });
 }
 
-class PublicForwardsController final : public PeerListController {
+class PublicForwardsController final
+	: public PeerListController
+	, public base::has_weak_ptr {
 public:
 	explicit PublicForwardsController(PublicForwardsDescriptor d);
 
@@ -373,7 +375,8 @@ void PublicForwardsController::applySlice(
 
 void PublicForwardsController::rowClicked(not_null<PeerListRow*> row) {
 	const auto rowWithId = static_cast<PeerListRowWithFullId*>(row.get());
-	crl::on_main([=, id = rowWithId->contextId()] { _requestShow(id); });
+	const auto id = rowWithId->contextId();
+	crl::on_main(this, [=] { _requestShow(id); });
 }
 
 base::unique_qptr<Ui::PopupMenu> PublicForwardsController::rowContextMenu(
@@ -1241,6 +1244,7 @@ private:
 
 	rpl::variable<bool> _allLoaded = false;
 	rpl::variable<int> _loadedCount = 0;
+	rpl::variable<bool> _loadFailed = false;
 	bool _requesting = false;
 
 };
@@ -1305,8 +1309,15 @@ bool CreditsController::skipRequest() const {
 void CreditsController::requestNext(int limit) {
 	_requesting = true;
 	const auto done = [=](const Data::CreditsStatusSlice &s) {
+		_loadFailed = !s.allLoaded
+			&& s.list.empty()
+			&& s.subscriptions.empty()
+			&& s.token.isEmpty()
+			&& s.tokenSubscriptions.isEmpty();
 		_requesting = false;
-		applySlice(s);
+		if (!_loadFailed.current()) {
+			applySlice(s);
+		}
 	};
 	if (_subscription) {
 		return _api.requestSubscriptions(_apiToken, done);
@@ -1322,6 +1333,7 @@ void CreditsController::prepare() {
 void CreditsController::loadMoreRows() {
 	if (_subscription
 		|| skipRequest()
+		|| _loadFailed.current()
 		|| _loadedCount.current() >= kCreditsAutoLoadThreshold) {
 		return;
 	}
@@ -1407,9 +1419,10 @@ rpl::producer<bool> CreditsController::showMoreShownValue() const {
 	}
 	return rpl::combine(
 		_allLoaded.value(),
-		_loadedCount.value()
-	) | rpl::map([](bool allLoaded, int count) {
-		return !allLoaded && (count >= kCreditsAutoLoadThreshold);
+		_loadedCount.value(),
+		_loadFailed.value()
+	) | rpl::map([](bool allLoaded, int count, bool failed) {
+		return !allLoaded && (failed || count >= kCreditsAutoLoadThreshold);
 	});
 }
 

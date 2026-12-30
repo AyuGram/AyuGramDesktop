@@ -9,15 +9,17 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "base/platform/base_platform_info.h"
 #include "base/platform/base_platform_process.h"
+#include "base/call_delayed.h"
 #include "base/invoke_queued.h"
 #include "base/options.h"
 #include "chat_helpers/stickers_emoji_image_loader.h"
+#include "core/cli/cli_output.h"
+#include "core/control/external_control.h"
 #include "core/application.h"
 #include "core/core_syntax_highlighting.h"
 #include "core/crash_report_window.h"
 #include "core/crash_reports.h"
 #include "core/deadlock_detector.h"
-#include "core/external_control.h"
 #include "core/launcher.h"
 #include "core/local_url_handlers.h"
 #include "core/update_checker.h"
@@ -36,10 +38,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtGui/QScreen>
 #include <QtGui/QSessionManager>
 
+#ifndef DESKTOP_APP_DISABLE_PRIVATE_QT_API
+#include <private/qdnd_p.h>
+#endif // !DESKTOP_APP_DISABLE_PRIVATE_QT_API
+
 namespace Core {
 namespace {
-
-constexpr auto kLocalClientBufferLimit = 1024 * 1024;
 
 base::options::toggle OptionDeadlockDetector({
 	.id = kOptionDeadlockDetector,
@@ -47,60 +51,8 @@ base::options::toggle OptionDeadlockDetector({
 	.description = "Check once every 30 seconds that main thread is still responsive.",
 });
 
-constexpr auto kCleanupIpcTimeout = 10 * crl::time(1000);
+constexpr auto kIpcTimeout = 10 * crl::time(1000);
 constexpr auto kCleanupQuitTimeout = 30 * crl::time(1000);
-
-[[nodiscard]] QChar HexDigit(ushort value) {
-	value &= 0x000F;
-	return QChar::fromLatin1((value >= 10) ? ('a' + (value - 10)) : ('0' + value));
-}
-
-[[nodiscard]] ushort HexDigitValue(QChar ch) {
-	const auto code = ch.unicode();
-	return ((code >= uchar('a'))
-		? (code - uchar('a') + 10)
-		: (code - uchar('0'))) & 0x000F;
-}
-
-[[nodiscard]] QString EscapeTo7bit(const QString &value) {
-	auto result = QString();
-	result.reserve(value.size() * 2);
-	for (const auto ch : value) {
-		const auto code = ch.unicode();
-		if (code < 32
-			|| code > 127
-			|| ch == QChar('%')
-			|| ch == QChar(';')) {
-			result.append('%');
-			result.append(HexDigit(code >> 12));
-			result.append(HexDigit(code >> 8));
-			result.append(HexDigit(code >> 4));
-			result.append(HexDigit(code));
-		} else {
-			result.append(ch);
-		}
-	}
-	return result;
-}
-
-[[nodiscard]] QString EscapeFrom7bit(const QString &value) {
-	auto result = QString();
-	result.reserve(value.size());
-	for (auto i = 0; i != value.size(); ++i) {
-		const auto ch = value.at(i);
-		if (ch == QChar('%') && (i + 4 < value.size())) {
-			result.append(QChar(ushort(
-				(HexDigitValue(value.at(i + 1)) << 12)
-				| (HexDigitValue(value.at(i + 2)) << 8)
-				| (HexDigitValue(value.at(i + 3)) << 4)
-				| HexDigitValue(value.at(i + 4)))));
-			i += 4;
-		} else {
-			result.append(ch);
-		}
-	}
-	return result;
-}
 
 [[nodiscard]] bool IsHelperExitPrevent() {
 	const auto retry = Sandbox::QuitWhenStarted;
@@ -114,6 +66,16 @@ constexpr auto kCleanupQuitTimeout = 30 * crl::time(1000);
 
 const char kOptionDeadlockDetector[] = "deadlock-detector";
 
+QString Cli::ServerName(const QString &directory, QLocalSocket &socket) {
+#if defined Q_OS_LINUX && QT_VERSION >= QT_VERSION_CHECK(6, 2, 0)
+	socket.setSocketOptions(QLocalSocket::AbstractNamespaceOption);
+#endif // Q_OS_LINUX && Qt >= 6.2.0
+	const auto path = QFile::encodeName(QDir(directory).absolutePath());
+	char hash[33] = {};
+	hashMd5Hex(path.constData(), path.size(), hash);
+	return Platform::SingleInstanceLocalServerName(hash);
+}
+
 bool Sandbox::QuitOnStartRequested = false;
 
 Sandbox::Sandbox(int &argc, char **argv)
@@ -124,22 +86,21 @@ Sandbox::Sandbox(int &argc, char **argv)
 #endif // Q_OS_MACOS
 }
 
-int Sandbox::start() {
-	{
-		const auto d = QFile::encodeName(QDir(cWorkingDir()).absolutePath());
-		char h[33] = { 0 };
-		hashMd5Hex(d.constData(), d.size(), h);
-		_localServerName = Platform::SingleInstanceLocalServerName(h);
-	}
+int Sandbox::start(Cli::Activation activation) {
+	_activation = std::move(activation);
+	_localSocket.setReadBufferSize(Cli::kMaxReplySize);
+	_localServerName = Cli::ServerName(cWorkingDir(), _localSocket);
 
-	if (cLaunchMode() == LaunchModeCleanup) {
+	const auto &launch = Launcher::Instance().launchRequest();
+	if (std::holds_alternative<Cli::Cleanup>(launch.action)) {
 		const auto result = stopRunningInstance();
 		psCleanup();
 		closeApplication();
 		return result;
 	}
 
-	if (!Core::UpdaterDisabled()) {
+	const auto quit = std::holds_alternative<Cli::Quit>(launch.action);
+	if (!Core::UpdaterDisabled() && !quit) {
 		_updateChecker = std::make_unique<Core::UpdateChecker>();
 	}
 
@@ -168,21 +129,23 @@ int Sandbox::start() {
 
 #if defined Q_OS_LINUX && QT_VERSION >= QT_VERSION_CHECK(6, 2, 0)
 	_localServer.setSocketOptions(QLocalServer::AbstractNamespaceOption);
-	_localSocket.setSocketOptions(QLocalSocket::AbstractNamespaceOption);
 #endif // Q_OS_LINUX && Qt >= 6.2.0
 
 	connect(
 		&_localSocket,
 		&QLocalSocket::connected,
-		[=] { socketConnected(); });
+		[=] { sendLaunchRequest(); });
 	connect(
 		&_localSocket,
 		&QLocalSocket::disconnected,
-		[=] { socketDisconnected(); });
+		[=] {
+			finishForwarding(
+				u"Running instance disconnected without a reply."_q);
+		});
 	connect(
 		&_localSocket,
 		&QLocalSocket::errorOccurred,
-		[=](QLocalSocket::LocalSocketError error) { socketError(error); });
+		[=] { socketError(); });
 	connect(
 		&_localSocket,
 		&QLocalSocket::bytesWritten,
@@ -214,16 +177,17 @@ int Sandbox::start() {
 
 	if (QuitOnStartRequested) {
 		closeApplication();
-		return 0;
+		return _forwardingError;
 	}
 	_started = true;
-	return exec();
+	const auto result = exec();
+	return _forwardingError ? _forwardingError : result;
 }
 
 int Sandbox::stopRunningInstance() {
 	LOG(("Cleanup: connecting to %1...").arg(_localServerName));
 	_localSocket.connectToServer(_localServerName);
-	if (!_localSocket.waitForConnected(int(kCleanupIpcTimeout))) {
+	if (!_localSocket.waitForConnected(int(kIpcTimeout))) {
 		if (_localSocket.error() == QLocalSocket::ServerNotFoundError) {
 			LOG(("Cleanup: no running instance found."));
 			return 0;
@@ -236,27 +200,30 @@ int Sandbox::stopRunningInstance() {
 		return 1;
 	}
 	_localSocket.write("CMD:quit;");
-	if (!_localSocket.waitForBytesWritten(int(kCleanupIpcTimeout))) {
+	if (!_localSocket.waitForBytesWritten(int(kIpcTimeout))) {
 		LOG(("Cleanup: could not send the quit command."));
 		return 1;
 	}
 	auto response = QByteArray();
-	const auto deadline = crl::now() + kCleanupIpcTimeout;
-	while (!response.contains(';')) {
+	auto result = Cli::ReplyResult();
+	const auto deadline = crl::now() + kIpcTimeout;
+	while (std::holds_alternative<Cli::Incomplete>(result)) {
 		const auto timeout = deadline - crl::now();
-		if (timeout <= 0 || !_localSocket.waitForReadyRead(int(timeout))) {
+		if (timeout <= 0
+			|| (!_localSocket.bytesAvailable()
+				&& !_localSocket.waitForReadyRead(int(timeout)))) {
 			LOG(("Cleanup: no response to the quit command."));
 			return 1;
 		}
 		response.append(_localSocket.readAll());
+		result = Cli::DecodeReply(response);
 	}
-	const auto match = QRegularExpression(u"RES:(\\d+)_(\\d+);"_q).match(
-		QString::fromLatin1(response));
-	if (!match.hasMatch()) {
+	const auto reply = std::get_if<Cli::Reply>(&result);
+	if (!reply) {
 		LOG(("Cleanup: bad response to the quit command."));
 		return 1;
 	}
-	const auto processId = match.capturedView(1).toULongLong();
+	const auto processId = reply->processId;
 	LOG(("Cleanup: waiting for process %1 to quit...").arg(processId));
 	if (!Platform::WaitForProcessExit(processId, kCleanupQuitTimeout)) {
 		LOG(("Cleanup: the process did not quit in time."));
@@ -299,12 +266,14 @@ void Sandbox::launchApplication() {
 			using DeadlockDetector::PingThread;
 			// The test agent always wants a stuck main thread to crash with a
 			// report instead of hanging silently, so force it on for -testagent.
-			_deadlockDetector = (OptionDeadlockDetector.value() || cTestAgent())
+			const auto &launch = Launcher::Instance().launchRequest();
+			_deadlockDetector = (OptionDeadlockDetector.value()
+				|| launch.options.testAgent)
 				? std::make_unique<PingThread>(this)
 				: nullptr;
 		}, _lifetime);
 
-		_application = std::make_unique<Application>();
+		_application = std::make_unique<Application>(_activation);
 
 		// Ideally this should go to constructor.
 		// But we want to catch all native events and Application installs
@@ -383,33 +352,58 @@ bool Sandbox::event(QEvent *e) {
 	return QApplication::event(e);
 }
 
-void Sandbox::socketConnected() {
+void Sandbox::socketError() {
+	if (Quitting()) {
+		return;
+	} else if (_forwarding == Forwarding::Connecting) {
+		_forwarding = Forwarding::Done;
+		const auto &launch = Launcher::Instance().launchRequest();
+		if (std::holds_alternative<Cli::Quit>(launch.action)) {
+			return Quit();
+		}
+		return startPrimary();
+	}
+	finishForwarding(u"Could not deliver the launch request."_q);
+}
+
+void Sandbox::finishForwarding(const QString &error) {
+	if (Quitting() || _forwarding != Forwarding::WaitingReply) {
+		return;
+	}
+	_forwarding = Forwarding::Done;
+	if (!error.isEmpty()) {
+		LOG(("Sandbox Error: %1").arg(error));
+		_forwardingError = Cli::PrintFailure(error);
+	}
+	Quit();
+}
+
+void Sandbox::sendLaunchRequest() {
+	if (Quitting() || _forwarding != Forwarding::Connecting) {
+		return;
+	}
+	_forwarding = Forwarding::WaitingReply;
 	if (!Platform::LocalSocketPeerAllowed(_localSocket.socketDescriptor())) {
-		LOG(("Socket %1 has an untrusted peer, quitting..."
-			).arg(_localServerName));
-		_localSocket.disconnectFromServer();
-		return Quit();
-	}
-	LOG(("Socket connected, this is not the first application instance, sending show command..."));
-	_secondInstance = true;
-
-	QString commands;
-	if (qEnvironmentVariableIsSet("XDG_ACTIVATION_TOKEN")) {
-		commands += u"XDG_ACTIVATION_TOKEN:"_q + qgetenv("XDG_ACTIVATION_TOKEN").toBase64() + ';';
-	}
-	for (const auto &url : cRefStartUrls()) {
-		commands += u"OPEN:"_q
-			+ EscapeTo7bit(url.toString(QUrl::FullyEncoded))
-			+ ';';
-	}
-	if (cQuit()) {
-		commands += u"CMD:quit;"_q;
-	} else if (cRefStartUrls().isEmpty()) {
-		commands += u"CMD:show;"_q;
+		return finishForwarding(u"Untrusted local application instance."_q);
 	}
 
-	DEBUG_LOG(("Sandbox Info: writing commands %1").arg(commands));
-	_localSocket.write(commands.toLatin1());
+	const auto request = Cli::EncodeRequest(
+		Launcher::Instance().launchRequest(),
+		_activation,
+		qgetenv("XDG_ACTIVATION_TOKEN"));
+	if (!request) {
+		return finishForwarding(u"Too much data for one launch request."_q);
+	} else if (request->isEmpty()) {
+		return finishForwarding();
+	}
+	DEBUG_LOG(("Sandbox Info: sending launch request."));
+	if (_localSocket.write(*request) != request->size()) {
+		return finishForwarding(u"Could not send the launch request."_q);
+	}
+	base::call_delayed(
+		kIpcTimeout,
+		this,
+		[=] { finishForwarding(u"Running instance did not respond."_q); });
 }
 
 void Sandbox::socketWritten(qint64/* bytes*/) {
@@ -420,40 +414,32 @@ void Sandbox::socketWritten(qint64/* bytes*/) {
 	if (_localSocket.bytesToWrite()) {
 		return;
 	}
-	LOG(("Show command written, waiting response..."));
+	LOG(("Launch request sent, waiting for a response..."));
 }
 
 void Sandbox::socketReading() {
-	if (_localSocket.state() != QLocalSocket::ConnectedState) {
-		LOG(("Socket is not connected %1").arg(_localSocket.state()));
+	if (Quitting() || _forwarding != Forwarding::WaitingReply) {
 		return;
 	}
 	_localSocketReadData.append(_localSocket.readAll());
-	const auto m = QRegularExpression(u"RES:(\\d+)_(\\d+);"_q).match(
-		_localSocketReadData);
-	if (!m.hasMatch()) {
-		return;
+	const auto result = Cli::DecodeReply(_localSocketReadData);
+	if (const auto reply = std::get_if<Cli::Reply>(&result)) {
+		_forwarding = Forwarding::Done;
+		if (reply->windowId) {
+			Platform::ActivateOtherProcess(reply->processId, reply->windowId);
+		}
+		LOG(("Launch response received, processId = %1, windowId = %2")
+			.arg(reply->processId)
+			.arg(reply->windowId));
+		Quit();
+	} else if (std::holds_alternative<Cli::Invalid>(result)) {
+		finishForwarding(u"Invalid reply from the running instance."_q);
 	}
-	const auto processId = m.capturedView(1).toULongLong();
-	const auto windowId = m.capturedView(2).toULongLong();
-	if (windowId) {
-		Platform::ActivateOtherProcess(processId, windowId);
-	}
-	LOG(("Show command response received, processId = %1, windowId = %2, "
-		"activating and quitting..."
-		).arg(processId
-		).arg(windowId));
-	return Quit();
 }
 
-void Sandbox::socketError(QLocalSocket::LocalSocketError e) {
-	if (Quitting()) return;
-
-	if (_secondInstance) {
-		LOG(("Could not write show command, error %1, quitting...").arg(e));
-		return Quit();
-	}
-
+void Sandbox::startPrimary() {
+	const auto &launch = Launcher::Instance().launchRequest();
+	const auto e = _localSocket.error();
 	if (e == QLocalSocket::ServerNotFoundError) {
 		LOG(("This is the only instance of Telegram, starting server and app..."));
 	} else {
@@ -472,14 +458,10 @@ void Sandbox::socketError(QLocalSocket::LocalSocketError e) {
 #endif // !Q_OS_WINRT
 
 	if (!Core::UpdaterDisabled()
-		&& !cNoStartUpdate()
+		&& !launch.options.noUpdate
 		&& Core::checkReadyUpdate()) {
 		cSetRestartingUpdate(true);
 		DEBUG_LOG(("Sandbox Info: installing update instead of starting app..."));
-		return Quit();
-	}
-
-	if (cQuit()) {
 		return Quit();
 	}
 
@@ -526,13 +508,6 @@ void Sandbox::singleInstanceChecked() {
 	});
 }
 
-void Sandbox::socketDisconnected() {
-	if (_secondInstance) {
-		DEBUG_LOG(("Sandbox Error: socket disconnected before command response received, quitting..."));
-		return Quit();
-	}
-}
-
 void Sandbox::newInstanceConnected() {
 	DEBUG_LOG(("Sandbox Info: new local socket connected"));
 	for (auto client = _localServer.nextPendingConnection(); client; client = _localServer.nextPendingConnection()) {
@@ -543,156 +518,85 @@ void Sandbox::newInstanceConnected() {
 			client->deleteLater();
 			continue;
 		}
+		client->setReadBufferSize(Cli::kMaxRequestSize + 1);
 		_localClients.push_back(LocalClient{ .socket = client });
 		connect(
 			client,
 			&QLocalSocket::readyRead,
-			[=] { readClients(); });
+			this,
+			[=] { readClient(client); });
 		connect(
 			client,
 			&QLocalSocket::disconnected,
-			[=] { removeClients(); });
+			this,
+			[=] {
+				removeClients();
+				client->deleteLater();
+			});
+		if (client->bytesAvailable()) {
+			readClient(client);
+		}
 	}
 }
 
-void Sandbox::readClients() {
-	// This method can be called before Application is constructed.
-
-	// execExternal() may run a nested event loop (X11 window activation),
-	// where _localClients is changed, so iterate a copy of the sockets.
-	const auto sockets = _localClients
-		| ranges::views::transform(&LocalClient::socket)
-		| ranges::to_vector;
-	const auto findClient = [&](QLocalSocket *socket) -> LocalClient* {
-		const auto i = ranges::find(
-			_localClients,
-			socket,
-			&LocalClient::socket);
-		return (i != _localClients.end()) ? &*i : nullptr;
-	};
-	QList<QUrl> startUrls;
-	struct Reply {
-		QLocalSocket *socket = nullptr;
-		bool activationRequired = false;
-	};
-	auto replies = std::vector<Reply>();
-	for (const auto socket : sockets) {
-		const auto client = findClient(socket);
-		if (!client) {
-			continue;
-		}
-		client->buffer.append(socket->readAll());
-		if (client->buffer.size() > kLocalClientBufferLimit) {
-			LOG(("Sandbox Error: local socket client buffer overflow."));
-			client->buffer.clear();
-			socket->abort(); // emits disconnected, so client is gone now
-			continue;
-		}
-		if (client->buffer.size()) {
-			QString cmds(QString::fromLatin1(client->buffer));
-			int32 from = 0, l = cmds.length();
-			auto records = QStringList();
-			for (int32 to = cmds.indexOf(QChar(';'), from); to >= from; to = (from < l) ? cmds.indexOf(QChar(';'), from) : -1) {
-				records.push_back(cmds.mid(from, to - from));
-				from = to + 1;
-			}
-			if (from > 0) {
-				client->buffer = client->buffer.mid(from);
-			}
-			const auto externalUrlWas = client->externalUrlReceived;
-			auto hasOpen = false;
-			for (const auto &cmd : records) {
-				if (cmd.startsWith(u"OPEN:"_q)) {
-					hasOpen = true;
-					break;
-				}
-			}
-			auto urls = QList<QUrl>();
-			for (const auto &cmd : records) {
-				if (cmd.startsWith(u"CMD:"_q)) {
-					if (hasOpen) {
-						continue;
-					}
-					const auto processId = QApplication::applicationPid();
-					const auto windowId = execExternal(cmd.mid(4));
-					const auto response = u"RES:%1_%2;"_q.arg(processId).arg(windowId).toLatin1();
-					socket->write(response.data(), response.size());
-				} else if (cmd.startsWith(u"XDG_ACTIVATION_TOKEN:"_q)) {
-					qputenv("XDG_ACTIVATION_TOKEN", QByteArray::fromBase64(cmd.mid(21).toLatin1()));
-				} else if (cmd.startsWith(u"OPEN:"_q)) {
-					urls.append(EscapeFrom7bit(cmd.mid(5)).mid(0, 8192));
-				} else if (cmd.startsWith(u"CTRL:"_q)) {
-					if (hasOpen) {
-						continue;
-					}
-					const auto payload = HandleExternalControl(cmd.mid(5));
-					const auto response = QByteArray("DATA:")
-						+ payload.toBase64()
-						+ ';';
-					socket->write(response);
-				} else {
-					LOG(("Sandbox Error: unknown command %1 passed in local socket").arg(cmd));
-				}
-			}
-			// A link launch carries a single non-file url and a send-files
-			// launch carries only local paths, so a connection mixing both
-			// means the sender failed to escape the record separator and a
-			// crafted url smuggled extra records. Once such a connection
-			// shows a non-file url its local paths are dropped for good.
-			// A nested readClients() could have set the flag meanwhile.
-			const auto alive = findClient(socket);
-			auto externalUrlReceived = externalUrlWas
-				|| (alive && alive->externalUrlReceived);
-			for (const auto &url : urls) {
-				if (!url.isLocalFile()) {
-					externalUrlReceived = true;
-				}
-			}
-			if (alive) {
-				alive->externalUrlReceived = externalUrlReceived;
-			}
-			auto activationRequired = false;
-			for (const auto &url : urls) {
-				if (externalUrlReceived && url.isLocalFile()) {
-					LOG(("Sandbox Warning: local file dropped, "
-						"the same launch carries an external url: %1"
-						).arg(url.toString()));
-					continue;
-				}
-				startUrls.append(url);
-				if (!activationRequired) {
-					// WHY: without Application the passcode state is unknown.
-					activationRequired = !Core::IsAppLaunched()
-						|| StartUrlRequiresActivate(url.toString());
-				}
-			}
-			replies.push_back({ socket, activationRequired });
-		}
+void Sandbox::readClient(not_null<QLocalSocket*> socket) {
+	const auto bytes = socket->readAll();
+	const auto i = ranges::find(
+		_localClients,
+		socket.get(),
+		&LocalClient::socket);
+	if (i == _localClients.end()) {
+		return;
 	}
-	cRefStartUrls() << base::take(startUrls);
-	const auto activated = _application
-		? _application->checkStartUrlsActivating()
-		: QPointer<QWidget>();
-	auto windowId = std::optional<uint64>();
-	const auto activate = [&] {
-		if (!windowId) {
-			if (const auto window = activated.data()) {
-				windowId = Platform::ActivationWindowId(window);
-				base::Platform::ActivateThisProcessWindow(window->winId());
-			} else {
-				windowId = execExternal("show");
+	auto result = i->reader.feed(bytes);
+	if (std::holds_alternative<Cli::Invalid>(result)) {
+		LOG(("Sandbox Error: invalid launch request."));
+		socket->abort();
+		return;
+	}
+	const auto message = std::get_if<Cli::Message>(&result);
+	if (!message) {
+		return;
+	}
+	if (!message->token.isEmpty()) {
+		qputenv("XDG_ACTIVATION_TOKEN", message->token);
+	}
+
+	// Window activation may run a nested event loop and remove this client.
+	const auto guard = QPointer<QLocalSocket>(socket.get());
+	auto &action = message->action;
+	if (const auto control = std::get_if<Cli::Control>(&action)) {
+		const auto reply = [=](QByteArray payload) {
+			if (guard) {
+				guard->write("DATA:" + payload.toBase64() + ';');
 			}
+		};
+		for (const auto &command : control->commands) {
+			const auto payload = HandleExternalControl(
+				command,
+				socket,
+				(control->commands.size() == 1)
+					? reply
+					: Fn<void(QByteArray)>());
+			if (!guard || payload.isEmpty()) {
+				return;
+			}
+			reply(payload);
 		}
-		return *windowId;
-	};
-	const auto processId = QApplication::applicationPid();
-	for (const auto &reply : replies) {
-		if (!findClient(reply.socket)) {
-			continue;
-		}
-		const auto id = reply.activationRequired ? activate() : 0;
-		const auto response = u"RES:%1_%2;"_q.arg(processId).arg(id).toLatin1();
-		reply.socket->write(response.data(), response.size());
+		return;
+	}
+	auto id = uint64();
+	if (const auto activation = std::get_if<Cli::Activation>(&action)) {
+		id = applyActivation(std::move(*activation));
+	} else {
+		Quit();
+	}
+	if (guard) {
+		const auto reply = Cli::EncodeReply({
+			.processId = quint64(QApplication::applicationPid()),
+			.windowId = id,
+		});
+		socket->write(reply);
 	}
 }
 
@@ -820,6 +724,12 @@ bool Sandbox::notify(QObject *receiver, QEvent *e) {
 			Ui::WindowPaletteFor(static_cast<QWidget*>(receiver)));
 		return QApplication::notify(receiver, e);
 	}
+#ifndef DESKTOP_APP_DISABLE_PRIVATE_QT_API
+	if (e->type() == QEvent::DragEnter) {
+		// Qt keeps a bare pointer to a target destroyed without a leave.
+		QDragManager::self()->setCurrentTarget(nullptr, true);
+	}
+#endif // !DESKTOP_APP_DISABLE_PRIVATE_QT_API
 	return QApplication::notify(receiver, e);
 }
 
@@ -841,7 +751,7 @@ void Sandbox::processPostponedCalls(int level) {
 void Sandbox::drainPostponedCalls() {
 	Expects(QThread::currentThreadId() == _mainThreadId);
 
-	if (!cTestAgent()) {
+	if (!Launcher::Instance().launchRequest().options.testAgent) {
 		return;
 	}
 	const auto wasDeferred = std::exchange(_postponedCallsDeferred, true);
@@ -858,7 +768,7 @@ void Sandbox::drainPostponedCalls() {
 void Sandbox::setPostponedCallsDeferred(bool deferred) {
 	Expects(QThread::currentThreadId() == _mainThreadId);
 
-	if (!cTestAgent()) {
+	if (!Launcher::Instance().launchRequest().options.testAgent) {
 		return;
 	}
 	_postponedCallsDeferred = deferred;
@@ -899,19 +809,39 @@ void Sandbox::closeApplication() {
 	_updateChecker = nullptr;
 }
 
-uint64 Sandbox::execExternal(const QString &cmd) {
-	DEBUG_LOG(("Sandbox Info: executing external command '%1'").arg(cmd));
-	if (cmd == "show") {
-		if (Core::IsAppLaunched() && Core::App().activePrimaryWindow()) {
-			const auto window = Core::App().activePrimaryWindow();
-			window->activate();
-			return Platform::ActivationWindowId(window->widget());
-		} else if (const auto window = PreLaunchWindow::instance()) {
-			window->activate();
-			return Platform::ActivationWindowId(window);
+uint64 Sandbox::applyActivation(Cli::Activation activation) {
+	const auto open = !activation.urls.isEmpty();
+	// WHY: without Application the passcode state is unknown.
+	const auto activate = !open
+		|| !IsAppLaunched()
+		|| ranges::any_of(activation.urls, [](const QUrl &url) {
+			return StartUrlRequiresActivate(url.toString());
+		});
+	if (activation.settings) {
+		_activation.settings = true;
+		if (_application) {
+			_application->checkStartSettings();
 		}
-	} else if (cmd == "quit") {
-		Quit();
+	}
+	_activation.urls << std::move(activation.urls);
+	const auto activated = (open && _application)
+		? _application->checkStartUrlsActivating()
+		: QPointer<QWidget>();
+	if (!activate) {
+		return 0;
+	} else if (const auto window = activated.data()) {
+		const auto id = Platform::ActivationWindowId(window);
+		base::Platform::ActivateThisProcessWindow(window->winId());
+		return id;
+	} else if (IsAppLaunched() && App().activePrimaryWindow()) {
+		const auto window = App().activePrimaryWindow();
+		const auto id = Platform::ActivationWindowId(window->widget());
+		window->activate();
+		return id;
+	} else if (const auto window = PreLaunchWindow::instance()) {
+		const auto id = Platform::ActivationWindowId(window);
+		window->activate();
+		return id;
 	}
 	return 0;
 }

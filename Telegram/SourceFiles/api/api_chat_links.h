@@ -9,6 +9,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 class ApiWrap;
 
+namespace MTP {
+class Error;
+} // namespace MTP
+
 namespace Api {
 
 struct ChatLink {
@@ -16,6 +20,7 @@ struct ChatLink {
 	QString title;
 	TextWithEntities message;
 	int clicks = 0;
+	bool pendingRemoval = false;
 };
 
 struct ChatLinkUpdate {
@@ -33,15 +38,16 @@ public:
 	void create(
 		const QString &title,
 		const TextWithEntities &message,
-		Fn<void(Link)> done = nullptr);
+		Fn<void()> done,
+		Fn<void(const MTP::Error &)> fail);
 	void edit(
 		const QString &link,
 		const QString &title,
 		const TextWithEntities &message,
-		Fn<void(Link)> done = nullptr);
-	void destroy(
-		const QString &link,
-		Fn<void()> done = nullptr);
+		Fn<void()> done,
+		Fn<void(const MTP::Error &)> fail);
+	bool setRemovalPending(const QString &link, bool pending);
+	void destroy(const QString &link);
 
 	void preload();
 	[[nodiscard]] const std::vector<ChatLink> &list() const;

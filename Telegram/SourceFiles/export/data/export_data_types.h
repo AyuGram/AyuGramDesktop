@@ -434,7 +434,6 @@ struct File {
 		Unavailable,
 		FileType,
 		FileSize,
-		DateLimits,
 	};
 	FileLocation location;
 	int64 size = 0;
@@ -970,7 +969,7 @@ struct ActionTopicCreate {
 
 struct ActionTopicEdit {
 	Utf8String title;
-	std::optional<uint64> iconEmojiId = 0;
+	std::optional<uint64> iconEmojiId;
 };
 
 struct ActionSuggestProfilePhoto {
@@ -1451,12 +1450,6 @@ MessagesSlice ParseMessagesSlice(
 	const QString &mediaFolder);
 MessagesSlice AdjustMigrateMessageIds(MessagesSlice slice);
 
-bool SingleMessageBefore(
-	const MTPmessages_Messages &data,
-	TimeId date);
-bool SingleMessageAfter(
-	const MTPmessages_Messages &data,
-	TimeId date);
 bool SkipMessageByDate(const Message &message, const Settings &settings);
 
 Utf8String FormatPhoneNumber(const Utf8String &phoneNumber);

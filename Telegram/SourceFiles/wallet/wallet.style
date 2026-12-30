@@ -128,6 +128,10 @@ walletCardViewSendIcon: IconEmoji {
 }
 walletCardViewDimDay: 0.07;
 walletCardViewDimNight: 0.25;
+walletCardStakedFont: font(11px semibold);
+walletCardStakedHeight: 16px;
+walletCardStakedPadding: 6px;
+walletCardStakedBgOpacity: 0.16;
 walletIslandMargin: margins(20px, 0px, 20px, 0px);
 walletHeaderBottomSkip: 12px;
 // Left 22px and the vertical 10/8 are settingsButtonNoIcon's own values, so
@@ -400,6 +404,13 @@ walletDetailsAddressLabel: FlatLabel(defaultTableValue) {
 	maxHeight: 100px;
 	palette: TextPalette(defaultTextPalette) {
 		monoFg: windowFg;
+	}
+}
+walletAlternatingAddressLabel: FlatLabel(walletDetailsAddressLabel) {
+	maxHeight: 0px;
+	palette: TextPalette(defaultTextPalette) {
+		monoFg: windowFg;
+		linkFg: windowSubTextFg;
 	}
 }
 walletDetailsCollectibleSize: 120px;
@@ -697,6 +708,36 @@ walletCollectibleActionRadius: walletDetailsCollectibleRadius;
 walletCollectibleActionIconTop: 7px;
 walletCollectibleActionTextTop: 32px;
 walletCollectibleActionTextSkip: 8px;
+walletUsernameCoverHeight: 200px;
+walletUsernameNameFont: font(38px semibold);
+walletUsernameNameMinFontSize: 8px;
+walletUsernameNameSkip: 31px;
+walletUsernameNameCenter: 107px;
+walletUsernameSubtitleTop: 134px;
+walletUsernamePattern: icon{{ "wallet/username_pattern", windowFgActive }};
+walletUsernameSparkleSize: 6px;
+walletUsernameSparkleLeftBottom: point(-12px, 15px);
+walletUsernameSparkleRightTop: point(-31px, -26px);
+walletUsernameSparkleLeftMiddle: point(-10px, -7px);
+walletUsernameSparkleRightBottom: point(11px, 7px);
+walletUsernameSparkleLeftTop: point(12px, -27px);
+walletUsernameSparkleRightMiddle: point(13px, -12px);
+walletUsernameAssignIcon: icon{{ "wallet/assign_username", historyPeerUserpicFg }};
+walletUsernameAssignAt: icon{{ "wallet/chip_username-24x24", historyPeerUserpicFg }};
+walletUsernamePillShift: 15px;
+walletUsernamePillTop: 148px;
+walletUsernamePillUserpic: UserpicButton(defaultUserpicButton) {
+	size: size(18px, 18px);
+	photoSize: 18px;
+}
+walletUsernamePillPadding: margins(4px, 2px, 9px, 2px);
+walletUsernamePillSkip: 6px;
+walletUsernamePillLabel: FlatLabel(defaultFlatLabel) {
+	maxHeight: 20px;
+	style: TextStyle(defaultTextStyle) {
+		font: font(12px);
+	}
+}
 walletCollectibleShowCheckbox: Checkbox(defaultBoxCheckbox) {
 	width: 0px;
 }

@@ -27,6 +27,12 @@ class History;
 
 namespace HistoryView {
 
+void SetupSearchResultMenuShortcut(
+	not_null<Ui::RpWidget*> field,
+	not_null<Window::SessionController*> window,
+	rpl::producer<bool> focused,
+	rpl::producer<> queryChanges);
+
 class ComposeSearch final {
 public:
 	ComposeSearch(
@@ -39,7 +45,7 @@ public:
 
 	void hideAnimated();
 	void setInnerFocus();
-	void setQuery(const QString &query);
+	void setQuery(const QString &query, PeerData *from = nullptr);
 
 	void setTopMsgId(MsgId topMsgId);
 	void setSearchFilter(Api::SearchFilter filter);

@@ -301,13 +301,16 @@ void CreateGiveawayBox(
 	const auto isSpecificUsers = [=] {
 		return !state->selectedToAward.empty();
 	};
+	const auto awardsSpecificUsers = [=](GiveawayType type) {
+		return (type != GiveawayType::Credits) && isSpecificUsers();
+	};
 	const auto hideSpecificUsersOn = [=] {
 		return rpl::combine(
 			state->typeValue.value(),
 			state->toAwardAmountChanged.events_starting_with(
 				rpl::empty_value()) | rpl::type_erased
 		) | rpl::map([=](GiveawayType type, auto) {
-			return (type == GiveawayType::Credits) || !isSpecificUsers();
+			return !awardsSpecificUsers(type);
 		});
 	};
 
@@ -1099,11 +1102,13 @@ void CreateGiveawayBox(
 		rpl::combine(
 			state->sliderValue.value(),
 			state->typeValue.value()
-		) | rpl::on_next([=](int users, GiveawayType type) {
+		) | rpl::on_next([=](int, GiveawayType type) {
 			typeGroup->setValue(type);
 			rebuildListOptions(
 				type,
-				isSpecificUsers() ? state->selectedToAward.size() : users);
+				(isSpecificUsers()
+					? int(state->selectedToAward.size())
+					: state->sliderValue.current()));
 		}, box->lifetime());
 	} else {
 		typeGroup->setValue(GiveawayType::Random);
@@ -1135,8 +1140,10 @@ void CreateGiveawayBox(
 		};
 		additionalToggle->toggleOn(rpl::single(false))->toggledChanges(
 		) | rpl::on_next([=](bool toggled) {
-			if (!toggled && Ui::InFocusChain(additional)) {
-				additionalWrap->setFocus();
+			if (!toggled) {
+				if (Ui::InFocusChain(additional)) {
+					additionalWrap->setFocus();
+				}
 				state->additionalPrize = QString();
 			}
 			additionalInner->toggle(toggled, anim::type::normal);
@@ -1159,7 +1166,7 @@ void CreateGiveawayBox(
 			? (rpl::single(prepaid->months) | rpl::type_erased)
 			: state->chosenMonths.value();
 		const auto usersCountByType = [=](GiveawayType type) {
-			if (!isSpecificUsers()) {
+			if (!awardsSpecificUsers(type)) {
 				return state->sliderValue.value() | rpl::type_erased;
 			}
 			return state->toAwardAmountChanged.events_starting_with_copy(
@@ -1386,7 +1393,7 @@ void CreateGiveawayBox(
 				return;
 			}
 			const auto type = typeGroup->current();
-			const auto isSpecific = isSpecificUsers();
+			const auto isSpecific = awardsSpecificUsers(type);
 			const auto isRandom = (type == GiveawayType::Random);
 			const auto isCredits = (type == GiveawayType::Credits);
 			if (!isSpecific && !isRandom && !isCredits) {
@@ -1553,7 +1560,9 @@ void CreateGiveawayBox(
 			}
 			fillCreditsTypeWrap();
 			fillCreditsOptions();
-			rebuildListOptions(state->typeValue.current(), 1);
+			rebuildListOptions(
+				state->typeValue.current(),
+				state->sliderValue.current());
 			contentWrap->toggle(true, anim::type::instant);
 			contentWrap->resizeToWidth(box->width());
 		};

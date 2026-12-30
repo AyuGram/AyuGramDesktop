@@ -7,7 +7,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "api/api_cloud_password.h"
 #include "apiwrap.h"
-#include "base/binary_guard.h"
 #include "boxes/peers/edit_peer_color_box.h"
 #include "boxes/add_contact_box.h"
 #include "boxes/connection_box.h"
@@ -81,11 +80,10 @@ namespace Core::DeepLinks {
 namespace {
 
 Result ShowLanguageBox(const Context &ctx, const QString &highlightId = QString()) {
-	static auto Guard = base::binary_guard();
 	if (!highlightId.isEmpty() && ctx.controller) {
 		ctx.controller->setHighlightControlId(highlightId);
 	}
-	Guard = LanguageBox::Show(ctx.controller, highlightId);
+	LanguageBox::Show(ctx.controller, highlightId);
 	return Result::Handled;
 }
 
@@ -118,6 +116,14 @@ Result ShowSavedMessages(const Context &ctx) {
 	ctx.controller->showPeerHistory(
 		ctx.controller->session().userPeerId(),
 		Window::SectionShow::Way::Forward);
+	return Result::Handled;
+}
+
+Result ShowStarsTopUp(const Context &ctx) {
+	if (!ctx.controller) {
+		return Result::NeedsAuth;
+	}
+	ctx.controller->showStarsTopUp();
 	return Result::Handled;
 }
 
@@ -1626,17 +1632,12 @@ void RegisterSettingsHandlers(Router &router) {
 		.action = SettingsSection{ ::Settings::CreditsId() },
 	});
 
-	router.add(u"settings"_q, {
-		.path = u"stars/top-up"_q,
-		.action = CodeBlock{ [](const Context &ctx) {
-			if (!ctx.controller) {
-				return Result::NeedsAuth;
-			}
-			static auto handler = ::Settings::BuyStarsHandler();
-			handler.handler(ctx.controller->uiShow())();
-			return Result::Handled;
-		}},
-	});
+	router.add(
+		u"settings"_q,
+		{
+			.path = u"stars/top-up"_q,
+			.action = CodeBlock{ ShowStarsTopUp },
+		});
 
 	router.add(u"settings"_q, {
 		.path = u"stars/stats"_q,

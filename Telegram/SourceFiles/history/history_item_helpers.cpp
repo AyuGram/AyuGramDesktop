@@ -40,6 +40,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history.h"
 #include "history/history_item.h"
 #include "history/history_item_components.h"
+#include "history/history_paid_send.h"
 #include "iv/iv_rich_page.h"
 #include "lang/lang_keys.h"
 #include "main/main_account.h"
@@ -56,6 +57,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/chat/attach/attach_prepare.h"
 #include "ui/controls/ton_common.h"
 #include "ui/text/format_values.h"
+#include "ui/text/text_options.h"
 #include "ui/toast/toast.h"
 #include "ui/widgets/checkbox.h"
 #include "ui/item_text_options.h"
@@ -120,7 +122,33 @@ void SendDisplacedVoice(
 		data.duration,
 		data.video,
 		data.videoSource,
+		data.transcription,
 		action);
+}
+
+[[nodiscard]] int CountTextParts(
+		not_null<Main::Session*> session,
+		const TextWithTags &text,
+		int32 prepareFlags,
+		bool trimAtCuts) {
+	auto result = 0;
+	auto sending = TextWithEntities();
+	auto left = TextWithEntities{
+		text.text,
+		TextUtilities::ConvertTextTagsToEntities(text.tags)
+	};
+	const auto messageLengthLimit = Data::PremiumLimits(
+		session
+	).messageLengthCurrent();
+	TextUtilities::PrepareForSending(left, prepareFlags);
+
+	while (TextUtilities::CutPart(sending, left, messageLengthLimit)) {
+		if (trimAtCuts) {
+			TextUtilities::Trim(left);
+		}
+		++result;
+	}
+	return result;
 }
 
 } // namespace
@@ -132,29 +160,30 @@ int ComputeSendingMessagesCount(
 	if (request.richMessage) {
 		++result;
 	} else if (request.text && !request.text->empty()) {
-		auto sending = TextWithEntities();
-		auto left = TextWithEntities{
-			request.text->text,
-			TextUtilities::ConvertTextTagsToEntities(request.text->tags)
-		};
-		auto prepareFlags = Ui::ItemTextOptions(
+		const auto prepareFlags = Ui::ItemTextOptions(
 			history,
 			history->session().user()).flags;
-		const auto messageLengthLimit = Data::PremiumLimits(
-			&history->session()
-		).messageLengthCurrent();
-		TextUtilities::PrepareForSending(left, prepareFlags);
-
-		while (TextUtilities::CutPart(sending, left, messageLengthLimit)) {
-			++result;
-		}
-		if (!result) {
-			++result;
-		}
+		result = std::max(
+			CountTextParts(
+				&history->session(),
+				*request.text,
+				prepareFlags,
+				false),
+			1);
 	}
 	return result
 		+ (request.story ? 1 : 0)
 		+ (request.forward ? int(request.forward->size()) : 0);
+}
+
+int CountSharedTextParts(
+		not_null<Main::Session*> session,
+		const TextWithTags &text) {
+	return CountTextParts(
+		session,
+		text,
+		Ui::ItemTextBotDefaultOptions().flags,
+		true);
 }
 
 Data::SendError GetErrorForSending(
@@ -573,9 +602,19 @@ bool SendPaymentHelper::check(
 
 		return false;
 	} else if (const auto stars = details->stars; stars > starsApproved) {
-		ShowSendPaidConfirm(show, peer, *details, [=] {
-			resend(stars);
-		}, styles, checkSuggestPriceStars);
+		const auto send = [=] { resend(stars); };
+		const auto confirm = HistoryView::WithPaidSendUndo(
+			peer,
+			options,
+			*details,
+			send);
+		ShowSendPaidConfirm(
+			show,
+			peer,
+			*details,
+			confirm,
+			styles,
+			checkSuggestPriceStars);
 		return false;
 	} else if (checkSuggestPriceStars
 		&& (CreditsAmount(details->stars + checkSuggestPriceStars)
@@ -817,6 +856,12 @@ bool IsAnchoredEphemeral(not_null<const HistoryItem*> item) {
 	return session.ephemeralMessages().anchored(item);
 }
 
+bool CanReplyToItem(not_null<const HistoryItem*> item) {
+	return item->isRegular()
+		? !IsAnchoredEphemeral(item)
+		: CanReplyToEphemeral(item);
+}
+
 std::vector<ForwardRange> CollectForwardRanges(
 		const std::vector<not_null<HistoryItem*>> &items) {
 	auto ordered = items;
@@ -870,13 +915,28 @@ bool ShowEphemeralReplyTextOnlyError(
 	return true;
 }
 
-void StripEphemeralReply(
-		not_null<Main::Session*> session,
-		FullReplyTo &replyTo) {
-	const auto item = session->data().message(replyTo.messageId);
-	if (item && item->isEphemeral()) {
-		replyTo.messageId = FullMsgId();
+void StripEphemeralReply(Api::SendAction &action) {
+	auto &replyTo = action.replyTo;
+	const auto history = action.history;
+	const auto item = history->owner().message(replyTo.messageId);
+	if (!item || (!item->isEphemeral() && !IsAnchoredEphemeral(item))) {
+		return;
 	}
+	const auto itemRootId = (history->isForum()
+		&& item->history() == history
+		&& item->topicRootId() != Data::ForumTopic::kGeneralId)
+		? item->topicRootId()
+		: MsgId();
+	const auto rootId = replyTo.topicRootId
+		? replyTo.topicRootId
+		: itemRootId;
+	replyTo = {
+		.messageId = (rootId
+			? FullMsgId(history->peer->id, rootId)
+			: FullMsgId()),
+		.topicRootId = replyTo.topicRootId,
+		.monoforumPeerId = replyTo.monoforumPeerId,
+	};
 }
 
 bool CanRetryPaidMedia(

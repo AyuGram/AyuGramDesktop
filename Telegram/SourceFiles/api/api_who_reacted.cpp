@@ -376,6 +376,7 @@ struct State {
 		const auto context = PreparedContextAt(weak.get(), session);
 		auto &entry = context->cacheReacted(item, reaction);
 		if (!entry.requestId) {
+			const auto apply = item->reactionParticipantsHandler(reaction);
 			using Flag = MTPmessages_GetMessageReactionsList::Flag;
 			entry.requestId = session->api().request(
 				MTPmessages_GetMessageReactionsList(
@@ -414,6 +415,9 @@ struct State {
 						});
 					}
 					entry.data = std::move(parsed);
+					if (apply) {
+						apply(data);
+					}
 				});
 			}).fail([=] {
 				auto &entry = context->cacheReacted(item, reaction);

@@ -218,6 +218,16 @@ QImage addPadding(const QImage &original) {
 	return paddedImage;
 }
 
+std::shared_ptr<Ui::ChatStyle> makeWindowChatStyle(
+		not_null<Window::SessionController*> controller) {
+	// The window's own style has its colors changed in the plain chat mode.
+	const auto theme = controller->chatStyleTheme();
+	const auto palette = theme ? theme->palette() : nullptr;
+	return std::make_shared<Ui::ChatStyle>(palette
+		? not_null<const style::palette*>(palette)
+		: style::main_palette::get());
+}
+
 QColor makeDefaultBackgroundColor() {
 	if (Window::Theme::IsNightMode()) {
 		return st::boxBg->c.lighter(175);
@@ -606,7 +616,7 @@ std::shared_ptr<Ui::ChatStyle> BuildShotChatStyle(
 	if (hasSavedTheme && persistedPalette) {
 		return std::make_shared<Ui::ChatStyle>(persistedPalette.get());
 	}
-	return std::make_shared<Ui::ChatStyle>(controller->chatStyle());
+	return makeWindowChatStyle(controller);
 }
 
 template <typename ResolveMessage>

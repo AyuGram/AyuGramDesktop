@@ -112,7 +112,7 @@ public:
 	void clearFromHistory(not_null<History*> history);
 	void clearIncomingFromTopic(not_null<Data::ForumTopic*> topic);
 	void clearIncomingFromSublist(not_null<Data::SavedSublist*> sublist);
-	void clearIncomingFromHistory(not_null<History*> history);
+	void clearIncomingFromHistory(not_null<History*> history, MsgId till = 0);
 	void clearReadFromTopic(
 		not_null<Data::ForumTopic*> topic,
 		MsgId readTillId);
@@ -123,7 +123,8 @@ public:
 		not_null<Main::Session*> session) const;
 	[[nodiscard]] bool otherAccountSelected(
 		not_null<Main::Session*> session) const;
-	void selectAccounts(Main::Session *onlyChange, bool enabled);
+	void selectAccounts(not_null<Main::Session*> session, bool enabled);
+	void selectAccounts(Fn<bool(not_null<Main::Session*>)> selected);
 	void clearFromSession(not_null<Main::Session*> session);
 	void clearFromItem(not_null<HistoryItem*> item);
 	void clearAll();
@@ -132,6 +133,7 @@ public:
 
 	[[nodiscard]] rpl::producer<ChangeType> settingsChanged() const;
 	void notifySettingsChanged(ChangeType type);
+	bool setEnabled(bool enabled);
 
 	[[nodiscard]] bool volumeSupported() const;
 	[[nodiscard]] rpl::producer<bool> volumeSupportedValue() const;
@@ -190,6 +192,8 @@ private:
 		}
 	};
 
+	void clearPending();
+	void clearGrouped();
 	void clearForThreadIf(Fn<bool(not_null<Data::Thread*>)> predicate);
 	void clearReadIncoming(
 		not_null<Data::Thread*> thread,

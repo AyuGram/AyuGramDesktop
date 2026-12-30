@@ -82,18 +82,21 @@ TabbedPanel::TabbedPanel(
 	_selector->setParent(this);
 	_selector->setRoundRadius(st::emojiPanRadius);
 	_selector->setAfterShownCallback([=](SelectorTab tab) {
-		if (_regularWindow) {
-			_regularWindow->enableGifPauseReason(_selector->level());
+		if (_regularWindow && !_hiding && !isHidden() && !_gifPauseLifetime) {
+			_gifPauseLifetime = _regularWindow->pauseGifs(_selector->level());
 		}
 	});
 	_selector->setBeforeHidingCallback([=](SelectorTab tab) {
-		if (_regularWindow) {
-			_regularWindow->disableGifPauseReason(_selector->level());
-		}
+		_gifPauseLifetime.destroy();
 	});
 	_selector->showRequests(
 	) | rpl::on_next([=] {
 		showFromSelector();
+	}, lifetime());
+	shownValue() | rpl::on_next([=](bool shown) {
+		if (!shown) {
+			_gifPauseLifetime.destroy();
+		}
 	}, lifetime());
 
 	resize(
@@ -310,6 +313,7 @@ void TabbedPanel::otherLeave() {
 }
 
 void TabbedPanel::hideFast() {
+	_gifPauseLifetime.destroy();
 	if (isHidden()) return;
 
 	if (_selector && !_selector->isHidden()) {
@@ -430,8 +434,16 @@ QImage TabbedPanel::grabForAnimation() {
 	return result;
 }
 
-void TabbedPanel::hideAnimated() {
-	if (isHidden() || _hiding) {
+void TabbedPanel::hideAnimated(HideOption option) {
+	if (isHidden()) {
+		return;
+	}
+	// There is no reason to worry about the message scheduling box
+	// while it moves the user to the separate scheduled section.
+	if (option == HideOption::IgnoreShow || _selector->hasMenu()) {
+		_shouldFinishHide = true;
+	}
+	if (_hiding) {
 		return;
 	}
 
@@ -441,10 +453,6 @@ void TabbedPanel::hideAnimated() {
 	} else {
 		startOpacityAnimation(true);
 	}
-
-	// There is no reason to worry about the message scheduling box
-	// while it moves the user to the separate scheduled section.
-	_shouldFinishHide = _selector->hasMenu();
 }
 
 void TabbedPanel::toggleAnimated() {
@@ -456,25 +464,23 @@ void TabbedPanel::toggleAnimated() {
 }
 
 void TabbedPanel::hideFinished() {
+	_gifPauseLifetime.destroy();
 	hide();
 	_a_show.stop();
 	_showAnimation.reset();
 	_cache = QPixmap();
 	_hiding = false;
+	_hideAfterSlide = false;
 	_shouldFinishHide = false;
 	_selector->hideFinished();
 }
 
 void TabbedPanel::showAnimated() {
-	_hideTimer.cancel();
-	_hideAfterSlide = false;
-	showStarted();
-}
-
-void TabbedPanel::showStarted() {
 	if (_shouldFinishHide) {
 		return;
 	}
+	_hideTimer.cancel();
+	_hideAfterSlide = false;
 	if (isHidden()) {
 		_selector->showStarted();
 		moveHorizontally();
@@ -529,6 +535,10 @@ bool TabbedPanel::overlaps(const QRect &globalRect) const {
 
 TabbedPanel::~TabbedPanel() {
 	hideFast();
+	if (_selector->parent() == this) {
+		_selector->setAfterShownCallback(nullptr);
+		_selector->setBeforeHidingCallback(nullptr);
+	}
 	if (!_ownedSelector && _regularWindow) {
 		_regularWindow->takeTabbedSelectorOwnershipFrom(this);
 	}

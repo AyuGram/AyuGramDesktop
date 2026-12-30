@@ -39,9 +39,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_global_privacy.h"
 #include "api/api_news_feed.h"
 #include "api/api_premium.h"
+#include "api/api_transcribes.h"
 #include "apiwrap.h"
-#include "base/options.h"
 #include "base/platform/base_platform_info.h"
+#include "base/options.h"
 #include "base/unixtime.h"
 #include "boxes/star_gift_craft_box.h"
 #include "calls/group/calls_group_call.h"
@@ -87,8 +88,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_thread.h"
 #include "data/data_user.h"
 #include "data/data_web_page.h"
-#include "dialogs/dialogs_news_section.h"
 #include "dialogs/ui/chat_search_in.h"
+#include "dialogs/dialogs_news_section.h"
 #include "history/view/history_view_chat_section.h"
 #include "history/view/history_view_scheduled_section.h"
 #include "history/view/history_view_subsection_tabs.h"
@@ -107,6 +108,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "settings/cloud_password/settings_cloud_password_email_confirm.h"
 #include "settings/cloud_password/settings_cloud_password_input.h"
 #include "settings/cloud_password/settings_cloud_password_start.h"
+#include "settings/sections/settings_credits.h"
 #include "settings/sections/settings_main.h"
 #include "settings/sections/settings_premium.h"
 #include "settings/sections/settings_privacy_security.h"
@@ -129,6 +131,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/delayed_activation.h"
 #include "ui/dynamic_thumbnails.h"
 #include "ui/ui_utility.h"
+#include "wallet/wallet_collectible_username.h"
 #include "window/themes/window_theme.h"
 #include "window/themes/window_themes_chat.h"
 #include "window/window_no_paid_token.h"
@@ -162,6 +165,13 @@ base::options::toggle OptionExternalMediaViewer({
 	return item
 		&& (item->forbidsSaving()
 			|| !item->history()->peer->allowsForwarding());
+}
+
+[[nodiscard]] not_null<SessionController*> ActivatePrimaryForList(
+		not_null<Main::Account*> account) {
+	const auto window = Core::App().ensureSeparateWindowFor(account);
+	window->hideSettingsAndLayer();
+	return window->sessionController();
 }
 
 class MainWindowShow final : public ChatHelpers::Show {
@@ -220,9 +230,6 @@ private:
 	const auto &data = info.data();
 	return {
 		.entity = entity,
-		.copyText = (entity.startsWith('+')
-			? QString()
-			: owner->session().createInternalLinkFull(entity)),
 		.ownerUserpic = Ui::MakeUserpicThumbnail(owner, true),
 		.ownerName = owner->name(),
 		.cryptoAmount = data.vcrypto_amount().v,
@@ -1085,16 +1092,27 @@ void SessionNavigation::resolveCollectible(
 	}
 	_collectibleEntity = entity;
 	_api.request(base::take(_collectibleRequestId)).cancel();
+	const auto phone = (Ui::DetectCollectibleType(entity)
+		== Ui::CollectibleType::Phone);
 	_collectibleRequestId = _api.request(MTPfragment_GetCollectibleInfo(
-		((Ui::DetectCollectibleType(entity) == Ui::CollectibleType::Phone)
+		(phone
 			? MTP_inputCollectiblePhone(MTP_string(entity))
 			: MTP_inputCollectibleUsername(MTP_string(entity)))
 	)).done([=](const MTPfragment_CollectibleInfo &result) {
 		const auto entity = base::take(_collectibleEntity);
 		_collectibleRequestId = 0;
-		uiShow()->show(Box(
-			Ui::CollectibleInfoBox,
-			Parse(entity, _session->data().peer(ownerId), result)));
+		const auto show = uiShow();
+		if (phone) {
+			show->show(Box(
+				Ui::CollectibleInfoBox,
+				Parse(entity, _session->data().peer(ownerId), result)));
+		} else {
+			show->show(Box(
+				Wallet::CollectibleUsernameInfoBox,
+				show,
+				entity,
+				result));
+		}
 	}).fail([=](const MTP::Error &error) {
 		_collectibleEntity = QString();
 		_collectibleRequestId = 0;
@@ -1834,6 +1852,7 @@ SessionController::SessionController(
 			pushDefaultChatBackground();
 		} else if (update.type
 			== Theme::BackgroundUpdate::Type::ApplyingTheme) {
+			refreshDefaultChatBubbles();
 			if (_isPrimary) {
 				Theme::CheckChatThemeWallPaper(this);
 			}
@@ -1919,7 +1938,18 @@ SessionController::SessionController(
 		session->data().chatsFilters().changed()
 	) | rpl::on_next([=] {
 		if (!_filtersActivated) {
+			const auto searching = !adaptive().isOneColumn()
+				&& content()->chatsSearchOpened();
 			processFiltersMenu();
+			if (searching
+				&& adaptive().isOneColumn()
+				&& content()->isMainSectionShown()) {
+				// Only one column fits now: the search stays, the chat closes.
+				clearSectionStack(SectionShow(
+					SectionShow::Way::ClearStack,
+					anim::type::instant));
+				widget()->setInnerFocus(); // checkOpenedFilter() needs it.
+			}
 		}
 		checkOpenedFilter();
 		crl::on_main(this, processFiltersMenu);
@@ -1991,7 +2021,9 @@ SessionController::SessionController(
 	session->addWindow(this);
 
 	crl::on_main(this, [=] {
-		activateFirstChatsFilter();
+		// With folders loaded, the list already started on the default.
+		_filtersActivated = isPrimary()
+			&& session->data().chatsFilters().loaded();
 		setupPremiumToast();
 	});
 
@@ -2304,26 +2336,19 @@ void SessionController::activateFirstChatsFilter() {
 		return;
 	}
 	_filtersActivated = true;
-
 	const auto &settings = AyuSettings::getInstance();
 	if (settings.hideAllChatsFolder()) {
 		return;
 	}
-	const auto id = session().data().chatsFilters().defaultId();
-	const auto main = widget()->sessionContent();
-	if (main && main->firstSection()) {
-		// Not the user's choice, so an open News stays over the chats list.
-		applyActiveChatsFilter(id);
-	} else if (main && !main->isMainSectionShown()) {
-		setActiveChatsFilter(
-			id,
-			SectionShow(
-				SectionShow::Way::ClearStack,
-				anim::type::normal,
-				anim::activation::background));
-	} else {
-		setActiveChatsFilter(id);
+	if (_openedFolder.current()
+		|| _openedCommunity.current()
+		|| _shownForum.current()
+		|| content()->chatsSearchOpened()) {
+		// Not the user's choice: what is open in the chats list stays.
+		return;
 	}
+	// Not the user's choice, so an open chat or News stays over the list.
+	applyActiveChatsFilter(session().data().chatsFilters().defaultId());
 }
 
 bool SessionController::uniqueChatsInSearchResults(
@@ -2347,13 +2372,17 @@ bool SessionController::openFolderInDifferentWindow(
 		separate->sessionController()->showByInitialId();
 		separate->activate();
 		return true;
+	} else if (isPrimary() || windowId().type == SeparateType::Archive) {
+		return false;
+	} else if (windowId().type == SeparateType::News) {
+		return true;
 	}
-	return false;
+	ActivatePrimaryForList(&session().account())->openFolder(folder);
+	return true;
 }
 
 void SessionController::openFolder(not_null<Data::Folder*> folder) {
-	if (openFolderInDifferentWindow(folder)
-		|| (windowId().type == SeparateType::News)) {
+	if (openFolderInDifferentWindow(folder)) {
 		return;
 	} else if (_openedFolder.current() != folder) {
 		resetFakeUnreadWhileOpened();
@@ -2365,6 +2394,7 @@ void SessionController::openFolder(not_null<Data::Folder*> folder) {
 		clearSectionStack(SectionShow::Way::ClearStack);
 	}
 	closeForum();
+	closeCommunity();
 	_openedFolder = folder.get();
 }
 
@@ -2388,8 +2418,11 @@ bool SessionController::openCommunityInDifferentWindow(
 		separate->sessionController()->showByInitialId();
 		separate->activate();
 		return true;
+	} else if (isPrimary() || windowId().type == SeparateType::Community) {
+		return false;
 	}
-	return false;
+	ActivatePrimaryForList(&session().account())->openCommunity(info);
+	return true;
 }
 
 void SessionController::openCommunity(not_null<Data::CommunityInfo*> info) {
@@ -2499,16 +2532,8 @@ bool SessionController::showForumInDifferentWindow(
 		&& (windowId().type != SeparateType::News)) {
 		return false;
 	}
-	const auto account = not_null(&session().account());
-	auto primary = Core::App().separateWindowFor(account);
-	if (!primary) {
-		Core::App().domain().activate(account);
-		primary = Core::App().separateWindowFor(account);
-	}
-	if (primary && &primary->account() == account) {
-		primary->sessionController()->showForum(forum, params, showAtMsgId);
-		primary->activate();
-	}
+	const auto primary = EnsurePrimaryWindowFor(&session().account());
+	primary->sessionController()->showForum(forum, params, showAtMsgId);
 	return true;
 }
 
@@ -2640,11 +2665,14 @@ void SessionController::setActiveChatEntry(Dialogs::RowDescriptor row) {
 	const auto was = _activeChatEntry.current();
 	if (was.key && was.key != row.key) {
 		session().api().saveCurrentDraftToCloud();
+		if (const auto history = was.key.owningHistory()) {
+			session().api().transcribes().collapseSaved(history);
+		}
 	}
 	const auto wasHistory = was.key.history();
 	const auto nowHistory = row.key.history();
+	_activeHistoryLifetime.destroy();
 	if (wasHistory && wasHistory != nowHistory) {
-		_activeHistoryLifetime.destroy();
 		wasHistory->setFakeUnreadWhileOpened(false);
 		_invitePeekTimer.cancel();
 	}
@@ -2673,6 +2701,20 @@ void SessionController::setActiveChatEntry(Dialogs::RowDescriptor row) {
 		pushToChatEntryHistory(row);
 	}
 	checkInvitePeek();
+
+	const auto topic = row.key.topic();
+	const auto sublist = row.key.sublist();
+	if (topic || sublist) {
+		const auto clear = [=] { setActiveChatEntry(Dialogs::Key()); };
+		session().changes().entryUpdates(
+			row.key.entry(),
+			Data::EntryUpdate::Flag::Destroyed
+		) | rpl::on_next(clear, _activeHistoryLifetime);
+		auto destroyed = topic
+			? topic->forum()->destroyed()
+			: sublist->parent()->destroyed();
+		std::move(destroyed) | rpl::on_next(clear, _activeHistoryLifetime);
+	}
 }
 
 void SessionController::checkInvitePeek() {
@@ -2883,6 +2925,36 @@ rpl::producer<Dialogs::Key> SessionController::activeChatValue() const {
 	) | rpl::map([](const Dialogs::RowDescriptor &value) {
 		return value.key;
 	}) | rpl::distinct_until_changed();
+}
+
+rpl::lifetime SessionController::pauseGifs(GifPauseReason reason) {
+	if (reason == GifPauseReason::Any) {
+		return rpl::lifetime();
+	}
+	if (++_gifPauseCounts[reason] == 1) {
+		enableGifPauseReason(reason);
+	}
+	auto result = rpl::lifetime();
+	result.add([weak = base::make_weak(this), reason] {
+		if (const auto strong = weak.get()) {
+			if (const auto i = strong->_gifPauseCounts.find(reason)
+				; i != end(strong->_gifPauseCounts) && --i->second == 0) {
+				strong->_gifPauseCounts.erase(i);
+				strong->disableGifPauseReason(reason);
+			}
+		}
+	});
+	return result;
+}
+
+void SessionController::setRoundPlayingGifsPaused(bool paused) {
+	if (paused) {
+		if (!_roundPlayingPause) {
+			_roundPlayingPause = pauseGifs(GifPauseReason::RoundPlaying);
+		}
+	} else {
+		_roundPlayingPause.destroy();
+	}
 }
 
 void SessionController::enableGifPauseReason(GifPauseReason reason) {
@@ -3376,7 +3448,7 @@ void SessionController::showCalendar(ShowCalendarDescriptor &&descriptor) {
 			: jump,
 		.minDate = minPeerDate,
 		.maxDate = maxPeerDate,
-		.allowsSelection = history->peer->isUser(),
+		.allowsSelection = !sublist && history->peer->isUser(),
 		.selectionChanged = selectionChanged,
 		.dynamicImageForDate = std::move(searchCalendarResult.factory),
 		.requireImage = requireImage,
@@ -4008,12 +4080,14 @@ not_null<Ui::ChatTheme*> SessionController::currentChatTheme() const {
 }
 
 void SessionController::setChatStyleTheme(
-		const std::shared_ptr<Ui::ChatTheme> &theme) {
-	if (_chatStyleTheme.lock() == theme) {
+		const std::shared_ptr<Ui::ChatTheme> &theme,
+		Ui::ChatSurface surface) {
+	if (_chatStyleTheme.lock() == theme
+		&& _chatStyle->surface() == surface) {
 		return;
 	}
 	_chatStyleTheme = theme;
-	_chatStyle->apply(theme.get());
+	_chatStyle->apply(theme.get(), surface, &Theme::IsClassicTheme);
 }
 
 void SessionController::clearCachedChatThemes() {
@@ -4051,7 +4125,11 @@ void SessionController::pushDefaultChatBackground() {
 		.isPattern = paper.isPattern(),
 		.tile = background->tile(),
 	});
-	const auto &cloud = background->themeObject().cloud;
+	refreshDefaultChatBubbles();
+}
+
+void SessionController::refreshDefaultChatBubbles() {
+	const auto &cloud = Theme::Background()->themeObject().cloud;
 	auto bubbles = Ui::ChatThemeBubblesData();
 	if (!cloud.emoticon.isEmpty()) {
 		const auto variant = Theme::ChatThemeVariant(
@@ -4348,7 +4426,8 @@ void SessionController::openPeerStories(
 }
 
 HistoryView::PaintContext SessionController::preparePaintContext(
-		Ui::ChatPaintContextArgs &&args) {
+		Ui::ChatPaintContextArgs &&args,
+		const Ui::ChatStyle *style) {
 	const auto visibleAreaTopLocal = content()->mapFromGlobal(
 		args.visibleAreaPositionGlobal).y();
 	const auto area = QRect(
@@ -4362,7 +4441,7 @@ HistoryView::PaintContext SessionController::preparePaintContext(
 		args.visibleAreaWidth,
 		content()->height());
 	return args.theme->preparePaintContext(
-		_chatStyle.get(),
+		style ? style : _chatStyle.get(),
 		viewport,
 		area,
 		args.clip,
@@ -4442,6 +4521,13 @@ auto SessionController::restoreSubsectionTabsFor(
 void SessionController::dropSubsectionTabs() {
 	_savedSubsectionTabsLifetime.destroy();
 	base::take(_savedSubsectionTabs);
+}
+
+void SessionController::showStarsTopUp() {
+	if (!_buyStars) {
+		_buyStars = std::make_unique<Settings::BuyStarsHandler>();
+	}
+	_buyStars->handler(uiShow())();
 }
 
 void SessionController::showStarGiftAuction(const QString &slug) {
@@ -4538,6 +4624,9 @@ void SessionController::checkHighlightControl(
 
 SessionController::~SessionController() {
 	resetFakeUnreadWhileOpened();
+	if (const auto history = _activeChatEntry.current().key.owningHistory()) {
+		session().api().transcribes().collapseSaved(history);
+	}
 	dropSubsectionTabs();
 }
 

@@ -209,7 +209,8 @@ DocumentData *Document::readFromStreamHelper(
 				MTP_int(height),
 				MTPint(), // preload_prefix_size
 				MTPdouble(), // video_start_ts
-				MTPstring())); // video_codec
+				MTPstring(), // video_codec
+				MTPVideoMessageDisplayMetadata())); // display_metadata
 		} else {
 			attributes.push_back(MTP_documentAttributeImageSize(
 				MTP_int(width),
@@ -232,6 +233,9 @@ DocumentData *Document::readFromStreamHelper(
 		// We can't convert legacy thumbnail location to modern, because
 		// size letter ('s' or 'm') is lost, it was not saved in legacy.
 		return nullptr;
+	}
+	if (const auto existing = session->data().document(id); existing->date) {
+		return existing;
 	}
 	return session->data().document(
 		id,

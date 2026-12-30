@@ -55,10 +55,14 @@ struct SendStoryPhoto {
 struct StoryMusicFile {
 	QString path;
 	QByteArray content;
+	QString name;
 	QString title;
 	QString performer;
 	QImage cover;
 	crl::time duration = 0;
+	crl::time from = 0;
+	// Zero means the whole track.
+	crl::time till = 0;
 };
 
 struct SendStoryVideo {
@@ -170,8 +174,8 @@ public:
 		-> rpl::producer<std::vector<not_null<PeerData*>>>;
 	void reloadBlocklist();
 	void saveBlocklist(
-		std::vector<not_null<PeerData*>> peers,
-		Fn<void()> done = nullptr);
+		const std::vector<not_null<PeerData*>> &was,
+		const std::vector<not_null<PeerData*>> &now);
 
 	[[nodiscard]] const std::vector<StoryUpload> &uploads() const;
 	[[nodiscard]] rpl::producer<> uploadsChanges() const;
@@ -199,6 +203,7 @@ private:
 		uint64 id,
 		Media::Encode::TranscodeResult &&result,
 		bool hasAudio);
+	void cutMusic(not_null<Upload*> upload);
 	void encodeJob(
 		not_null<Upload*> upload,
 		std::shared_ptr<Media::Encode::Job> job,
@@ -235,11 +240,11 @@ private:
 	rpl::lifetime _uploaderLifetime;
 
 	std::vector<not_null<PeerData*>> _blocklist;
+	std::vector<not_null<PeerData*>> _blocklistLoading;
 	rpl::event_stream<> _blocklistChanges;
 	mtpRequestId _blocklistRequestId = 0;
-	int _blocklistCount = 0;
+	int _blocklistSaveRequests = 0;
 	bool _blocklistFull = false;
-	bool _blocklistLoaded = false;
 
 };
 

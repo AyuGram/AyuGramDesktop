@@ -279,6 +279,9 @@ public:
 
 	[[nodiscard]] Data::GroupCall *lookupReal() const;
 	[[nodiscard]] std::shared_ptr<Data::GroupCall> sharedCall() const;
+	[[nodiscard]] bool createRequestSent() const {
+		return _createRequestId != 0;
+	}
 	[[nodiscard]] rpl::producer<not_null<Data::GroupCall*>> real() const;
 	[[nodiscard]] rpl::producer<QByteArray> emojiHashValue() const;
 
@@ -362,6 +365,7 @@ public:
 	[[nodiscard]] rpl::producer<State> stateValue() const {
 		return _state.value();
 	}
+	[[nodiscard]] static bool IsEnding(State state);
 
 	enum class InstanceState {
 		Disconnected,
@@ -449,6 +453,7 @@ public:
 	[[nodiscard]] rpl::producer<bool> isSharingCameraValue() const;
 	[[nodiscard]] bool isCameraPaused() const;
 	[[nodiscard]] const std::string &cameraSharingEndpoint() const;
+	[[nodiscard]] bool hasCameraCapture() const;
 	[[nodiscard]] QString screenSharingDeviceId() const;
 	[[nodiscard]] bool screenSharingWithAudio() const;
 	void toggleVideo(bool active);
@@ -659,7 +664,9 @@ private:
 	rpl::producer<Webrtc::DeviceResolvedId> captureMuteDeviceId() override;
 
 	void setupMediaDevices();
+	void trackCaptureMute();
 	void setupOutgoingVideo();
+	void releaseCapture();
 	void initConferenceE2E();
 	void setupConferenceCall();
 	void trackParticipantsWithAccess();
@@ -815,6 +822,7 @@ private:
 	SubChainState _subchains[kSubChainsCount];
 
 	rpl::lifetime _realLifetime;
+	rpl::lifetime _captureLifetime;
 	rpl::lifetime _lifetime;
 
 };

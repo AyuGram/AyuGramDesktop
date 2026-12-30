@@ -10,7 +10,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_album_order.h"
 #include "boxes/album_order_box.h"
 #include "chat_helpers/compose/compose_show.h"
+#include "chat_helpers/gif_picker_panel.h"
 #include "chat_helpers/tabbed_panel.h"
+#include "data/data_chat_participant_status.h"
 #include "data/data_document.h"
 #include "data/data_file_origin.h"
 #include "data/data_peer.h"
@@ -52,8 +54,10 @@ void MediaEditManager::start(
 		return;
 	}
 	if (_item != item) {
+		_gifPanel = nullptr;
 		_hoverMenu = nullptr;
 		_albumOrder = nullptr;
+		_replacementGif = nullptr;
 	}
 	resetCover();
 	_item = item;
@@ -86,7 +90,7 @@ void MediaEditManager::apply(
 	} else if (action.type == Type::SpoilerOff) {
 		_spoilered = false;
 	} else if (action.type == Type::EditCover) {
-		editVideoCover(std::move(show));
+		editVideoCover(std::move(show), action.coverSource);
 		return;
 	} else if (action.type == Type::RemoveCover) {
 		removeVideoCover();
@@ -96,11 +100,13 @@ void MediaEditManager::apply(
 }
 
 void MediaEditManager::cancel() {
+	_gifPanel = nullptr;
 	resetCover();
 	_menu = nullptr;
 	_hoverMenu = nullptr;
 	_albumOrder = nullptr;
 	_item = nullptr;
+	_replacementGif = nullptr;
 	_spoilered = false;
 	_invertCaption = false;
 	_lifetime.destroy();
@@ -114,7 +120,7 @@ void MediaEditManager::showMenu(
 	_menu = base::make_unique_q<Ui::PopupMenu>(
 		parent,
 		st::popupMenuWithIcons);
-	fillMenu(_menu->menu(), hasCaptionText, std::move(show));
+	fillMenu(_menu.get(), hasCaptionText, std::move(show));
 	if (!_menu->empty()) {
 		_menu->popup(QCursor::pos());
 	}
@@ -126,9 +132,15 @@ void MediaEditManager::setupReplaceHover(
 		Fn<bool()> hasCaptionText,
 		std::shared_ptr<ChatHelpers::Show> show) {
 	_hoverLifetime.destroy();
+	_gifPanel = nullptr;
+	_replaceButton = button.get();
+	_panelsParent = panelsParent.get();
 	button->events() | rpl::on_next([=](not_null<QEvent*> event) {
+		if (event->type() == QEvent::Hide) {
+			_gifPanel = nullptr;
+		}
 		if (event->type() == QEvent::Enter) {
-			if (ChatHelpers::ShowPanelOnClick()) {
+			if (ChatHelpers::ShowPanelOnClick() || _gifPanel) {
 				return;
 			}
 			if (_hoverMenu && _hoverMenu->isVisible()) {
@@ -138,7 +150,7 @@ void MediaEditManager::setupReplaceHover(
 			_hoverMenu = base::make_unique_q<Ui::DropdownMenu>(
 				panelsParent,
 				st::dropdownMenuWithIcons);
-			fillMenu(_hoverMenu->menu(), hasCaptionText(), show);
+			fillMenu(nullptr, hasCaptionText(), show);
 			if (!_hoverMenu->empty()) {
 				const auto anchor = panelsParent->mapFromGlobal(
 					button->mapToGlobal(QPoint()));
@@ -166,16 +178,30 @@ void MediaEditManager::setupReplaceHover(
 }
 
 void MediaEditManager::fillMenu(
-		not_null<Ui::Menu::Menu*> menu,
+		Ui::PopupMenu *popup,
 		bool hasCaptionText,
 		std::shared_ptr<ChatHelpers::Show> show) {
 	const auto media = _item ? _item->media() : nullptr;
 	if (!media || media->webpage()) {
 		return;
 	}
+	const auto menu = popup ? popup->menu() : _hoverMenu->menu();
 	const auto callback = [=](SendMenu::Action action, const auto &) {
 		apply(action, show);
 	};
+	if (show
+		&& _replaceButton
+		&& !_item->groupId()
+		&& _item->allowsEditMedia()
+		&& Data::CanSend(
+			_item->history()->peer,
+			ChatRestriction::SendGifs,
+			false)) {
+		menu->addAction(
+			tr::lng_attach_replace_gif(tr::now),
+			[=] { chooseGif(show); },
+			&st::menuIconGif);
+	}
 	if (show && Api::CanReorderAlbum(_item)) {
 		const auto reorder = [=] {
 			if (!_item) {
@@ -212,9 +238,29 @@ void MediaEditManager::fillMenu(
 	}
 	SendMenu::FillMediaEditActions(
 		menu,
+		popup,
 		st::defaultComposeIcons,
 		sendMenuDetails(hasCaptionText),
 		callback);
+}
+
+void MediaEditManager::chooseGif(std::shared_ptr<ChatHelpers::Show> show) {
+	if (!_item || !_replaceButton || !_panelsParent) {
+		return;
+	}
+	if (_hoverMenu) {
+		_hoverMenu->hideFast();
+	}
+	_gifPanel = ChatHelpers::ShowGifPickerPanel(
+		_panelsParent.data(),
+		_replaceButton.data(),
+		std::move(show),
+		_item->history()->peer,
+		[=](not_null<DocumentData*> document) {
+			resetCover();
+			_replacementGif = document;
+			_updateRequests.fire({});
+		});
 }
 
 Image *MediaEditManager::mediaPreview() {
@@ -222,13 +268,17 @@ Image *MediaEditManager::mediaPreview() {
 		return picked;
 	}
 	if (const auto media = _item ? _item->media() : nullptr) {
-		if (const auto photo = media->photo()) {
+		if (const auto photo = _replacementGif ? nullptr : media->photo()) {
 			return photo->getReplyPreview(
 				_item->fullId(),
 				_item->history()->peer,
 				_spoilered);
-		} else if (const auto document = media->document()) {
-			const auto cover = _coverCleared
+		}
+		const auto document = _replacementGif
+			? _replacementGif
+			: media->document();
+		if (document) {
+			const auto cover = (_replacementGif || _coverCleared)
 				? nullptr
 				: media->videoCover();
 			if (cover) {
@@ -238,13 +288,20 @@ Image *MediaEditManager::mediaPreview() {
 					_spoilered);
 			}
 			const auto result = document->getReplyPreview(
-				_item->fullId(),
+				(_replacementGif
+					? document->stickerOrGifOrigin()
+					: Data::FileOrigin(_item->fullId())),
 				_item->history()->peer,
 				_spoilered,
 				_coverCleared);
-			if (_coverCleared
-				&& document->replyPreviewLoaded(_spoilered)) {
-				_coverClearedLifetime.destroy();
+			if (document->replyPreviewLoaded(_spoilered)) {
+				_previewLifetime.destroy();
+			} else if ((_replacementGif || _coverCleared)
+				&& !_previewLifetime) {
+				_item->history()->session().downloaderTaskFinished(
+				) | rpl::on_next([=] {
+					_updateRequests.fire({});
+				}, _previewLifetime);
 			}
 			return result;
 		}
@@ -273,8 +330,17 @@ void MediaEditManager::paintCoverUpload(QPainter &p, QRect to) {
 	_coverUploader.paintUploading(p, to);
 }
 
-std::shared_ptr<Api::AlbumOrder> MediaEditManager::albumOrder() const {
-	return _albumOrder;
+Api::MediaEdit MediaEditManager::mediaEdit() {
+	return {
+		.spoilered = _spoilered,
+		.videoCover = videoCover(),
+		.albumOrder = _albumOrder,
+		.replacementGif = _replacementGif,
+	};
+}
+
+bool MediaEditManager::hasReplacementGif() const {
+	return _replacementGif != nullptr;
 }
 
 bool MediaEditManager::spoilered() const {
@@ -315,13 +381,14 @@ SendMenu::Details MediaEditManager::sendMenuDetails(
 	const auto editingMedia = media->allowsEditMedia();
 	const auto editPhoto = editingMedia ? media->photo() : nullptr;
 	const auto editDocument = editingMedia ? media->document() : nullptr;
-	const auto canSaveSpoiler = CanBeSpoilered(_item);
+	const auto canSaveSpoiler = _replacementGif || CanBeSpoilered(_item);
 	const auto canMoveCaption = media->allowsEditCaption()
 		&& hasCaptionText
-		&& (editPhoto
+		&& (_replacementGif
+			|| editPhoto
 			|| (editDocument
 				&& (editDocument->isVideoFile() || editDocument->isGifv())));
-	const auto canEditCover = CanEditVideoCover(_item);
+	const auto canEditCover = !_replacementGif && CanEditVideoCover(_item);
 	const auto hasCover = (_coverUploader.photo() != nullptr)
 		|| _coverUploader.uploading()
 		|| (media->videoCover() && !_coverCleared);
@@ -375,11 +442,12 @@ bool MediaEditManager::CanEditVideoCover(not_null<HistoryItem*> item) {
 }
 
 void MediaEditManager::editVideoCover(
-		std::shared_ptr<ChatHelpers::Show> show) {
+		std::shared_ptr<ChatHelpers::Show> show,
+		Editor::CoverSource source) {
 	if (!_item || !show || !CanEditVideoCover(_item)) {
 		return;
 	}
-	_coverUploader.choose(_item, std::move(show));
+	_coverUploader.choose(_item, std::move(show), source);
 }
 
 void MediaEditManager::removeVideoCover() {
@@ -389,11 +457,6 @@ void MediaEditManager::removeVideoCover() {
 	_coverCleared = media && (media->videoCover() != nullptr);
 	if (_coverCleared) {
 		media->document()->loadThumbnail(item->fullId());
-		_coverClearedLifetime.destroy();
-		item->history()->session().downloaderTaskFinished(
-		) | rpl::on_next([=] {
-			_updateRequests.fire({});
-		}, _coverClearedLifetime);
 	}
 	_updateRequests.fire({});
 }
@@ -401,7 +464,7 @@ void MediaEditManager::removeVideoCover() {
 void MediaEditManager::resetCover() {
 	_coverUploader.reset();
 	_coverCleared = false;
-	_coverClearedLifetime.destroy();
+	_previewLifetime.destroy();
 }
 
 } // namespace HistoryView

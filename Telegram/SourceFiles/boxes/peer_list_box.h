@@ -323,6 +323,13 @@ protected:
 
 	explicit PeerListRow(PeerListRowId id);
 
+	[[nodiscard]] const Ui::Text::String &statusText() const {
+		return _status;
+	}
+	[[nodiscard]] const style::color &statusFg(
+		const style::PeerListItem &st,
+		bool selected) const;
+
 private:
 	void createCheckbox(
 		const style::RoundImageCheckbox &st,
@@ -758,6 +765,7 @@ public:
 		updateRow(row, RowIndex());
 	}
 	void removeRow(not_null<PeerListRow*> row);
+	void clearRows();
 	void convertRowToSearchResult(not_null<PeerListRow*> row);
 	int fullRowsCount() const;
 	not_null<PeerListRow*> rowAt(int index) const;

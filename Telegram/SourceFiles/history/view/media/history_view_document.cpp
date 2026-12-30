@@ -76,6 +76,9 @@ constexpr auto kTranscribeShrinkScale = 0.82;
 constexpr auto kTranscribeGrowScale = 1.06;
 constexpr auto kTranscribePlatePadding = 0.09;
 constexpr auto kTranscribePlateRadius = 0.22;
+constexpr auto kCollapsedTranscribeLines = 2;
+constexpr auto kCollapsedFadeOpacity = 0.65;
+constexpr auto kCollapsedFadeExtent = 0.8;
 
 [[nodiscard]] std::vector<Ui::Paint::Blobs::BlobData> VoicePlaybackBlobs() {
 	return {
@@ -184,6 +187,86 @@ constexpr auto kTranscribePlateRadius = 0.22;
 		progress * kTranscribeChangeDuration / kTranscribeSlideDuration,
 		1.);
 	return anim::interpolatedRectF(from, to, anim::easeOutCubic(1., slide));
+}
+
+void FadeCollapsedTranscribeLine(QImage &image, QRect line, QRect pill) {
+	auto gradient = QLinearGradient(
+		0.,
+		0.,
+		0.,
+		line.height() * kCollapsedFadeExtent);
+	gradient.setStops({
+		{ 0., QColor(0, 0, 0, int(kCollapsedFadeOpacity * 255)) },
+		{ 1., QColor(0, 0, 0, 0) },
+	});
+	auto p = QPainter(&image);
+	p.setClipRect(line);
+	p.setCompositionMode(QPainter::CompositionMode_DestinationIn);
+	p.fillRect(line, gradient);
+	auto hq = PainterHighQualityEnabler(p);
+	const auto radius = pill.height() / 2.;
+	p.setCompositionMode(QPainter::CompositionMode_DestinationOut);
+	p.setPen(Qt::NoPen);
+	p.setBrush(Qt::black);
+	p.drawRoundedRect(pill, radius, radius);
+}
+
+[[nodiscard]] TranscribeButton *RowTranscribeButton(
+		not_null<const HistoryDocumentVoice*> voice) {
+	return voice->transcribeCollapsed ? nullptr : voice->transcribe.get();
+}
+
+[[nodiscard]] TextSelection FindTranscribeQuery(
+		not_null<const HistoryItem*> item,
+		const Ui::Text::String &text,
+		const QString &query) {
+	const auto saved = item->Get<HistoryMessageTranscription>();
+	return saved
+		? ApplyModificationsFrom(
+			FindSearchQueryHighlight(saved->text, query),
+			text)
+		: TextSelection();
+}
+
+[[nodiscard]] bool TranscribeRangeShown(
+		const Ui::Text::String &text,
+		TextSelection range,
+		int width) {
+	const auto last = uint16(range.to - 1);
+	return !text.countLetterRects({ last, range.to }, {
+		.geometry = Ui::Text::SimpleGeometry(width, 0, 0, false),
+		.clip = QRect(
+			0,
+			0,
+			width,
+			kCollapsedTranscribeLines * text.lineHeight()),
+	}).empty();
+}
+
+[[nodiscard]] uint16 ExcerptPosition(int position, int from) {
+	return uint16(std::min(
+		(position < from)
+			? 0
+			: (position - from + int(Ui::kQEllipsis.size())),
+		int(std::numeric_limits<uint16>::max())));
+}
+
+[[nodiscard]] TextSelection ExcerptSelection(
+		TextSelection selection,
+		int from) {
+	return {
+		ExcerptPosition(selection.from, from),
+		ExcerptPosition(selection.to, from),
+	};
+}
+
+[[nodiscard]] Ui::Text::StateResult ExcerptStateToText(
+		Ui::Text::StateResult state,
+		int from) {
+	const auto prefix = int(Ui::kQEllipsis.size());
+	state.afterSymbol = state.afterSymbol && (state.symbol >= prefix);
+	state.symbol = uint16(std::max(state.symbol - prefix, 0) + from);
+	return state;
 }
 
 [[nodiscard]] QRect TTLRectFromInner(const QRect &inner) {
@@ -470,7 +553,6 @@ void PaintWaveform(
 } // namespace
 
 struct Document::TranscribeHighlight {
-	TextSelection range;
 	QRectF from;
 	QRectF to;
 	Ui::Animations::Simple change;
@@ -491,7 +573,8 @@ Document::Document(
 	if (isRound) {
 		const auto &entry = _data->session().api().transcribes().entry(
 			realParent);
-		_transcribedRound = entry.shown;
+		_transcribedRound = entry.shown
+			|| realParent->Has<HistoryMessageTranscription>();
 	}
 
 	createComponents();
@@ -589,10 +672,49 @@ QSize Document::countOptimalSize() {
 		const auto history = _realParent->history();
 		const auto session = &history->session();
 		const auto transcribes = &session->api().transcribes();
+		const auto saved = _realParent->Get<HistoryMessageTranscription>();
+		const auto savedShown = transcribes->savedShown(_realParent);
 		const auto media = _parent->data()->media();
 		const auto restricted = !session->premium()
 			&& !transcribes->onDevice(_realParent);
-		if ((media && media->ttlSeconds())
+		const auto setTranscribeText = [&](
+				const TextWithEntities &text,
+				const Ui::Text::MarkedContext &context) {
+			const auto minResizeWidth = st::minPhotoSize
+				- rect::m::sum::h(_parent->bubblePadding());
+			voice->transcribeText = Ui::Text::String(minResizeWidth);
+			voice->transcribeText.setMarkedText(
+				st::messageTextStyle,
+				text,
+				kMarkupTextOptions,
+				context);
+			hasTranscribe = true;
+			if (const auto skipBlockWidth = (_parent->hasVisibleText()
+					|| !isBubbleBottom())
+				? 0
+				: _parent->skipBlockWidth()) {
+				voice->transcribeText.updateSkipBlock(
+					skipBlockWidth,
+					_parent->skipBlockHeight());
+			}
+		};
+		voice->transcribeCollapsed = saved && !savedShown;
+		voice->transcribeLayoutWidth = 0;
+		if (!voice->transcribeCollapsed
+			|| !transcribes->entry(_realParent).searched) {
+			voice->transcribeQuery = QString();
+		}
+		if (saved) {
+			if (!voice->transcribe) {
+				voice->transcribe = std::make_unique<TranscribeButton>(
+					_realParent,
+					false);
+			}
+			voice->transcribe->setLoading(false);
+			voice->transcribe->setOpened(true, nullptr);
+			setTranscribeText(tr::marked(saved->text), {});
+			timedTranscribe = !saved->units.empty();
+		} else if ((media && media->ttlSeconds())
 			|| IsHostedInstantViewMedia(_parent)
 			|| _realParent->isScheduled()
 			|| _realParent->isAdminLogEntry()
@@ -641,27 +763,12 @@ QSize Document::countOptimalSize() {
 			if (text.empty()) {
 				voice->transcribeText = {};
 			} else {
-				const auto minResizeWidth = st::minPhotoSize
-					- st::msgPadding.left()
-					- st::msgPadding.right();
-				voice->transcribeText = Ui::Text::String(minResizeWidth);
-				voice->transcribeText.setMarkedText(
-					st::messageTextStyle,
+				setTranscribeText(
 					text,
-					kMarkupTextOptions,
-					pending
+					(pending
 						? Ui::Text::LottieEmojiContext(std::move(descriptor))
-						: Ui::Text::MarkedContext());
-				hasTranscribe = true;
+						: Ui::Text::MarkedContext()));
 				timedTranscribe = !entry.units.empty() && !entry.failed;
-				if (const auto skipBlockWidth = (_parent->hasVisibleText()
-						|| !isBubbleBottom())
-					? 0
-					: _parent->skipBlockWidth()) {
-					voice->transcribeText.updateSkipBlock(
-						skipBlockWidth,
-						_parent->skipBlockHeight());
-				}
 			}
 		}
 		if (!timedTranscribe) {
@@ -672,7 +779,7 @@ QSize Document::countOptimalSize() {
 	}
 
 	auto thumbed = Get<HistoryDocumentThumbed>();
-	const auto &st = thumbed ? st::msgFileThumbLayout : st::msgFileLayout;
+	const auto &st = fileLayout(thumbed != nullptr);
 	if (thumbed) {
 		const auto &location = _data->thumbnailLocation();
 		auto tw = style::ConvertScale(location.width());
@@ -694,7 +801,7 @@ QSize Document::countOptimalSize() {
 		auto unread = (_data->isVoiceMessage() || _transcribedRound)
 			? (st::mediaUnreadSkip + st::mediaUnreadSize)
 			: 0;
-		accumulate_max(maxWidth, tleft + MaxStatusWidth(_data) + unread + _parent->skipBlockWidth() + st::msgPadding.right());
+		accumulate_max(maxWidth, tleft + MaxStatusWidth(_data) + unread + _parent->skipBlockWidth() + _parent->bubblePadding().right());
 	}
 
 	if (const auto named = Get<HistoryDocumentNamed>()) {
@@ -704,8 +811,9 @@ QSize Document::countOptimalSize() {
 	if (voice) {
 		const auto maxWaveformWidth = ::Media::Player::kWaveformSamplesCount *
 			(st::msgWaveformBar + st::msgWaveformSkip);
-		const auto transcribeWidth = voice->transcribe
-			? (voice->transcribe->size().width() + st::historyTranscribeSkip)
+		const auto button = RowTranscribeButton(voice);
+		const auto transcribeWidth = button
+			? (button->size().width() + st::historyTranscribeSkip)
 			: 0;
 		accumulate_max(
 			maxWidth,
@@ -728,17 +836,15 @@ QSize Document::countOptimalSize() {
 					+ tright));
 		}
 	}
-	if (!isBubbleTop()) {
-		minHeight -= st::msgFileTopMinus;
-	}
+	minHeight -= countTopMinus();
 
 	if (hasTranscribe) {
-		auto captionw = maxWidth
-			- st::msgPadding.left()
-			- st::msgPadding.right();
-		minHeight += voice->transcribeText.countHeight(captionw);
+		const auto &padding = _parent->bubblePadding();
+		auto captionw = maxWidth - rect::m::sum::h(padding);
+		validateTranscribeLayout(voice, captionw);
+		minHeight += transcribeSkip() + voice->transcribeHeight;
 		if (isBubbleBottom()) {
-			minHeight += st::msgPadding.bottom();
+			minHeight += padding.bottom();
 		}
 	}
 	return { maxWidth, minHeight };
@@ -749,7 +855,7 @@ QSize Document::countCurrentSize(int newWidth) {
 	const auto voice = Get<HistoryDocumentVoice>();
 	const auto hasTranscribe = voice && !voice->transcribeText.isEmpty();
 	const auto thumbed = Get<HistoryDocumentThumbed>();
-	const auto &st = thumbed ? st::msgFileThumbLayout : st::msgFileLayout;
+	const auto &st = fileLayout(thumbed != nullptr);
 	const auto hostedInstantView = IsHostedInstantViewMedia(_parent);
 	if (!captioned && !hasTranscribe) {
 		auto result = File::countCurrentSize(newWidth);
@@ -785,25 +891,25 @@ QSize Document::countCurrentSize(int newWidth) {
 	}
 
 	if (!hostedInstantView) {
-		accumulate_min(newWidth, maxWidth());
+		accumulate_min(newWidth, std::max(maxWidth(), bubbleWidthLimit()));
 	}
 	auto newHeight = st.padding.top() + st.thumbSize + st.padding.bottom();
-	if (!isBubbleTop()) {
-		newHeight -= st::msgFileTopMinus;
-	}
-	auto captionw = newWidth - st::msgPadding.left() - st::msgPadding.right();
+	newHeight -= countTopMinus();
+	const auto &padding = _parent->bubblePadding();
+	auto captionw = newWidth - rect::m::sum::h(padding);
 	if (hasTranscribe) {
-		newHeight += voice->transcribeText.countHeight(captionw);
+		validateTranscribeLayout(voice, captionw);
+		newHeight += transcribeSkip() + voice->transcribeHeight;
 		if (captioned) {
 			newHeight += st::mediaCaptionSkip;
 		} else if (isBubbleBottom()) {
-			newHeight += st::msgPadding.bottom();
+			newHeight += padding.bottom();
 		}
 	}
 	if (captioned) {
 		newHeight += captioned->caption.countHeight(captionw);
 		if (isBubbleBottom()) {
-			newHeight += st::msgPadding.bottom();
+			newHeight += padding.bottom();
 		}
 	}
 
@@ -820,7 +926,8 @@ void Document::draw(
 		int width,
 		LayoutMode mode,
 		Ui::BubbleRounding outsideRounding) const {
-	if (width < st::msgPadding.left() + st::msgPadding.right() + 1) return;
+	const auto &padding = _parent->bubblePadding();
+	if (width < rect::m::sum::h(padding) + 1) return;
 
 	ensureDataMediaCreated();
 
@@ -834,7 +941,7 @@ void Document::draw(
 	const auto sti = context.imageStyle();
 	const auto stm = context.messageStyle();
 
-	int captionw = width - st::msgPadding.left() - st::msgPadding.right();
+	int captionw = width - rect::m::sum::h(padding);
 
 	if (displayLoading && !mediaEditor) {
 		ensureAnimation();
@@ -846,11 +953,9 @@ void Document::draw(
 	const auto showPause = updateStatusText(&voicePosition);
 	const auto radial = isRadialAnimation();
 
-	const auto topMinus = isBubbleTop() ? 0 : st::msgFileTopMinus;
+	const auto topMinus = countTopMinus();
 	const auto thumbed = Get<HistoryDocumentThumbed>();
-	const auto &st = (mode == LayoutMode::Full)
-		? (thumbed ? st::msgFileThumbLayout : st::msgFileLayout)
-		: (thumbed ? st::msgFileThumbLayoutGrouped : st::msgFileLayoutGrouped);
+	const auto &st = fileLayout(thumbed != nullptr, mode);
 	const auto nameleft = st.padding.left() + st.thumbSize + st.thumbSkip;
 	const auto nametop = st.nameTop - topMinus;
 	const auto nameright = st.padding.right();
@@ -948,7 +1053,9 @@ void Document::draw(
 			if (_transcribedRound) {
 				if (const auto voice = Get<HistoryDocumentVoice>()) {
 					if (const auto &round = voice->round) {
-						if (round->fillFrame(inner.size())) {
+						const auto streamed = ::Media::Player::instance()
+							->roundVideoStreamed(_realParent);
+						if (streamed && round->fillFrame(inner.size())) {
 							p.drawImage(inner.topLeft(), round->frame());
 						} else {
 							DrawThumbnailAsSongCover(
@@ -1095,7 +1202,7 @@ void Document::draw(
 			drawCornerDownload(p, context, mode);
 		}
 	}
-	auto namewidth = width - nameleft - nameright;
+	auto namewidth = controlsWidth(width) - nameleft - nameright;
 	auto statuswidth = namewidth;
 
 	auto voiceStatusOverride = QString();
@@ -1136,12 +1243,13 @@ void Document::draw(
 				base::SafeRound(_voiceHoverProgress * voice->lastDurationMs) / 1000,
 				voice->lastDurationMs / 1000);
 		}
-		if (voice->transcribe && !mediaEditor) {
-			const auto size = voice->transcribe->size();
+		const auto button = RowTranscribeButton(voice);
+		if (button && !mediaEditor) {
+			const auto size = button->size();
 			namewidth -= st::historyTranscribeSkip + size.width();
 			const auto x = nameleft + namewidth + st::historyTranscribeSkip;
 			const auto y = st.padding.top() - topMinus;
-			voice->transcribe->paint(p, x, y, context);
+			button->paint(p, x, y, context);
 		}
 		p.save();
 		p.translate(nameleft, st.padding.top() - topMinus);
@@ -1206,15 +1314,35 @@ void Document::draw(
 	auto captiontop = bottom;
 	const auto captioned = Get<HistoryDocumentCaptioned>();
 	if (voice && !voice->transcribeText.isEmpty()) {
+		validateTranscribeLayout(voice, captionw);
+		captiontop += transcribeSkip();
+		const auto collapsed = (voice->transcribeShowMoreWidth > 0);
+		if (collapsed) {
+			p.save();
+			p.setClipRect(
+				padding.left(),
+				captiontop,
+				captionw,
+				((kCollapsedTranscribeLines + 1)
+					* voice->transcribeText.lineHeight()),
+				Qt::IntersectClip);
+		}
 		paintTranscribed(
 			p,
 			context,
-			{ st::msgPadding.left(), bottom },
+			{ padding.left(), captiontop },
 			captionw,
 			voicePosition,
 			selection);
+		if (collapsed) {
+			p.restore();
+			PaintTranscribePill(
+				p,
+				context,
+				transcribeShowMoreRect(voice, captiontop));
+		}
 		if (captioned) {
-			captiontop += voice->transcribeText.countHeight(captionw) + st::mediaCaptionSkip;
+			captiontop += voice->transcribeHeight + st::mediaCaptionSkip;
 		}
 		selection = HistoryView::UnshiftItemSelection(selection, voice->transcribeText);
 	}
@@ -1224,7 +1352,7 @@ void Document::draw(
 
 		auto highlightRequest = context.computeHighlightCache();
 		captioned->caption.draw(p, {
-			.position = { st::msgPadding.left(), captiontop },
+			.position = { padding.left(), captiontop },
 			.availableWidth = captionw,
 			.palette = &stm->textPalette,
 			.pre = stm->preCache.get(),
@@ -1311,6 +1439,12 @@ bool Document::hasHeavyPart() const {
 
 void Document::unloadHeavyPart() {
 	_dataMedia = nullptr;
+	if (const auto voice = Get<HistoryDocumentVoice>()) {
+		if (voice->round) {
+			voice->round = std::make_unique<::Media::Player::RoundPainter>(
+				_realParent);
+		}
+	}
 	if (const auto captioned = Get<HistoryDocumentCaptioned>()) {
 		captioned->caption.unloadPersistentAnimation();
 	}
@@ -1347,12 +1481,10 @@ void Document::drawCornerDownload(
 		|| AyuFeatures::MessageShot::isTakingShot()) {
 		return;
 	}
-	auto topMinus = isBubbleTop() ? 0 : st::msgFileTopMinus;
+	auto topMinus = countTopMinus();
 	const auto stm = context.messageStyle();
 	const auto thumbed = false;
-	const auto &st = (mode == LayoutMode::Full)
-		? (thumbed ? st::msgFileThumbLayout : st::msgFileLayout)
-		: (thumbed ? st::msgFileThumbLayoutGrouped : st::msgFileLayoutGrouped);
+	const auto &st = fileLayout(thumbed, mode);
 	const auto shift = st::historyAudioDownloadShift;
 	const auto size = st::historyAudioDownloadSize;
 	const auto inner = style::rtlrect(st.padding.left() + shift, st.padding.top() - topMinus + shift, size, size, width());
@@ -1412,11 +1544,9 @@ TextState Document::cornerDownloadTextState(
 		|| !downloadInCorner()) {
 		return result;
 	}
-	auto topMinus = isBubbleTop() ? 0 : st::msgFileTopMinus;
+	auto topMinus = countTopMinus();
 	const auto thumbed = false;
-	const auto &st = (mode == LayoutMode::Full)
-		? (thumbed ? st::msgFileThumbLayout : st::msgFileLayout)
-		: (thumbed ? st::msgFileThumbLayoutGrouped : st::msgFileLayoutGrouped);
+	const auto &st = fileLayout(thumbed, mode);
 	const auto shift = st::historyAudioDownloadShift;
 	const auto size = st::historyAudioDownloadSize;
 	const auto inner = style::rtlrect(st.padding.left() + shift, st.padding.top() - topMinus + shift, size, size, width());
@@ -1439,7 +1569,8 @@ TextState Document::textState(
 
 	auto result = TextState(_parent);
 
-	if (width < st::msgPadding.left() + st::msgPadding.right() + 1) {
+	const auto &padding = _parent->bubblePadding();
+	if (width < rect::m::sum::h(padding) + 1) {
 		return result;
 	}
 
@@ -1448,15 +1579,13 @@ TextState Document::textState(
 
 	updateStatusText();
 
-	const auto topMinus = isBubbleTop() ? 0 : st::msgFileTopMinus;
+	const auto topMinus = countTopMinus();
 	const auto thumbed = Get<HistoryDocumentThumbed>();
-	const auto &st = (mode == LayoutMode::Full)
-		? (thumbed ? st::msgFileThumbLayout : st::msgFileLayout)
-		: (thumbed ? st::msgFileThumbLayoutGrouped : st::msgFileLayoutGrouped);
+	const auto &st = fileLayout(thumbed != nullptr, mode);
 	const auto nameleft = st.padding.left() + st.thumbSize + st.thumbSkip;
 	const auto nametop = st.nameTop - topMinus;
 	const auto nameright = st.padding.right();
-	auto namewidth = width - nameleft - nameright;
+	auto namewidth = controlsWidth(width) - nameleft - nameright;
 	const auto linktop = st.linkTop - topMinus;
 	auto bottom = st.padding.top() + st.thumbSize + st.padding.bottom() - topMinus;
 	const auto rthumb = style::rtlrect(st.padding.left(), st.padding.top() - topMinus, st.thumbSize, st.thumbSize, width);
@@ -1497,13 +1626,13 @@ TextState Document::textState(
 	auto painth = layout.height();
 	if (voice) {
 		auto waveformbottom = st.padding.top() - topMinus + st::msgWaveformMax + st::msgWaveformMin;
-		if (voice->transcribe) {
-			const auto size = voice->transcribe->size();
+		if (const auto button = RowTranscribeButton(voice)) {
+			const auto size = button->size();
 			namewidth -= st::historyTranscribeSkip + size.width();
 			const auto x = nameleft + namewidth + st::historyTranscribeSkip;
 			const auto y = st.padding.top() - topMinus;
 			if (QRect(QPoint(x, y), size).contains(point)) {
-				result.link = voice->transcribe->link();
+				result.link = button->link();
 				return result;
 			}
 		}
@@ -1532,14 +1661,40 @@ TextState Document::textState(
 		}
 		transcribeLength = voice->transcribeText.length();
 		if (transcribeLength > 0) {
-			auto captionw = width - st::msgPadding.left() - st::msgPadding.right();
-			transcribeHeight = voice->transcribeText.countHeight(captionw);
+			auto captionw = width - rect::m::sum::h(padding);
+			validateTranscribeLayout(voice, captionw);
+			transcribeHeight = voice->transcribeHeight;
 			painth -= transcribeHeight;
+			bottom += transcribeSkip();
 			if (point.y() >= bottom && point.y() < bottom + transcribeHeight) {
-				result = TextState(_parent, voice->transcribeText.getState(
-					point - QPoint(st::msgPadding.left(), bottom),
-					width - st::msgPadding.left() - st::msgPadding.right(),
-					request.forText()));
+				if (transcribeShowMoreRect(voice, bottom).contains(point)) {
+					result.link = voice->transcribe->link();
+					return result;
+				}
+				const auto collapsed = (voice->transcribeShowMoreWidth > 0);
+				const auto visible = (kCollapsedTranscribeLines + 1)
+					* voice->transcribeText.lineHeight();
+				const auto below = collapsed && (point.y() >= bottom + visible);
+				const auto position = QPoint(
+					point.x() - padding.left(),
+					below ? (visible - 1) : (point.y() - bottom));
+				const auto &excerpt = voice->transcribeExcerpt;
+				auto state = !excerpt.isEmpty()
+					? ExcerptStateToText(
+						excerpt.getState(
+							position,
+							captionw,
+							request.forText()),
+						voice->transcribeExcerptFrom)
+					: voice->transcribeText.getState(
+						position,
+						captionw,
+						request.forText());
+				if (below) {
+					state.link = nullptr;
+					state.uponSymbol = false;
+				}
+				result = TextState(_parent, state);
 				return result;
 			}
 			bottom += transcribeHeight;
@@ -1556,19 +1711,19 @@ TextState Document::textState(
 		}
 		if (point.y() >= bottom) {
 			result = TextState(_parent, captioned->caption.getState(
-				point - QPoint(st::msgPadding.left(), bottom),
-				width - st::msgPadding.left() - st::msgPadding.right(),
+				point - QPoint(padding.left(), bottom),
+				width - rect::m::sum::h(padding),
 				request.forText()));
 			result.symbol += transcribeLength;
 			return result;
 		}
-		auto captionw = width - st::msgPadding.left() - st::msgPadding.right();
+		auto captionw = width - rect::m::sum::h(padding);
 		painth -= captioned->caption.countHeight(captionw);
 		if (isBubbleBottom()) {
-			painth -= st::msgPadding.bottom();
+			painth -= padding.bottom();
 		}
 	} else if (transcribeHeight && isBubbleBottom()) {
-		painth -= st::msgPadding.bottom();
+		painth -= padding.bottom();
 	}
 	const auto till = voice ? (nameleft + namewidth) : width;
 	if (QRect(0, 0, till, painth).contains(point)
@@ -1594,15 +1749,19 @@ void Document::updatePressed(QPoint point) {
 			return;
 		}
 		const auto thumbed = Get<HistoryDocumentThumbed>();
-		const auto &st = thumbed ? st::msgFileThumbLayout : st::msgFileLayout;
+		const auto &st = fileLayout(thumbed != nullptr);
 		const auto nameleft = st.padding.left() + st.thumbSize + st.thumbSkip;
 		const auto nameright = st.padding.right();
-		const auto transcribeWidth = voice->transcribe
-			? (st::historyTranscribeSkip + voice->transcribe->size().width())
+		const auto button = RowTranscribeButton(voice);
+		const auto transcribeWidth = button
+			? (st::historyTranscribeSkip + button->size().width())
 			: 0;
 		voice->setSeekingCurrent(std::clamp(
 			(point.x() - nameleft)
-				/ float64(width() - transcribeWidth - nameleft - nameright),
+				/ float64(controlsWidth(width())
+					- transcribeWidth
+					- nameleft
+					- nameright),
 			0.,
 			1.));
 		repaint();
@@ -1709,7 +1868,24 @@ SelectedQuote Document::selectedQuote(TextSelection selection) const {
 
 TextSelection Document::selectionFromQuote(
 		const SelectedQuote &quote) const {
-	if (const auto captioned = Get<HistoryDocumentCaptioned>()) {
+	const auto voice = Get<HistoryDocumentVoice>();
+	if (voice
+		&& quote.item == _realParent
+		&& quote.highlight.quoteOffset == kSearchQueryOffsetHint
+		&& _realParent->Has<HistoryMessageTranscription>()) {
+		const auto &query = quote.highlight.quote.text;
+		const auto result = FindTranscribeQuery(
+			_realParent,
+			voice->transcribeText,
+			query);
+		auto &transcribes = _data->session().api().transcribes();
+		if (!result.empty() && !transcribes.entry(_realParent).shown) {
+			transcribes.markSearched(_realParent);
+			voice->transcribeQuery = query;
+			voice->transcribeLayoutWidth = 0;
+		}
+		return result;
+	} else if (const auto captioned = Get<HistoryDocumentCaptioned>()) {
 		const auto result = Element::FindSelectionFromQuote(
 			captioned->caption,
 			quote);
@@ -1875,7 +2051,42 @@ void Document::paintTranscribed(
 	if (!p.isActive()) {
 		return;
 	}
-	const auto &text = Get<HistoryDocumentVoice>()->transcribeText;
+	const auto voice = Get<HistoryDocumentVoice>();
+	const auto collapsed = (voice->transcribeShowMoreWidth > 0);
+	const auto excerpt = !voice->transcribeExcerpt.isEmpty();
+	const auto from = voice->transcribeExcerptFrom;
+	const auto &text = excerpt
+		? voice->transcribeExcerpt
+		: voice->transcribeText;
+	auto searched = (_realParent->Has<HistoryMessageTranscription>()
+		&& !_parent->hasVisibleText())
+		? context.computeHighlightCache()
+		: std::nullopt;
+	if (searched) {
+		if (excerpt) {
+			searched->range = ExcerptSelection(searched->range, from);
+		}
+		positionMs = std::nullopt;
+	}
+	const auto lineHeight = voice->transcribeText.lineHeight();
+	const auto fadeTop = position.y()
+		+ kCollapsedTranscribeLines * lineHeight;
+	const auto line = QRect(0, 0, availableWidth, lineHeight);
+	const auto cut = transcribeShowMoreRect(voice, position.y()).translated(
+		-position.x(),
+		-fadeTop);
+	static auto cache = QImage();
+	const auto fade = Ui::Text::LinePostprocess{
+		.method = [=](int index) -> Fn<void(QImage&)> {
+			if (index != kCollapsedTranscribeLines) {
+				return nullptr;
+			}
+			return [=](QImage &image) {
+				FadeCollapsedTranscribeLine(image, line, cut);
+			};
+		},
+		.cache = &cache,
+	};
 	const auto stm = context.messageStyle();
 	auto args = Ui::Text::PaintContext{
 		.position = position,
@@ -1883,23 +2094,26 @@ void Document::paintTranscribed(
 		.clip = context.clip,
 		.palette = context.textPalette,
 		.paused = context.paused,
-		.selection = selection,
+		.selection = (excerpt
+			? ExcerptSelection(selection, from)
+			: selection),
+		.highlight = (searched ? &*searched : nullptr),
+		.useFullWidth = collapsed,
+		.linePostprocess = collapsed ? &fade : nullptr,
 	};
-	const auto active = (positionMs || _transcribeHighlight)
-		&& validateTranscribeHighlight(
+	if (positionMs || _transcribeHighlight) {
+		validateTranscribeHighlight(
 			positionMs,
 			availableWidth,
 			p.paintEngine()->paintDevice()->devicePixelRatioF());
-	const auto state = _transcribeHighlight.get();
-	if (!state) {
-		p.setPen(stm->historyTextFg);
-		text.draw(p, args);
-		return;
 	}
-	const auto dark = context.st->dark();
-	const auto out = context.outbg;
-	const auto opacity = state->opacity.value(state->shown ? 1. : 0.);
+	const auto state = _transcribeHighlight.get();
+	const auto opacity = state
+		? state->opacity.value(state->shown ? 1. : 0.)
+		: 0.;
 	if (opacity > 0.) {
+		const auto dark = context.st->dark();
+		const auto out = context.outbg;
 		const auto progress = state->change.value(1.);
 		const auto plate = TranscribePlate(state->from, state->to, progress);
 		auto rect = QRectF(
@@ -1913,25 +2127,11 @@ void Document::paintTranscribed(
 		p.setBrush(anim::with_alpha(stm->msgFileBg->c, alpha * opacity));
 		p.drawRoundedRect(rect, radius, radius);
 	}
-	const auto dimmed = QPen(anim::with_alpha(
-		stm->historyTextFg->c,
-		(dark ? (out ? 0.55 : 0.47) : (out ? 0.36 : 0.40))));
-	if (active && state->unit < 0) {
-		p.setPen(dimmed);
-	} else {
-		p.setPen(stm->historyTextFg);
-		if (active && !state->range.empty()) {
-			args.progress = {
-				.range = state->range,
-				.current = &stm->msgFileThumbLinkFg->p,
-				.future = &dimmed,
-			};
-		}
-	}
+	p.setPen(stm->historyTextFg);
 	text.draw(p, args);
 }
 
-bool Document::validateTranscribeHighlight(
+void Document::validateTranscribeHighlight(
 		std::optional<int> positionMs,
 		int availableWidth,
 		float64 ratio) const {
@@ -1951,14 +2151,21 @@ bool Document::validateTranscribeHighlight(
 		} else if (!state->opacity.animating()) {
 			_transcribeHighlight = nullptr;
 		}
-		return false;
+		return;
 	}
+	const auto voice = Get<HistoryDocumentVoice>();
 	const auto session = &_realParent->history()->session();
 	const auto &entry = session->api().transcribes().entry(_realParent);
-	const auto &units = entry.units;
-	if (units.empty() || entry.failed) {
+	const auto saved = _realParent->Get<HistoryMessageTranscription>();
+	const auto error = !saved
+		&& (entry.failed || entry.toolong || entry.unrecognized);
+	const auto &units = saved ? saved->units : entry.units;
+	if (units.empty()
+		|| error
+		|| _transcribedRound
+		|| voice->transcribeShowMoreWidth) {
 		_transcribeHighlight = nullptr;
-		return false;
+		return;
 	} else if (!_transcribeHighlight) {
 		_transcribeHighlight = std::make_unique<TranscribeHighlight>();
 	}
@@ -1971,21 +2178,23 @@ bool Document::validateTranscribeHighlight(
 	if (state->unit == index
 		&& state->width == availableWidth
 		&& state->ratio == ratio) {
-		return true;
+		return;
 	}
 	const auto changed = (state->unit != index);
 	state->unit = index;
 	state->width = availableWidth;
 	state->ratio = ratio;
 
-	const auto &text = Get<HistoryDocumentVoice>()->transcribeText;
-	state->range = (index >= 0)
+	const auto &text = voice->transcribeText;
+	const auto range = (index >= 0)
 		? TranscribedUnitSelection(units[index], text)
 		: TextSelection();
 	auto target = QRectF();
-	if (!state->range.empty()) {
+	if (!range.empty()) {
 		const auto core = TranscribedUnitSelection(
-			TranscribedUnitCore(units[index], entry.result),
+			TranscribedUnitCore(
+				units[index],
+				saved ? saved->text : entry.result),
 			text);
 		const auto rects = text.countHighlightRects({ &core, 1 }, {
 			.geometry = Ui::Text::SimpleGeometry(
@@ -2042,15 +2251,181 @@ bool Document::validateTranscribeHighlight(
 	} else if (state->to != target) {
 		state->from = state->to = target;
 	}
-	return true;
+}
+
+const style::HistoryFileLayout &Document::fileLayout(
+		bool thumbed,
+		LayoutMode mode) const {
+	if (mode == LayoutMode::Full) {
+		return DocumentFileLayout(_parent, thumbed);
+	} else if (_parent->bubbleless()) {
+		return thumbed
+			? st::msgFileThumbLayoutGroupedBubbleless
+			: st::msgFileLayoutGroupedBubbleless;
+	}
+	return thumbed
+		? st::msgFileThumbLayoutGrouped
+		: st::msgFileLayoutGrouped;
+}
+
+int Document::countTopMinus() const {
+	return (isBubbleTop() || _parent->bubbleless())
+		? 0
+		: st::msgFileTopMinus;
+}
+
+int Document::transcribeSkip() const {
+	return _parent->bubbleless() ? st::msgFileLayout.padding.bottom() : 0;
+}
+
+int Document::controlsWidth(int width) const {
+	return (_parent->bubbleless() && Has<HistoryDocumentVoice>())
+		? std::min(width, maxWidth())
+		: width;
+}
+
+void Document::validateTranscribeLayout(
+		not_null<const HistoryDocumentVoice*> voice,
+		int captionw) const {
+	if (voice->transcribeLayoutWidth == captionw) {
+		return;
+	}
+	const auto &text = voice->transcribeText;
+	voice->transcribeLayoutWidth = captionw;
+	voice->transcribeShowMoreWidth = 0;
+	voice->transcribeExcerpt = Ui::Text::String();
+	if (!voice->transcribeCollapsed) {
+		voice->transcribeHeight = text.countHeight(captionw);
+		return;
+	}
+	const auto skip = (_parent->hasVisibleText() || !isBubbleBottom())
+		? 0
+		: _parent->skipBlockWidth();
+	auto elided = false;
+	auto geometry = Ui::Text::SimpleGeometry(
+		captionw,
+		kCollapsedTranscribeLines + 1,
+		0,
+		false);
+	geometry.outElided = &elided;
+	const auto fit = text.countDimensions(geometry, {
+		.lineWidths = true,
+		.reserve = kCollapsedTranscribeLines + 1,
+	});
+	voice->transcribeHeight = fit.height;
+	const auto &lines = fit.lineWidths;
+	// A third line no wider than the date skip block holds no text.
+	if (!elided
+		&& (int(lines.size()) <= kCollapsedTranscribeLines
+			|| lines.back() <= skip)) {
+		return;
+	}
+	const auto &padding = st::historyTranscribePillPadding;
+	const auto pillWidth = std::min(
+		(padding.left()
+			+ st::historyTranscribeInIcon.width()
+			+ st::historyTranscribePillSkip
+			+ st::historyTranscribePillFont->width(
+				tr::lng_audio_transcribe_show(tr::now))
+			+ padding.right()),
+		captionw);
+	voice->transcribeShowMoreWidth = pillWidth;
+	const auto line = text.lineHeight();
+	const auto pill = st::historyTranscribePillHeight;
+	const auto date = (_parent->hasVisibleText() || !isBubbleBottom())
+		? 0
+		: _parent->skipBlockHeight();
+	voice->transcribeHeight = kCollapsedTranscribeLines * line
+		+ ((pillWidth + 2 * skip <= captionw)
+			? std::max(line + date, pill)
+			: (std::max(line, pill) + date));
+	if (!voice->transcribeQuery.isEmpty()) {
+		validateTranscribeExcerpt(voice, captionw);
+	}
+}
+
+void Document::validateTranscribeExcerpt(
+		not_null<const HistoryDocumentVoice*> voice,
+		int captionw) const {
+	const auto &text = voice->transcribeText;
+	const auto base = text.toString();
+	const auto found = FindTranscribeQuery(
+		_realParent,
+		text,
+		voice->transcribeQuery);
+	if (found.empty()
+		|| found.to > base.size()
+		|| TranscribeRangeShown(text, found, captionw)) {
+		return;
+	}
+	const auto excerpt = [&](int offset) {
+		voice->transcribeExcerptFrom = offset;
+		voice->transcribeExcerpt = Ui::Text::String(
+			st::messageTextStyle,
+			tr::marked(Ui::kQEllipsis + base.mid(offset)),
+			kMarkupTextOptions,
+			text.minResizeWidth());
+	};
+	const auto font = st::messageTextStyle.font;
+	auto end = int(found.from);
+	while (end > 0 && base[end - 1].isSpace()) {
+		--end;
+	}
+	auto from = int(found.from);
+	for (auto i = end; i > 0;) {
+		i -= (i > 1 && base[i - 1].isLowSurrogate()) ? 2 : 1;
+		if (base[i] == QChar::LineFeed
+			|| font->elidew + font->width(base.mid(i, end - i)) > captionw) {
+			break;
+		}
+		from = i;
+	}
+	for (auto i = from; i < int(found.from); ++i) {
+		if ((!i || base[i - 1].isSpace()) && !base[i].isSpace()) {
+			from = i;
+			break;
+		}
+	}
+	if (from > 0 && from < int(found.from)) {
+		excerpt(from);
+		if (TranscribeRangeShown(
+				voice->transcribeExcerpt,
+				ExcerptSelection(found, from),
+				captionw)) {
+			return;
+		}
+	}
+	if (found.from > 0) {
+		excerpt(found.from);
+	}
+}
+
+QRect Document::transcribeShowMoreRect(
+		not_null<const HistoryDocumentVoice*> voice,
+		int top) const {
+	const auto width = voice->transcribeShowMoreWidth;
+	return QRect(
+		(_parent->bubblePadding().left()
+			+ (voice->transcribeLayoutWidth - width) / 2),
+		top + kCollapsedTranscribeLines * voice->transcribeText.lineHeight(),
+		width,
+		st::historyTranscribePillHeight);
 }
 
 QMargins Document::bubbleMargins() const {
 	if (!Has<HistoryDocumentThumbed>()) {
-		return st::msgPadding;
+		return _parent->bubblePadding();
 	}
-	const auto padding = st::msgFileThumbLayout.padding;
+	const auto padding = fileLayout(true).padding;
 	return QMargins(padding.left(), padding.top(), padding.right(), padding.bottom());
+}
+
+int Document::bubbleWidthLimit() const {
+	const auto voice = Get<HistoryDocumentVoice>();
+	return (voice && _parent->bubbleless())
+		? (voice->transcribeText.maxWidth()
+			+ rect::m::sum::h(_parent->bubblePadding()))
+		: 0;
 }
 
 void Document::refreshCaption(bool last) {
@@ -2085,9 +2460,11 @@ int Document::widenGroupingMaxWidth(int current, bool last) {
 		return current;
 	}
 	const auto &caption = captioned->caption;
-	const auto padding = st::msgPadding.left() + st::msgPadding.right();
+	const auto padding = rect::m::sum::h(_parent->bubblePadding());
 	const auto proseFull = padding + caption.maxWidth();
-	const auto proseCapped = std::min(proseFull, int(st::msgMaxWidth));
+	const auto proseCapped = _parent->bubbleless()
+		? proseFull
+		: std::min(proseFull, int(st::msgMaxWidth));
 	const auto monospaceRaw = caption.countMaxMonospaceWidth();
 	const auto monospaceFull = monospaceRaw
 		? (padding + monospaceRaw)
@@ -2095,14 +2472,18 @@ int Document::widenGroupingMaxWidth(int current, bool last) {
 	return std::max({ current, proseCapped, monospaceFull });
 }
 
+QMargins Document::paddingForGrouping() const {
+	const auto thumbed = Has<HistoryDocumentThumbed>();
+	return fileLayout(thumbed, LayoutMode::Grouped).padding;
+}
+
 QSize Document::sizeForGroupingOptimal(int maxWidth, bool last) const {
 	const auto thumbed = Get<HistoryDocumentThumbed>();
-	const auto &st = (thumbed ? st::msgFileThumbLayoutGrouped : st::msgFileLayoutGrouped);
+	const auto &st = fileLayout(thumbed != nullptr, LayoutMode::Grouped);
 	auto height = st.padding.top() + st.thumbSize + st.padding.bottom();
 	if (const auto captioned = Get<HistoryDocumentCaptioned>()) {
 		auto captionw = maxWidth
-			- st::msgPadding.left()
-			- st::msgPadding.right();
+			- rect::m::sum::h(_parent->bubblePadding());
 		height += captioned->caption.countHeight(captionw);
 	}
 	return { maxWidth, height };
@@ -2110,12 +2491,11 @@ QSize Document::sizeForGroupingOptimal(int maxWidth, bool last) const {
 
 QSize Document::sizeForGrouping(int width) const {
 	const auto thumbed = Get<HistoryDocumentThumbed>();
-	const auto &st = (thumbed ? st::msgFileThumbLayoutGrouped : st::msgFileLayoutGrouped);
+	const auto &st = fileLayout(thumbed != nullptr, LayoutMode::Grouped);
 	auto height = st.padding.top() + st.thumbSize + st.padding.bottom();
 	if (const auto captioned = Get<HistoryDocumentCaptioned>()) {
 		auto captionw = width
-			- st::msgPadding.left()
-			- st::msgPadding.right();
+			- rect::m::sum::h(_parent->bubblePadding());
 		height += captioned->caption.countHeight(captionw);
 	}
 	return { maxWidth(), height };
@@ -2437,6 +2817,17 @@ bool DrawThumbnailAsSongCover(
 	p.drawPixmap(rect.topLeft(), cover);
 
 	return true;
+}
+
+const style::HistoryFileLayout &DocumentFileLayout(
+		not_null<const Element*> view,
+		bool thumbed) {
+	if (view->bubbleless()) {
+		return thumbed
+			? st::msgFileThumbLayoutBubbleless
+			: st::msgFileLayoutBubbleless;
+	}
+	return thumbed ? st::msgFileThumbLayout : st::msgFileLayout;
 }
 
 rpl::producer<> TTLVoiceStops(FullMsgId fullId) {

@@ -30,6 +30,22 @@ constexpr auto kOliveLightness = 0.66;
 constexpr auto kOliveRange = 0.18;
 constexpr auto kWhiteTextContrast = 4.5;
 constexpr auto kAlphaStep = 8;
+constexpr auto kPagePillLight = 0.07;
+constexpr auto kPagePillDark = 0.10;
+constexpr auto kPagePillMax = 0.25;
+constexpr auto kPagePillStep = 0.01;
+constexpr auto kPagePillContrast = 1.12;
+constexpr auto kPageSelectedMax = 0.35;
+constexpr auto kPageTextContrast = 4.5;
+constexpr auto kPageOverAlphaLight = 0.08;
+constexpr auto kPageOverAlphaDark = 0.10;
+constexpr auto kPageScrollBgAlpha = 0x1a;
+constexpr auto kPageScrollBgOverAlpha = 0x2c;
+constexpr auto kPageScrollBarAlpha = 0x53;
+constexpr auto kPageScrollBarOverAlpha = 0x7a;
+constexpr auto kPageOutStrongAlpha = 0xde;
+constexpr auto kPageOutSecondaryAlpha = 0x88;
+constexpr auto kPageOutFaintAlpha = 0x40;
 
 using Getter = const style::color &(style::palette_data::*)() const;
 
@@ -471,6 +487,78 @@ void Replace(
 	}
 }
 
+void SetGrayOutgoing(
+		const style::palette &palette,
+		const QColor &pill,
+		const QColor &text) {
+	const auto selected = palette.msgInBgSelected()->c;
+	const auto setPair = [&](
+			const style::color &color,
+			const style::color &colorSelected,
+			int alpha) {
+		const auto over = WithAlpha(text, alpha);
+		Set(color, Composite(over, pill));
+		Set(colorSelected, Composite(over, selected));
+	};
+	const auto setShadow = [&](const style::color &color) {
+		Set(color, WithAlpha(text, color->c.alpha()));
+	};
+	const auto &side = Outgoing();
+	Replace(palette, (palette.*side.bg)(), pill, side.bgDependents);
+	Replace(
+		palette,
+		(palette.*side.bgSelected)(),
+		selected,
+		side.dependents);
+	setPair(
+		palette.msgOutServiceFg(),
+		palette.msgOutServiceFgSelected(),
+		kPageOutStrongAlpha);
+	setPair(
+		palette.msgOutReplyBarColor(),
+		palette.msgOutReplyBarSelColor(),
+		kPageOutStrongAlpha);
+	setPair(
+		palette.historyOutIconFg(),
+		palette.historyOutIconFgSelected(),
+		kPageOutStrongAlpha);
+	setPair(
+		palette.msgOutMonoFg(),
+		palette.msgOutMonoFgSelected(),
+		kPageOutStrongAlpha);
+	setPair(
+		palette.msgFileOutBg(),
+		palette.msgFileOutBgSelected(),
+		kPageOutStrongAlpha);
+	setPair(
+		palette.msgFileThumbLinkOutFg(),
+		palette.msgFileThumbLinkOutFgSelected(),
+		kPageOutStrongAlpha);
+	setPair(
+		palette.msgWaveformOutActive(),
+		palette.msgWaveformOutActiveSelected(),
+		kPageOutStrongAlpha);
+	setPair(
+		palette.historyCallArrowOutFg(),
+		palette.historyCallArrowOutFgSelected(),
+		kPageOutStrongAlpha);
+	setPair(
+		palette.msgOutDateFg(),
+		palette.msgOutDateFgSelected(),
+		kPageOutSecondaryAlpha);
+	setPair(
+		palette.mediaOutFg(),
+		palette.mediaOutFgSelected(),
+		kPageOutSecondaryAlpha);
+	setPair(
+		palette.msgWaveformOutInactive(),
+		palette.msgWaveformOutInactiveSelected(),
+		kPageOutFaintAlpha);
+	Set(palette.historySendingOutIconFg(), palette.msgOutDateFg()->c);
+	setShadow(palette.msgOutShadow());
+	setShadow(palette.msgOutShadowSelected());
+}
+
 void SetContrasted(
 		const style::color &color,
 		const std::vector<QColor> &backgrounds,
@@ -593,6 +681,60 @@ std::vector<QColor> DarkenUnderWhiteText(std::vector<QColor> colors) {
 		}
 	}
 	return colors;
+}
+
+QColor PageSurfaceColor(const style::palette &palette) {
+	return Composite(
+		palette.msgInBg()->c,
+		WithAlpha(palette.windowBg()->c, 255));
+}
+
+void AdjustPaletteForPage(const style::palette &palette, bool grayOutgoing) {
+	const auto page = PageSurfaceColor(palette);
+	const auto fg = Composite(palette.historyTextInFg()->c, page);
+	const auto mix = [&](float64 ratio) {
+		const auto blend = [&](int a, int b) {
+			return int(std::round(a + (b - a) * ratio));
+		};
+		return QColor(
+			blend(page.red(), fg.red()),
+			blend(page.green(), fg.green()),
+			blend(page.blue(), fg.blue()));
+	};
+	const auto dark = CountContrast(page, QColor(0, 0, 0))
+		< CountContrast(page, QColor(255, 255, 255));
+	auto ratio = dark ? kPagePillDark : kPagePillLight;
+	auto pill = mix(ratio);
+	while (CountContrast(pill, page) < kPagePillContrast
+		&& ratio < kPagePillMax) {
+		ratio += kPagePillStep;
+		pill = mix(ratio);
+	}
+	const auto selected = mix(std::min(2 * ratio, kPageSelectedMax));
+	const auto text = EnsureContrast(
+		fg,
+		{ pill, selected },
+		kPageTextContrast,
+		true);
+	Set(palette.msgServiceBg(), pill);
+	Set(palette.msgServiceBgSelected(), selected);
+	Set(palette.msgServiceFg(), text);
+	Set(palette.msgImgReplyBarColor(), text);
+	Set(palette.msgBotKbIconFg(), text);
+	auto over = text;
+	over.setAlphaF(dark ? kPageOverAlphaDark : kPageOverAlphaLight);
+	Set(palette.msgBotKbOverBgAdd(), over);
+	Set(palette.historyScrollBg(), WithAlpha(text, kPageScrollBgAlpha));
+	Set(
+		palette.historyScrollBgOver(),
+		WithAlpha(text, kPageScrollBgOverAlpha));
+	Set(palette.historyScrollBarBg(), WithAlpha(text, kPageScrollBarAlpha));
+	Set(
+		palette.historyScrollBarBgOver(),
+		WithAlpha(text, kPageScrollBarOverAlpha));
+	if (grayOutgoing && !dark) {
+		SetGrayOutgoing(palette, pill, text);
+	}
 }
 
 } // namespace Ui

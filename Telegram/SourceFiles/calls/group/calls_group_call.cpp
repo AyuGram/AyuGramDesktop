@@ -21,6 +21,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "calls/group/calls_group_common.h"
 #include "calls/group/calls_group_engine.h"
 #include "calls/group/calls_group_messages.h"
+#include "calls/calls_call.h"
 #include "calls/calls_instance.h"
 #include "core/application.h"
 #include "core/core_settings.h"
@@ -128,6 +129,19 @@ using JoinClientFields = std::variant<
 [[nodiscard]] const std::string &EmptyString() {
 	static const auto result = std::string();
 	return result;
+}
+
+void TurnCameraOff(
+		const std::shared_ptr<tgcalls::VideoCaptureInterface> &capture) {
+	capture->setState(tgcalls::VideoState::Inactive);
+	// Outlive the native disable it queues on macOS.
+	capture->withNativeImplementation([capture](void *) {});
+}
+
+[[nodiscard]] bool CurrentCallUsesCapture(
+		const std::shared_ptr<tgcalls::VideoCaptureInterface> &capture) {
+	const auto current = Core::App().calls().currentCall();
+	return current && (current->peekVideoCapture() == capture);
 }
 
 } // namespace
@@ -520,7 +534,7 @@ GroupCall::GroupCall(
 			_initialMuteStateSent = true;
 			maybeSendMutedUpdate(previous);
 		}
-	}, _lifetime);
+	}, _captureLifetime);
 
 	_instanceState.value(
 	) | rpl::filter([=] {
@@ -559,6 +573,9 @@ GroupCall::GroupCall(
 	}
 
 	setupMediaDevices();
+	if (!startInfo.migrating || _sharedCall) {
+		trackCaptureMute();
+	}
 	setupOutgoingVideo();
 	if (_sharedCall && conference()) {
 		setupConferenceCall();
@@ -608,7 +625,7 @@ void GroupCall::processConferenceStart(StartConferenceInfo conference) {
 			});
 		});
 		_screenState = Webrtc::VideoState::Active;
-	} else {
+	} else if (!CurrentCallUsesCapture(conference.videoCapture)) {
 		_cameraCapture = std::move(conference.videoCapture);
 		_cameraCapture->setOnFatalError([=] {
 			crl::on_main(weak, [=] {
@@ -616,14 +633,16 @@ void GroupCall::processConferenceStart(StartConferenceInfo conference) {
 			});
 		});
 		_cameraState = Webrtc::VideoState::Active;
+		if (!isSharingCamera()) {
+			TurnCameraOff(_cameraCapture);
+		}
 	}
 }
 
 GroupCall::~GroupCall() {
 	_e2e = nullptr;
-	destroyScreencast();
+	releaseCapture();
 	destroyController();
-	Core::App().mediaDevices().setCaptureMuteTracker(this, false);
 	_messages->undoScheduledPaidOnDestroy();
 }
 
@@ -757,6 +776,13 @@ bool GroupCall::isCameraPaused() const {
 
 const std::string &GroupCall::cameraSharingEndpoint() const {
 	return isSharingCamera() ? _cameraEndpoint : EmptyString();
+}
+
+bool GroupCall::hasCameraCapture() const {
+	return _cameraCapture
+		|| (_startConferenceInfo
+			&& _startConferenceInfo->videoCapture
+			&& _startConferenceInfo->videoCaptureScreenId.isEmpty());
 }
 
 QString GroupCall::screenSharingDeviceId() const {
@@ -1004,6 +1030,16 @@ void GroupCall::checkGlobalShortcutAvailability() {
 	}
 }
 
+bool GroupCall::IsEnding(State state) {
+	constexpr auto kEnding = std::array{
+		State::HangingUp,
+		State::FailedHangingUp,
+		State::Ended,
+		State::Failed,
+	};
+	return ranges::contains(kEnding, state);
+}
+
 void GroupCall::setState(State state) {
 	const auto current = _state.current();
 	if (current == State::Failed) {
@@ -1034,12 +1070,13 @@ void GroupCall::setState(State state) {
 		|| state == State::Failed) {
 		// Destroy controller before destroying Call Panel,
 		// so that the panel hide animation is smooth.
-		destroyScreencast();
+		releaseCapture();
 		destroyController();
 	}
 	switch (state) {
 	case State::HangingUp:
 	case State::FailedHangingUp:
+		releaseCapture(); // the leave request may wait for the network
 		stopConnectingSound();
 		_delegate->groupCallPlaySound(Delegate::GroupCallSound::Ended);
 		break;
@@ -1678,6 +1715,7 @@ void GroupCall::startConference() {
 		joinDone(result, wasMuteState, wasVideoStopped, true);
 	}).fail([=](const MTP::Error &error) {
 		_createRequestId = 0;
+		_joinState.finish();
 		LOG(("Call Error: Could not create, error: %1"
 			).arg(error.type()));
 		hangup();
@@ -1699,9 +1737,14 @@ void GroupCall::joinDone(
 		? State::Connecting
 		: State::Joined);
 	applyMeInCallLocally();
+	if (justCreated && _startConferenceInfo->migrating) {
+		trackCaptureMute();
+	}
 	maybeSendMutedUpdate(wasMuteState);
 	_systemMuteReconciled = true;
-	if (!_rtmp && !videoStream()) {
+	if (!_captureLifetime) {
+		destroyController();
+	} else if (!_rtmp && !videoStream()) {
 		const auto state = muted();
 		const auto nowMuted = (state != MuteState::Active)
 			&& (state != MuteState::PushToTalk);
@@ -1744,6 +1787,9 @@ void GroupCall::joinDone(
 		Core::App().calls().startedConferenceReady(
 			this,
 			*_startConferenceInfo);
+		if (Core::App().calls().currentGroupCall() != this) {
+			return;
+		}
 	}
 
 	trackParticipantsWithAccess();
@@ -1771,8 +1817,8 @@ void GroupCall::joinDone(
 			sendOutboundBlock(base::take(_pendingOutboundBlock));
 		}
 	}
-	if (const auto once = base::take(_startConferenceInfo)) {
-		processConferenceStart(*once);
+	if (_startConferenceInfo && Core::App().calls().inGroupCall()) {
+		processConferenceStart(*base::take(_startConferenceInfo));
 	}
 	for (const auto &callback : base::take(_rejoinedCallbacks)) {
 		callback();
@@ -1794,7 +1840,7 @@ void GroupCall::joinFail(const QString &error) {
 	LOG(("Call Error: Could not join, error: %1").arg(error));
 
 	if (_id && error == u"GROUPCALL_SSRC_DUPLICATE_MUCH") {
-		rejoin();
+		checkNextJoinAction();
 		return;
 	}
 
@@ -2144,13 +2190,13 @@ void GroupCall::finish(FinishType type) {
 		? State::HangingUp
 		: State::FailedHangingUp;
 	const auto state = _state.current();
-	if (state == State::HangingUp
-		|| state == State::FailedHangingUp
-		|| state == State::Ended
-		|| state == State::Failed) {
+	if (state == State::Ended || state == State::Failed) {
 		return;
 	} else if (_joinState.action == JoinAction::None && !_joinState.ssrc) {
 		setState(finalState);
+		return;
+	} else if (state == State::HangingUp
+		|| state == State::FailedHangingUp) {
 		return;
 	}
 	setState(hangupState);
@@ -2162,6 +2208,9 @@ void GroupCall::leave() {
 	Expects(_joinState.action == JoinAction::None);
 
 	_joinState.action = JoinAction::Leaving;
+	if (_instance) {
+		destroyController(); // no join needs its payload any more
+	}
 
 	const auto finalState = (_state.current() == State::HangingUp)
 		? State::Ended
@@ -2648,7 +2697,9 @@ void GroupCall::setupMediaDevices() {
 	}) | rpl::on_next([=](const Webrtc::DeviceResolvedId &deviceId) {
 		_cameraCapture->switchToDevice(deviceId.value.toStdString(), false);
 	}, _lifetime);
+}
 
+void GroupCall::trackCaptureMute() {
 	if (!_rtmp && !videoStream()) {
 		_muted.value() | rpl::on_next([=](MuteState state) {
 			const auto devices = &Core::App().mediaDevices();
@@ -2658,7 +2709,7 @@ void GroupCall::setupMediaDevices() {
 				&& !MicrophonePermissionUndecided();
 			devices->setCaptureMuted(muted);
 			devices->setCaptureMuteTracker(this, track);
-		}, _lifetime);
+		}, _captureLifetime);
 	}
 }
 
@@ -2812,7 +2863,10 @@ void GroupCall::setupOutgoingVideo() {
 			}
 			_cameraCapture->setState(tgcalls::VideoState::Active);
 		} else if (_cameraCapture) {
-			_cameraCapture->setState(tgcalls::VideoState::Inactive);
+			TurnCameraOff(_cameraCapture);
+			if (_instance) {
+				_instance->setVideoCapture(nullptr);
+			}
 		}
 		_isSharingCamera = nowActive;
 		markEndpointActive({
@@ -2822,7 +2876,7 @@ void GroupCall::setupOutgoingVideo() {
 		}, nowActive, nowPaused);
 		sendSelfUpdate(SendUpdateType::CameraStopped);
 		applyMeInCallLocally();
-	}, _lifetime);
+	}, _captureLifetime);
 
 	_screenState.value(
 	) | rpl::combine_previous(
@@ -2890,7 +2944,30 @@ void GroupCall::setupOutgoingVideo() {
 		}, nowActive, nowPaused);
 		_screenJoinState.nextActionPending = true;
 		checkNextJoinAction();
-	}, _lifetime);
+	}, _captureLifetime);
+}
+
+void GroupCall::releaseCapture() {
+	_captureLifetime.destroy();
+	Core::App().mediaDevices().setCaptureMuteTracker(this, false);
+	if (_instance) {
+		_instance->setIsMuted(true);
+	}
+	destroyScreencast();
+
+	const auto own = base::take(_cameraCapture);
+	const auto camera = isSharingCamera() ? own : nullptr;
+	const auto screen = base::take(_screenCapture);
+	const auto saved = (_sharedCall && _startConferenceInfo)
+		? base::take(_startConferenceInfo->videoCapture)
+		: nullptr;
+	for (const auto &capture : { camera, screen, saved }) {
+		if (capture && !CurrentCallUsesCapture(capture)) {
+			TurnCameraOff(capture);
+		}
+	}
+	_isSharingCamera = false;
+	_isSharingScreen = false;
 }
 
 void GroupCall::changeTitle(const QString &title) {
@@ -3019,7 +3096,7 @@ bool GroupCall::tryCreateController() {
 		.initialOutputDeviceId = playbackDeviceIdInitial.value.toStdString(),
 		.createAudioDeviceModule = Webrtc::AudioDeviceModuleCreator(
 			saveSetDeviceIdCallback),
-		.videoCapture = _cameraCapture,
+		.videoCapture = isSharingCamera() ? _cameraCapture : nullptr,
 		.videoContentType = tgcalls::VideoContentType::Generic,
 		.initialEnableNoiseSuppression
 			= settings.groupCallNoiseSuppression(),

@@ -32,6 +32,7 @@ constexpr auto kInitialVideoQuality = 480; // Start with SD.
 constexpr auto kMinIvZoom = 25;
 constexpr auto kMaxIvZoom = 400;
 constexpr auto kLanguageCodesFormat = qint32(1);
+constexpr auto kPlainModePref = "plain_mode"_cs;
 
 [[nodiscard]] QString SerializeLanguage(QLocale::Language language) {
 	return (language > QLocale::C)
@@ -1407,6 +1408,7 @@ void Settings::addFromSerialized(
 	}
 	_suggestAnimatedEmoji = (suggestAnimatedEmoji == 1);
 	_cornerReply = (cornerReply == 1);
+	_plainMode = readPref<bool>(kPlainModePref);
 	_cornerReaction = (cornerReaction == 1);
 	_pullToNextChannel = (pullToNextChannel == 1);
 	{
@@ -1595,6 +1597,14 @@ void Settings::writePrefImpl<QByteArray>(
 		std::string_view key,
 		QByteArray value) {
 	writePrefGeneric(key, value);
+}
+
+void Settings::setPlainMode(bool value) {
+	if (_plainMode.current() == value) {
+		return;
+	}
+	_plainMode = value;
+	writePref<bool>(kPlainModePref, value);
 }
 
 QString Settings::getSoundPath(const QString &key) const {
@@ -1856,6 +1866,7 @@ void Settings::setLegacyEmojiVariants(QMap<QString, int> data) {
 
 void Settings::resetOnLastLogout() {
 	_adaptiveForWide = true;
+	_plainMode = false;
 	_moderateModeEnabled = false;
 
 	_songVolume = kDefaultVolume;
@@ -1934,9 +1945,13 @@ void Settings::resetOnLastLogout() {
 	_storiesClickTooltipHidden = false;
 	_ttlVoiceClickTooltipHidden = false;
 	const auto srDisabled = readPref<bool>(kScreenReaderModeDisabledKey);
+	const auto translateChosen = readPref<bool>(kTranslateButtonChosenKey);
 	_prefs.clear();
 	if (srDisabled) {
 		writePref<bool>(kScreenReaderModeDisabledKey, true);
+	}
+	if (translateChosen) {
+		writePref<bool>(kTranslateButtonChosenKey, true);
 	}
 	_ivZoom = 0;
 	_recordVideoMessages = false;

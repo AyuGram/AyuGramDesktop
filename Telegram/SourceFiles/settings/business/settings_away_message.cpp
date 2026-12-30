@@ -40,17 +40,29 @@ public:
 
 	[[nodiscard]] bool closeByOutsideClick() const override;
 	[[nodiscard]] rpl::producer<QString> title() override;
+	void sectionSaveState(std::any &state) override;
+	void sectionRestoreState(const std::any &state) override;
 
 private:
-	void setupContent(not_null<Window::SessionController*> controller);
+	struct Unsent {
+		Data::AwaySettings value;
+		rpl::variable<bool> accountChanged = false;
+	};
+
+	void setupContent(
+		not_null<Window::SessionController*> controller,
+		const Data::AwaySettings &current);
+	[[nodiscard]] Data::AwaySettings collect() const;
 	void save();
 
-	rpl::variable<bool> _canHave;
 	rpl::event_stream<> _deactivateOnAttempt;
 	rpl::variable<Data::BusinessRecipients> _recipients;
 	rpl::variable<Data::AwaySchedule> _schedule;
 	rpl::variable<bool> _offlineOnly;
 	rpl::variable<bool> _enabled;
+	Data::AwaySettings _initial;
+	const std::shared_ptr<Unsent> _unsent = std::make_shared<Unsent>();
+	BusinessShortcutId _shortcutId = 0;
 
 };
 
@@ -191,7 +203,6 @@ AwayMessage::AwayMessage(
 	QWidget *parent,
 	not_null<Window::SessionController*> controller)
 : Section(parent, controller) {
-	setupContent(controller);
 }
 
 AwayMessage::~AwayMessage() {
@@ -208,14 +219,34 @@ rpl::producer<QString> AwayMessage::title() {
 	return tr::lng_away_title();
 }
 
+void AwayMessage::sectionSaveState(std::any &state) {
+	if (_unsent->value) {
+		state = _unsent;
+	}
+}
+
+void AwayMessage::sectionRestoreState(const std::any &state) {
+	const auto info = &controller()->session().data().businessInfo();
+	const auto current = info->awaySettings();
+	const auto saved = std::any_cast<std::shared_ptr<Unsent>>(&state);
+	const auto restore = saved
+		&& !current
+		&& !(*saved)->accountChanged.current();
+	setupContent(controller(), restore ? (*saved)->value : current);
+	if (!restore) {
+		_initial = collect();
+	}
+	_unsent->accountChanged = info->awaySettingsChanged(
+	) | rpl::map_to(true);
+}
+
 void AwayMessage::setupContent(
-		not_null<Window::SessionController*> controller) {
+		not_null<Window::SessionController*> controller,
+		const Data::AwaySettings &current) {
 	using namespace Data;
 	using namespace rpl::mappers;
 
 	const auto content = Ui::CreateChild<Ui::VerticalLayout>(this);
-	const auto info = &controller->session().data().businessInfo();
-	const auto current = info->awaySettings();
 	const auto disabled = (current.schedule.type == AwayScheduleType::Never);
 
 	_recipients = disabled
@@ -232,6 +263,7 @@ void AwayMessage::setupContent(
 		};
 	}
 	_schedule = initialSchedule;
+	_shortcutId = current.shortcutId;
 
 	AddDividerTextWithLottie(content, {
 		.lottie = u"sleep"_q,
@@ -243,11 +275,6 @@ void AwayMessage::setupContent(
 	});
 
 	const auto session = &controller->session();
-	_canHave = rpl::combine(
-		ShortcutsCountValue(session),
-		ShortcutsLimitValue(session),
-		ShortcutExistsValue(session, u"away"_q),
-		(_1 < _2) || _3);
 
 	Ui::AddSkip(content);
 	const auto enabled = content->add(object_ptr<Ui::SettingsButton>(
@@ -256,18 +283,20 @@ void AwayMessage::setupContent(
 		st::settingsButtonNoIcon
 	))->toggleOn(rpl::single(
 		!disabled
-	) | rpl::then(rpl::merge(
-		_canHave.value() | rpl::filter(!_1),
+	) | rpl::then(
 		_deactivateOnAttempt.events() | rpl::map_to(false)
-	)));
+	));
 
+	const auto showLimitReached = [=] {
+		controller->showToast({
+			.text = { tr::lng_away_limit_reached(tr::now) },
+			.adaptive = true,
+		});
+	};
 	_enabled = enabled->toggledValue();
-	_enabled.value() | rpl::filter(_1) | rpl::on_next([=] {
-		if (!_canHave.current()) {
-			controller->showToast({
-				.text = { tr::lng_away_limit_reached(tr::now) },
-				.adaptive = true,
-			});
+	_enabled.changes() | rpl::filter(_1) | rpl::on_next([=] {
+		if (!CanHaveShortcut(session, u"away"_q)) {
+			showLimitReached();
 			_deactivateOnAttempt.fire({});
 		}
 	}, lifetime());
@@ -303,8 +332,15 @@ void AwayMessage::setupContent(
 		}),
 		st::settingsButtonLightNoIcon);
 	create->setClickedCallback([=] {
+		if (!CanHaveShortcut(session, u"away"_q)) {
+			showLimitReached();
+			return;
+		}
 		const auto owner = &controller->session().data();
 		const auto id = owner->shortcutMessages().emplaceShortcut("away");
+		if (!_initial && !LookupShortcutId(session, u"away"_q)) {
+			_unsent->value = collect();
+		}
 		showOther(ShortcutMessagesId(id));
 	});
 	Ui::AddSkip(createInner);
@@ -347,9 +383,32 @@ void AwayMessage::setupContent(
 	Ui::ResizeFitChild(this, content);
 }
 
+Data::AwaySettings AwayMessage::collect() const {
+	if (!_enabled.current()) {
+		return {};
+	}
+	auto schedule = _schedule.current();
+	if (schedule.type != Data::AwayScheduleType::Custom) {
+		schedule.customInterval = {};
+	}
+	return {
+		.recipients = MessageRecipients(_recipients.current()),
+		.schedule = schedule,
+		.offlineOnly = _offlineOnly.current(),
+	};
+}
+
 void AwayMessage::save() {
-	const auto show = controller()->uiShow();
+	auto value = collect();
+	if (value == _initial) {
+		return;
+	}
 	const auto session = &controller()->session();
+	if (value) {
+		const auto id = LookupShortcutId(session, u"away"_q);
+		value.shortcutId = id ? id : _shortcutId;
+	}
+	const auto show = controller()->uiShow();
 	const auto fail = [=](QString error) {
 		if (error == u"BUSINESS_RECIPIENTS_EMPTY"_q) {
 			show->showToast(tr::lng_greeting_recipients_empty(tr::now));
@@ -357,14 +416,7 @@ void AwayMessage::save() {
 			show->showToast(error);
 		}
 	};
-	session->data().businessInfo().saveAwaySettings(
-		_enabled.current() ? Data::AwaySettings{
-			.recipients = _recipients.current(),
-			.schedule = _schedule.current(),
-			.shortcutId = LookupShortcutId(session, u"away"_q),
-			.offlineOnly = _offlineOnly.current(),
-		} : Data::AwaySettings(),
-		fail);
+	session->data().businessInfo().saveAwaySettings(std::move(value), fail);
 }
 
 } // namespace

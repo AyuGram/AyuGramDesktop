@@ -244,6 +244,9 @@ private:
 	};
 	using Amount = int;
 	using PremiumSubscriptionOptions = Data::PremiumSubscriptionOptions;
+
+	bool addStore(const MTPDpremiumGiftCodeOption &data);
+
 	const not_null<PeerData*> _peer;
 	base::flat_map<Amount, PremiumSubscriptionOptions> _subscriptionOptions;
 	struct {
@@ -313,5 +316,24 @@ struct MessageMoneyRestriction {
 [[nodiscard]] Data::UniqueGiftOriginalDetails FromTL(
 	not_null<Main::Session*> session,
 	const MTPDstarGiftAttributeOriginalDetails &data);
+[[nodiscard]] MTPStarGiftAttributeId AttributeToTL(
+	Data::GiftAttributeId id);
+
+[[nodiscard]] Data::ResaleGiftsDescriptor ParseResaleGifts(
+	not_null<Main::Session*> session,
+	const std::vector<uint64> &giftIds,
+	const MTPpayments_ResaleStarGifts &result);
+[[nodiscard]] auto ResaleGiftsMergedSlice(
+	not_null<Main::Session*> session,
+	Data::ResaleGiftsFilter filter,
+	QString offset,
+	int limit = 50)
+-> rpl::producer<Data::ResaleGiftsDescriptor>;
+[[nodiscard]] auto UnlistedGiftsSlice(
+	not_null<Main::Session*> session,
+	Data::UnlistedGiftsFilter filter,
+	bool offerable,
+	QString offset)
+-> rpl::producer<Data::ResaleGiftsDescriptor>;
 
 } // namespace Api

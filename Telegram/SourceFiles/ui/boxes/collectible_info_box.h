@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
+struct TextWithEntities;
+
 namespace Ui {
 
 class GenericBox;
@@ -21,7 +23,6 @@ enum class CollectibleType {
 
 struct CollectibleInfo {
 	QString entity;
-	QString copyText;
 	std::shared_ptr<DynamicImage> ownerUserpic;
 	QString ownerName;
 	uint64 cryptoAmount = 0;
@@ -31,6 +32,9 @@ struct CollectibleInfo {
 	QString url;
 	TimeId date = 0;
 };
+
+[[nodiscard]] TextWithEntities FormatCollectiblePrice(
+	const CollectibleInfo &info);
 
 void CollectibleInfoBox(not_null<Ui::GenericBox*> box, CollectibleInfo info);
 

@@ -288,7 +288,11 @@ void TranslateBar::setup(not_null<History*> history) {
 	}, button->lifetime());
 
 	button->setClickedCallback([=] {
-		translateTo(history->translatedTo() ? LanguageId() : _to.current());
+		const auto id = history->translatedTo()
+			? LanguageId()
+			: _to.current();
+		history->chooseTranslateTo(id, true);
+		translateTo(id);
 	});
 
 	const auto label = Ui::CreateChild<Ui::FlatLabel>(
@@ -332,7 +336,9 @@ void TranslateBar::setup(not_null<History*> history) {
 		updateLabelGeometry();
 	}, lifetime());
 
-	_overridenTo = history->translatedTo();
+	if (!history->newsTranslateTo()) {
+		_overridenTo = history->translatedTo();
+	}
 	_to = rpl::combine(
 		Core::App().settings().translateToValue(),
 		Core::App().settings().skipTranslationLanguagesValue(),
@@ -345,7 +351,10 @@ void TranslateBar::setup(not_null<History*> history) {
 			const std::vector<LanguageId> &skip,
 			const auto &,
 			LanguageId overridenTo) {
-		return overridenTo
+		const auto news = history->newsTranslateTo();
+		return news
+			? news
+			: overridenTo
 			? overridenTo
 			: Ui::ChooseTranslateTo(history, to, skip);
 	}) | rpl::distinct_until_changed();
@@ -382,7 +391,7 @@ void TranslateBar::setup(not_null<History*> history) {
 					rpl::single(Ui::LanguageName(
 						history->translateOfferedFrom())))
 				: tr::lng_translate_show_original())
-			: history->translateOfferedFrom()
+			: history->translationOffered()
 			? Ui::TranslateBarTo(to)
 			: rpl::single(QString());
 	}) | rpl::flatten_latest(
@@ -432,13 +441,16 @@ void TranslateBar::showMenu(base::unique_qptr<Ui::PopupMenu> menu) {
 
 	const auto guard = base::make_weak(&_wrap);
 	const auto now = _history->translatedTo();
-	const auto to = now ? now : Ui::ChooseTranslateTo(_history);
+	const auto to = now ? now : _to.current();
 	const auto weak = base::make_weak(_controller);
 	const auto chooseCallback = [=] {
 		if (const auto strong = weak.get()) {
 			strong->show(Ui::ChooseTranslateToBox(
 				to,
-				crl::guard(guard, [=](LanguageId id) { _overridenTo = id; })
+				crl::guard(guard, [=](LanguageId id) {
+					_history->chooseTranslateTo(id, !!_history->translatedTo());
+					_overridenTo = id;
+				})
 			));
 		}
 	};

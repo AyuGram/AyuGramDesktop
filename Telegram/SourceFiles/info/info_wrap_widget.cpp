@@ -31,6 +31,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "mainwidget.h"
 #include "menu/menu_send.h"
 #include "settings/sections/settings_chat.h"
+#include "settings/sections/settings_gift_market.h"
 #include "settings/sections/settings_information.h"
 #include "settings/sections/settings_main.h"
 #include "settings/sections/settings_premium.h"
@@ -187,6 +188,9 @@ void WrapWidget::subscribeToThreadDestroyed() {
 				const auto parent = _controller->parentController();
 				if (CloseWindowRootedAt(parent, topic)) {
 					return;
+				} else if (!parent->windowId().hasChatsList()) {
+					showHistoryAfterThreadDestroyed(topic->history());
+					return;
 				}
 				parent->showBackFromStack(
 					Window::SectionShow(
@@ -204,6 +208,10 @@ void WrapWidget::subscribeToThreadDestroyed() {
 		) | rpl::on_next([=] {
 			const auto parent = _controller->parentController();
 			if (CloseWindowRootedAt(parent, sublist)) {
+				return;
+			} else if (_wrap.current() == Wrap::Narrow
+				&& !parent->windowId().hasChatsList()) {
+				showHistoryAfterThreadDestroyed(sublist->owningHistory());
 				return;
 			}
 			auto keep = base::take(_threadDestroyedLifetime);
@@ -270,6 +278,8 @@ void WrapWidget::setupShortcuts() {
 		return;
 	}
 	_shortcutsSetup = true;
+	const auto boxShown = lifetime().make_state<rpl::variable<bool>>(
+		_controller->parentController()->boxShownValue());
 	const auto isSettings = [=] {
 		return _controller->section().type() == Section::Type::Settings;
 	};
@@ -286,7 +296,9 @@ void WrapWidget::setupShortcuts() {
 	) | rpl::filter([=] {
 		return (Core::App().activeWindow()
 				== &_controller->parentController()->window())
-			&& (requireTopBarSearch() || isSettings() || isContentSearch());
+			&& (requireTopBarSearch()
+				|| (isSettings() && !boxShown->current())
+				|| isContentSearch());
 	}) | rpl::on_next([=](not_null<Shortcuts::Request*> request) {
 		using Command = Shortcuts::Command;
 		request->check(Command::Search) && request->handle([=] {
@@ -619,6 +631,11 @@ void WrapWidget::setupTopBarMenuToggle() {
 					controller->showSettings(::Settings::AyuFiltersList::Id());
 				});
 			}
+		} else if (section.settingsType() == ::Settings::GiftMarketId()) {
+			_topBar->addButton(::Settings::CreateGiftMarketBalance(
+				_topBar.data(),
+				_controller.get(),
+				TopBarStyle(wrap()).height));
 		}
 		setupShortcuts();
 	} else if (section.type() == Section::Type::Media) {

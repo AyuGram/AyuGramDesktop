@@ -965,6 +965,7 @@ void AddRepeatMessageAction(
 			action.replyTo.monoforumPeerId = currentItem->sublistPeerId();
 		}
 		action.clearDraft = false;
+		action.fromOutsideChat = true;
 
 		const auto repeatRich = currentItem->richPage() && session->premium();
 		if (!useNoQuote || repeatRich) {

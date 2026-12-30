@@ -21,6 +21,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/basic_click_handlers.h"
 #include "ui/painter.h"
 #include "ui/rect.h"
+#include "ui/webview_helpers.h"
 #include "webview/webview_embed.h"
 #include "webview/webview_interface.h"
 
@@ -306,11 +307,11 @@ void Controller::createWebview(const Webview::StorageId &storageId) {
 			if (value > 0) {
 				_delegate->ivSetZoom(value);
 			}
-		}, lifetime());
+		}, raw->lifetime());
 		_delegate->ivZoomValue(
 		) | rpl::on_next([=](int value) {
 			webviewZoomController->setZoom(value);
-		}, lifetime());
+		}, raw->lifetime());
 		webviewZoomController->setZoom(_delegate->ivZoom());
 	}
 
@@ -324,15 +325,16 @@ void Controller::createWebview(const Webview::StorageId &storageId) {
 		showWebviewError();
 		return;
 	}
+	Ui::MarkWebview(widget);
 
 	QObject::connect(widget, &QObject::destroyed, [=] {
 		if (!_webview) {
 			return;
 		}
-		crl::on_main(window, [=] {
+		_webview->lifetime().destroy();
+		crl::on_main(window, [=, keepAlive = base::take(_webview)] {
 			showWebviewError({ "Error: WebView has crashed." });
 		});
-		base::take(_webview);
 	});
 
 	_container->sizeValue(
@@ -340,7 +342,7 @@ void Controller::createWebview(const Webview::StorageId &storageId) {
 		if (const auto widget = raw->widget()) {
 			widget->setGeometry(QRect(QPoint(), size));
 		}
-	}, _container->lifetime());
+	}, raw->lifetime());
 	widget->show();
 
 	raw->setNavigationPolicyHandler([=](const QString &uri, bool newWindow) {

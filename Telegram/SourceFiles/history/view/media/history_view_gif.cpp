@@ -24,6 +24,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/view/media/history_view_ephemeral_plate.h"
 #include "history/view/media/history_view_media_common.h"
 #include "history/view/media/history_view_media_spoiler.h"
+#include "history/view/media/history_view_video_message_layout.h"
 #include "history/view/media/history_view_video_message_seek.h"
 #include "history/view/media/history_view_video_status.h"
 #include "history/view/history_view_cursor_state.h"
@@ -154,6 +155,24 @@ using ::Media::ValidFrameSize;
 	};
 }
 
+[[nodiscard]] QRect ShapedBox(QRect rthumb) {
+	const auto side = std::min(rthumb.width(), rthumb.height());
+	return style::centerrect(rthumb, QRect(0, 0, side, side));
+}
+
+[[nodiscard]] QImage TakeShapedFrame(
+		const ::Media::Streaming::Instance &streamed,
+		const ::Media::Streaming::FrameRequest &request,
+		VideoMessageFrameInfo &info) {
+	auto result = streamed.frameWithInfo(request);
+	info = {
+		.size = VideoMessageFrameSize(streamed),
+		.pts = result.pts,
+		.secondsPerTick = result.secondsPerTick,
+	};
+	return std::move(result.image);
+}
+
 } // namespace
 
 struct Gif::Streamed {
@@ -175,6 +194,13 @@ Gif::Streamed::Streamed(
 : chosen(chosen)
 , instance(std::move(shared), std::move(waitingCallback)) {
 }
+
+struct Gif::Shaped {
+	VideoMessageFrameInfo frozen;
+	VideoMessageFrameInfo seek;
+	qint64 thumbKey = 0;
+	bool thumbBlurred = false;
+};
 
 [[nodiscard]] bool IsHiddenRoundMessage(not_null<Element*> parent) {
 	return parent->delegate()->elementContext() != Context::TTLViewer
@@ -257,6 +283,9 @@ Gif::Gif(
 }
 
 Gif::~Gif() {
+	if (_seeking) {
+		::Media::Player::instance()->cancelSeeking(AudioMsgId::Type::Voice);
+	}
 	if (_streamed || _dataMedia) {
 		if (_streamed) {
 			_data->owner().streaming().keepAlive(_data);
@@ -344,11 +373,19 @@ QSize Gif::countThumbSize(int &inOutWidthMax) const {
 		} else if (_data->isVideoFile()) {
 			return st::maxMediaSize;
 		} else if (_data->isVideoMessage()) {
-			return st::maxVideoMessageSize;
+			return _roundLayout
+				? _roundLayout->maxSide()
+				: st::maxVideoMessageSize;
 		}
 		return st::maxGifSize;
 	}();
-	const auto size = style::ConvertScale(videoSize());
+	const auto video = style::ConvertScale(videoSize());
+	const auto side = std::min(video.width(), video.height());
+	const auto size = (_roundLayout || videoMessageShapes())
+		? QSize(maxSize, maxSize)
+		: _data->isVideoMessage()
+		? QSize(side, side)
+		: video;
 	if (hostedInstantView) {
 		inOutWidthMax = std::max(inOutWidthMax, 1);
 	} else {
@@ -358,6 +395,15 @@ QSize Gif::countThumbSize(int &inOutWidthMax) const {
 }
 
 QSize Gif::countOptimalSize() {
+	if (_seekl && isUnwrapped()) {
+		if (VideoMessageLayout::Active(_parent)) {
+			if (!_roundLayout) {
+				_roundLayout = std::make_unique<VideoMessageLayout>(_parent);
+			}
+		} else if (_roundLayout && !_roundLayout->collapsing(_parent)) {
+			_roundLayout = nullptr;
+		}
+	}
 	if (_data->isVideoMessage() && _transcribe) {
 		const auto &entry = _data->session().api().transcribes().entry(
 			_realParent);
@@ -375,7 +421,7 @@ QSize Gif::countOptimalSize() {
 		: st::maxMediaSize;
 	const auto minWidth = std::clamp(
 		_parent->minWidthForMedia(),
-		(_parent->hasBubble()
+		((_parent->hasBubble() && !_parent->bubbleless())
 			? st::historyPhotoBubbleMinWidth
 			: st::minPhotoSize),
 		maxMediaWidth);
@@ -392,15 +438,17 @@ QSize Gif::countOptimalSize() {
 				+ 2 * (st::msgDateImgDelta + st::msgDateImgPadding.x()));
 	}
 	if (_parent->hasBubble()) {
-		maxWidth = std::max(maxWidth, _parent->textualMaxWidth());
-		minHeight = adjustHeightForLessCrop(
-			scaled,
-			{ maxWidth, minHeight });
+		if (!_parent->bubbleless()) {
+			maxWidth = std::max(maxWidth, _parent->textualMaxWidth());
+			minHeight = adjustHeightForLessCrop(
+				scaled,
+				{ maxWidth, minHeight });
+		}
 	} else if (isUnwrapped()) {
 		const auto item = _parent->data();
 		auto via = item->Get<HistoryMessageVia>();
-		auto reply = _parent->Get<Reply>();
-		auto forwarded = item->Get<HistoryMessageForwarded>();
+		auto reply = _parent->headerReply();
+		auto forwarded = _parent->headerForwarded();
 		if (forwarded) {
 			forwarded->create(via, item);
 		}
@@ -422,6 +470,12 @@ QSize Gif::countCurrentSize(int newWidth) {
 
 	const auto hostedInstantView = IsHostedInstantViewMedia(_parent);
 	auto thumbMaxWidth = newWidth;
+	if (_roundLayout) {
+		const auto available = std::max(
+			st::maxVideoMessageSize,
+			newWidth - additionalWidth());
+		accumulate_min(thumbMaxWidth, available);
+	}
 	const auto scaled = countThumbSize(thumbMaxWidth);
 	const auto minWidthByInfo = hostedInstantView
 		? _parent->minWidthForMedia()
@@ -443,34 +497,38 @@ QSize Gif::countCurrentSize(int newWidth) {
 				+ 2 * (st::msgDateImgDelta + st::msgDateImgPadding.x()));
 	}
 	if (_parent->hasBubble()) {
-		accumulate_max(newWidth, _parent->minWidthForMedia());
-		auto captionMaxWidth = _parent->textualMaxWidth();
-		const auto botTop = _parent->Get<FakeBotAboutTop>();
-		if (botTop) {
-			accumulate_max(captionMaxWidth, botTop->maxWidth);
+		if (!_parent->bubbleless()) {
+			accumulate_max(newWidth, _parent->minWidthForMedia());
+			auto captionMaxWidth = _parent->textualMaxWidth();
+			const auto botTop = _parent->Get<FakeBotAboutTop>();
+			if (botTop) {
+				accumulate_max(captionMaxWidth, botTop->maxWidth);
+			}
+			const auto maxWithCaption = std::min(
+				st::msgMaxWidth,
+				captionMaxWidth);
+			newWidth = std::min(
+				std::max(newWidth, maxWithCaption),
+				thumbMaxWidth);
+			newHeight = adjustHeightForLessCrop(
+				scaled,
+				{ newWidth, newHeight });
 		}
-		const auto maxWithCaption = std::min(
-			st::msgMaxWidth,
-			captionMaxWidth);
-		newWidth = std::min(
-			std::max(newWidth, maxWithCaption),
-			thumbMaxWidth);
-		newHeight = adjustHeightForLessCrop(
-			scaled,
-			{ newWidth, newHeight });
 	} else if (isUnwrapped()) {
 		accumulate_max(newWidth, _parent->reactionsOptimalWidth());
 
 		const auto item = _parent->data();
 		auto via = item->Get<HistoryMessageVia>();
-		auto reply = _parent->Get<Reply>();
-		auto forwarded = item->Get<HistoryMessageForwarded>();
+		auto reply = _parent->headerReply();
+		auto forwarded = _parent->headerForwarded();
 		RefreshEphemeralPlate(_parent, _ephemeral.text);
 		if (via || reply || forwarded || !_ephemeral.text.isEmpty()) {
 			auto additional = additionalWidth(reply, via, forwarded);
 			newWidth += additional;
 			accumulate_min(newWidth, availableWidth);
-			const auto usew = maxWidth() - additional;
+			const auto usew = _roundLayout
+				? newHeight
+				: maxWidth() - additional;
 			if (!_ephemeral.text.isEmpty()) {
 				const auto contentWidth = _data->isVideoMessage()
 					? std::min(usew, newHeight)
@@ -507,6 +565,20 @@ QSize Gif::countCurrentSize(int newWidth) {
 		}
 	}
 
+	if (_roundLayout) {
+		const auto side = _roundLayout->resize(
+			_parent,
+			height() - _ephemeral.topAdded,
+			newHeight - _ephemeral.topAdded,
+			[=](int side) {
+				const auto delta = side + _ephemeral.topAdded - height();
+				if (delta && !_parent->pendingResize()) {
+					adjustHeight(delta);
+					_parent->mediaHeightChanged(delta);
+				}
+			});
+		newHeight = _ephemeral.topAdded + side;
+	}
 	return { newWidth, newHeight };
 }
 
@@ -533,13 +605,6 @@ QSize Gif::videoSize() const {
 		return QSize(location.width(), location.height());
 	} else {
 		return QSize(1, 1);
-	}
-}
-
-void Gif::validateRoundingMask(QSize size) const {
-	if (_roundingMask.size() != size) {
-		const auto ratio = style::DevicePixelRatio();
-		_roundingMask = Images::EllipseMask(size / ratio);
 	}
 }
 
@@ -620,11 +685,12 @@ void Gif::draw(QPainter &p, const PaintContext &context) const {
 	const auto mediaEditor = (_parent->context() == Context::MediaEditor);
 	const auto activeRoundPlaying = activeRoundStreamed();
 
-	auto paintx = 0, painty = 0, paintw = width(), painth = height();
+	const auto paintw = width();
 	const bool bubble = _parent->hasBubble();
 	const auto rightLayout = _parent->hasRightLayout();
 	const auto inWebPage = (_parent->media() != this);
 	const auto isRound = _data->isVideoMessage();
+	const auto shapes = validateVideoMessageShapes();
 	const auto hostedInstantView = IsHostedInstantViewMedia(_parent);
 
 	const auto inWebPageWithoutOwnRounding = inWebPage
@@ -633,28 +699,23 @@ void Gif::draw(QPainter &p, const PaintContext &context) const {
 		? std::optional<Ui::BubbleRounding>()
 		: std::optional<Ui::BubbleRounding>(adjustedBubbleRounding());
 
-	auto usex = 0, usew = paintw;
 	const auto unwrapped = isUnwrapped();
 	const auto via = unwrapped ? item->Get<HistoryMessageVia>() : nullptr;
-	const auto reply = unwrapped ? _parent->Get<Reply>() : nullptr;
-	const auto forwarded = unwrapped ? item->Get<HistoryMessageForwarded>() : nullptr;
+	const auto reply = unwrapped ? _parent->headerReply() : nullptr;
+	const auto forwarded = unwrapped ? _parent->headerForwarded() : nullptr;
 	const auto rightAligned = unwrapped && rightLayout;
-	if (via || reply || forwarded || !_ephemeral.text.isEmpty()) {
-		usew = maxWidth() - additionalWidth(reply, via, forwarded);
-		if (rightAligned) {
-			usex = width() - usew;
-		}
-	}
-	if (_ephemeral.onTop) {
-		painty += _ephemeral.topAdded;
-		painth -= _ephemeral.topAdded;
-	}
-	if (isRound) {
-		accumulate_min(usew, painth);
-	}
-	if (rtl()) usex = width() - usex - usew;
+	const auto rect = thumbRect();
+	const auto usex = rect.x();
+	const auto usew = rect.width();
+	const auto painty = rect.y();
+	const auto painth = rect.height();
 
-	QRect rthumb(style::rtlrect(usex + paintx, painty, usew, painth, width()));
+	const auto rthumb = style::rtlrect(rect, width());
+	const auto frameSize = _roundLayout
+		? _roundLayout->frameSize()
+		: rthumb.size();
+	const auto rshaped = shapes ? ShapedBox(rthumb) : rthumb;
+	auto drawn = std::optional<VideoMessageDrawn>();
 
 	const auto inTTLViewer = _parent->delegate()->elementContext()
 		== Context::TTLViewer;
@@ -724,32 +785,58 @@ void Gif::draw(QPainter &p, const PaintContext &context) const {
 		auto paused = context.paused || !shouldBePlaying;
 		auto request = ::Media::Streaming::FrameRequest{
 			.outer = (ScaledInstantViewMediaSize(
-				QSize(usew, painth),
+				frameSize,
 				HostedInstantViewMediaPixelScale(_parent))
 				* style::DevicePixelRatio()),
 			.blurredBackground = true,
 		};
 		if (isRound) {
-			if (activeRoundStreamed()) {
+			if (activeRoundPlaying) {
 				paused = false;
 			} else {
 				displayMute = true;
 			}
-			validateRoundingMask(request.outer);
-			request.mask = _roundingMask;
+			if (shapes) {
+				request = VideoMessageFrameRequest(
+					*shapes,
+					VideoMessageFrameSize(*streamed),
+					std::min(request.outer.width(), request.outer.height()));
+			} else {
+				request = VideoMessageCircleRequest(
+					VideoMessageFrameSize(*streamed),
+					request.outer);
+			}
 		} else {
 			request.rounding = MediaRoundingMask(rounding);
 		}
 		if (!activeRoundPlaying && activeOwnPlaying->instance.playerLocked()) {
-			if (activeOwnPlaying->frozenFrame.isNull()) {
+			const auto freeze = [&] {
 				activeOwnPlaying->frozenRequest = request;
-				activeOwnPlaying->frozenFrame = streamed->frame(request);
+				activeOwnPlaying->frozenFrame = shapes
+					? TakeShapedFrame(*streamed, request, _shaped->frozen)
+					: streamed->frame(request);
+			};
+			if (activeOwnPlaying->frozenFrame.isNull()) {
+				freeze();
 				activeOwnPlaying->frozenStatusText = _statusText;
 			} else if (activeOwnPlaying->frozenRequest != request) {
-				activeOwnPlaying->frozenRequest = request;
-				activeOwnPlaying->frozenFrame = streamed->frame(request);
+				freeze();
 			}
-			p.drawImage(rthumb, activeOwnPlaying->frozenFrame);
+			if (shapes) {
+				drawn = PaintVideoMessageFrame(
+					p,
+					rshaped,
+					*shapes,
+					activeOwnPlaying->frozenFrame,
+					_shaped->frozen);
+			} else if (isRound) {
+				PaintVideoMessageCircle(
+					p,
+					rthumb,
+					activeOwnPlaying->frozenFrame);
+			} else {
+				p.drawImage(rthumb, activeOwnPlaying->frozenFrame);
+			}
 		} else {
 			if (activeOwnPlaying
 				&& !activeOwnPlaying->frozenFrame.isNull()) {
@@ -757,10 +844,27 @@ void Gif::draw(QPainter &p, const PaintContext &context) const {
 				activeOwnPlaying->frozenStatusText = QString();
 			}
 
-			const auto frame = streamed->frameWithInfo(request);
-			p.drawImage(rthumb, frame.image);
+			auto info = VideoMessageFrameInfo();
+			const auto image = shapes
+				? TakeShapedFrame(*streamed, request, info)
+				: streamed->frameWithInfo(request).image;
+			if (shapes) {
+				drawn = PaintVideoMessageFrame(
+					p,
+					rshaped,
+					*shapes,
+					image,
+					info);
+			} else if (isRound) {
+				PaintVideoMessageCircle(p, rthumb, image);
+			} else {
+				p.drawImage(rthumb, image);
+			}
 			if (_seeking) {
-				_seekLastFrame = frame.image;
+				_seekLastFrame = image;
+				if (shapes) {
+					_shaped->seek = info;
+				}
 			}
 			if (!paused) {
 				streamed->markFrameShown();
@@ -769,14 +873,44 @@ void Gif::draw(QPainter &p, const PaintContext &context) const {
 	} else if (!_seekLastFrame.isNull()
 			&& !skipDrawingContent
 			&& !fullHiddenBySpoiler) {
-		p.drawImage(rthumb, _seekLastFrame);
+		if (shapes) {
+			drawn = PaintVideoMessageFrame(
+				p,
+				rshaped,
+				*shapes,
+				_seekLastFrame,
+				_shaped->seek);
+		} else if (isRound) {
+			PaintVideoMessageCircle(p, rthumb, _seekLastFrame);
+		} else {
+			p.drawImage(rthumb, _seekLastFrame);
+		}
 	} else if (!skipDrawingContent && !fullHiddenBySpoiler) {
 		ensureDataMediaCreated();
-		validateThumbCache({ usew, painth }, isRound, rounding);
-		p.drawImage(rthumb, _thumbCache);
+		validateThumbCache(frameSize, isRound, rounding);
+		if (shapes) {
+			const auto info = VideoMessageFrameInfo{
+				.size = (_data->dimensions.isEmpty()
+					? _thumbCache.size()
+					: _data->dimensions),
+			};
+			drawn = PaintVideoMessageFrame(
+				p,
+				rshaped,
+				*shapes,
+				_thumbCache,
+				info);
+		} else {
+			p.drawImage(rthumb, _thumbCache);
+		}
 	}
 	if (isRound && !mediaEditor) {
-		paintRoundPlaybackProgress(p, context, rthumb, inTTLViewer);
+		paintRoundPlaybackProgress(
+			p,
+			context,
+			drawn ? rshaped : rthumb,
+			inTTLViewer,
+			drawn ? &*drawn : nullptr);
 	}
 	if (!isRound && !mediaEditor) {
 		paintTimestampMark(p, rthumb, rounding);
@@ -798,7 +932,12 @@ void Gif::draw(QPainter &p, const PaintContext &context) const {
 		p.setOpacity(1.);
 	}
 	if (context.selected()) {
-		if (isRound) {
+		if (drawn) {
+			auto hq = PainterHighQualityEnabler(p);
+			p.fillPath(
+				VideoMessageDrawnPath(*drawn, rshaped),
+				st->msgSelectOverlay());
+		} else if (isRound) {
 			Ui::FillComplexEllipse(p, st, rthumb);
 		} else {
 			fillImageOverlay(p, rthumb, rounding, context);
@@ -939,7 +1078,9 @@ void Gif::draw(QPainter &p, const PaintContext &context) const {
 				: _statusText;
 			auto statusW = st::normalFont->width(statusText) + 2 * st::msgDateImgPadding.x();
 			auto statusH = st::normalFont->height + 2 * st::msgDateImgPadding.y();
-			auto statusX = usex + paintx + st::msgDateImgDelta + st::msgDateImgPadding.x();
+			const auto statusX = usex
+				+ st::msgDateImgDelta
+				+ st::msgDateImgPadding.x();
 			auto statusY = painty + painth - st::msgDateImgDelta - statusH + st::msgDateImgPadding.y();
 			if (mediaUnread) {
 				statusW += st::mediaUnreadSkip + st::mediaUnreadSize;
@@ -1067,7 +1208,7 @@ void Gif::draw(QPainter &p, const PaintContext &context) const {
 		}
 	}
 	if (!inWebPage && !skipDrawingSurrounding && !hideDate) {
-		auto fullRight = paintx + usex + usew;
+		auto fullRight = usex + usew;
 		auto fullBottom = painty + painth;
 		auto maxRight = _parent->width() - st::msgMargin.left();
 		if (_parent->hasFromPhoto()) {
@@ -1094,7 +1235,7 @@ void Gif::draw(QPainter &p, const PaintContext &context) const {
 				context,
 				fullRight,
 				fullBottom - st::msgDateImgDelta,
-				2 * paintx + paintw,
+				paintw,
 				(unwrapped
 					? InfoDisplayType::Background
 					: InfoDisplayType::Image));
@@ -1105,7 +1246,7 @@ void Gif::draw(QPainter &p, const PaintContext &context) const {
 				? size->width()
 				: _transcribe->size().width();
 			auto fastShareLeft = rightLayout
-				? (paintx + usex - size->width() - st::historyFastShareLeft)
+				? (usex - size->width() - st::historyFastShareLeft)
 				: (fullRight + st::historyFastShareLeft);
 			auto fastShareTop = fullBottom
 				- st::historyFastShareBottom
@@ -1126,7 +1267,12 @@ void Gif::draw(QPainter &p, const PaintContext &context) const {
 				}
 			}
 			if (size) {
-				_parent->drawRightAction(p, context, fastShareLeft, fastShareTop, 2 * paintx + paintw);
+				_parent->drawRightAction(
+					p,
+					context,
+					fastShareLeft,
+					fastShareTop,
+					paintw);
 			}
 			if (_transcribe) {
 				paintTranscribe(p, fastShareLeft, fastShareTop, true, context);
@@ -1178,16 +1324,27 @@ void Gif::paintRoundPlaybackProgress(
 		QPainter &p,
 		const PaintContext &context,
 		QRect rthumb,
-		bool inTTLViewer) const {
+		bool inTTLViewer,
+		const VideoMessageDrawn *drawn) const {
 	const auto playback = videoPlayback();
+	const auto shown = roundSeekShown();
+	const auto progress = playback ? playback->value() : -1.;
+	if (_roundLayout && playback) {
+		_roundLayout->trackProgress(
+			(drawn || shown)
+				? QRect()
+				: rthumb.translated(_parent->mediaTopLeft()),
+			progress);
+	}
 	_roundSeek->paint(
 		p,
 		context,
 		rthumb,
-		roundSeekShown(),
+		shown,
 		_seeking,
-		playback ? playback->value() : -1.,
-		inTTLViewer);
+		progress,
+		inTTLViewer,
+		drawn);
 }
 
 void Gif::drawSpoilerTag(
@@ -1263,6 +1420,10 @@ void Gif::validateThumbCache(
 	const auto scaled = ScaledInstantViewMediaSize(
 		outer,
 		HostedInstantViewMediaPixelScale(_parent));
+	if (_shaped) {
+		_thumbCache = prepareThumbCache(scaled);
+		return;
+	}
 	if (_thumbCache.size() == (scaled * ratio)
 		&& _thumbCacheRounding == rounding
 		&& _thumbCacheBlurred == blurred
@@ -1308,11 +1469,33 @@ QImage Gif::prepareThumbCache(QSize outer) const {
 	} else if (const auto embedded = _dataMedia->thumbnailInline()) {
 		blurred = embedded;
 	}
-	const auto resize = large
-		? ::Media::Streaming::DecideVideoFrameResize(
-			outer,
-			good ? large->size() : _data->dimensions)
-		: ::Media::Streaming::ExpandDecision();
+	if (_shaped) {
+		const auto source = large ? large : blurred;
+		const auto key = source ? source->original().cacheKey() : 0;
+		if (!_thumbCache.isNull()
+			&& _shaped->thumbKey == key
+			&& _shaped->thumbBlurred == !large) {
+			return _thumbCache;
+		}
+		_shaped->thumbKey = key;
+		_shaped->thumbBlurred = !large;
+		return large
+			? large->original()
+			: blurred
+			? ::Media::Streaming::PrepareBlurredBackground(
+				blurred->size(),
+				blurred->original())
+			: Image::BlankMedia()->original();
+	}
+	const auto original = good ? large->size() : _data->dimensions;
+	const auto resize = !large
+		? ::Media::Streaming::ExpandDecision()
+		: _data->isVideoMessage()
+		? ::Media::Streaming::ExpandDecision{
+			.result = original.scaled(outer, Qt::KeepAspectRatioByExpanding),
+			.expanding = true,
+		}
+		: ::Media::Streaming::DecideVideoFrameResize(outer, original);
 	return PrepareWithBlurredBackground(
 		outer,
 		resize,
@@ -1411,7 +1594,7 @@ TextState Gif::textState(QPoint point, StateRequest request) const {
 	if (width() < st::msgPadding.left() + st::msgPadding.right() + 1) {
 		return result;
 	}
-	auto paintx = 0, painty = 0, paintw = width(), painth = height();
+	const auto paintw = width();
 	auto bubble = _parent->hasBubble();
 
 	const auto rightLayout = _parent->hasRightLayout();
@@ -1419,25 +1602,15 @@ TextState Gif::textState(QPoint point, StateRequest request) const {
 	const auto isRound = _data->isVideoMessage();
 	const auto unwrapped = isUnwrapped();
 	const auto item = _parent->data();
-	auto usew = paintw, usex = 0;
 	const auto via = unwrapped ? item->Get<HistoryMessageVia>() : nullptr;
-	const auto reply = unwrapped ? _parent->Get<Reply>() : nullptr;
-	const auto forwarded = unwrapped ? item->Get<HistoryMessageForwarded>() : nullptr;
+	const auto reply = unwrapped ? _parent->headerReply() : nullptr;
+	const auto forwarded = unwrapped ? _parent->headerForwarded() : nullptr;
 	const auto rightAligned = unwrapped && rightLayout;
-	if (via || reply || forwarded || !_ephemeral.text.isEmpty()) {
-		usew = maxWidth() - additionalWidth(reply, via, forwarded);
-		if (rightAligned) {
-			usex = width() - usew;
-		}
-	}
-	if (_ephemeral.onTop) {
-		painty += _ephemeral.topAdded;
-		painth -= _ephemeral.topAdded;
-	}
-	if (isRound) {
-		accumulate_min(usew, painth);
-	}
-	if (rtl()) usex = width() - usex - usew;
+	const auto rect = thumbRect();
+	const auto usex = rect.x();
+	const auto usew = rect.width();
+	const auto painty = rect.y();
+	const auto painth = rect.height();
 
 	const auto ephemeralPlate = _ephemeral.text.isEmpty()
 		? QSize()
@@ -1554,7 +1727,7 @@ TextState Gif::textState(QPoint point, StateRequest request) const {
 			return state;
 		}
 	}
-	if (QRect(usex + paintx, painty, usew, painth).contains(point)) {
+	if (rect.contains(point)) {
 		ensureDataMediaCreated();
 		if (_spoiler && !_spoiler->revealed) {
 			const auto media = _parent->data()->media();
@@ -1573,7 +1746,7 @@ TextState Gif::textState(QPoint point, StateRequest request) const {
 	const auto checkBottomInfo = !inWebPage
 		&& (unwrapped || !bubble || isBubbleBottom());
 	if (checkBottomInfo) {
-		auto fullRight = usex + paintx + usew;
+		auto fullRight = usex + usew;
 		auto fullBottom = painty + painth;
 		auto maxRight = _parent->width() - st::msgMargin.left();
 		if (_parent->hasFromPhoto()) {
@@ -1608,7 +1781,7 @@ TextState Gif::textState(QPoint point, StateRequest request) const {
 		if (const auto size = bubble ? std::nullopt : _parent->rightActionSize()) {
 			const auto rightActionWidth = size->width();
 			auto fastShareLeft = _parent->hasRightLayout()
-				? (paintx + usex - size->width() - st::historyFastShareLeft)
+				? (usex - size->width() - st::historyFastShareLeft)
 				: (fullRight + st::historyFastShareLeft);
 			auto fastShareTop = fullBottom
 				- st::historyFastShareBottom
@@ -1663,6 +1836,7 @@ void Gif::clickHandlerPressedChanged(
 						_roundSeek->progress());
 				}
 				_seeking = false;
+				_seekPressPoint = QPoint();
 				_roundSeek->setGrabbed(false);
 				repaint();
 			} else if (_seekPressPoint != QPoint()) {
@@ -1684,29 +1858,39 @@ void Gif::clickHandlerPressedChanged(
 	}
 }
 
+QRect Gif::thumbRect() const {
+	const auto top = _ephemeral.topAdded;
+	const auto h = height() - top;
+	const auto w = _data->isVideoMessage() ? std::min(width(), h) : width();
+	const auto left = (isUnwrapped() && _parent->hasRightLayout())
+		? (width() - w)
+		: 0;
+	return style::rtlrect(left, top, w, h, width());
+}
+
 QRect Gif::roundThumbRect() const {
-	const auto item = _parent->data();
-	auto paintx = 0, painty = 0, paintw = width(), painth = height();
-	const auto unwrapped = isUnwrapped();
-	auto usew = paintw, usex = 0;
-	const auto via = unwrapped ? item->Get<HistoryMessageVia>() : nullptr;
-	const auto reply = unwrapped ? _parent->Get<Reply>() : nullptr;
-	const auto forwarded = unwrapped
-		? item->Get<HistoryMessageForwarded>()
-		: nullptr;
-	if (via || reply || forwarded || !_ephemeral.text.isEmpty()) {
-		usew = maxWidth() - additionalWidth(reply, via, forwarded);
-		if (unwrapped && _parent->hasRightLayout()) {
-			usex = width() - usew;
+	const auto result = style::rtlrect(thumbRect(), width());
+	return videoMessageShapes() ? ShapedBox(result) : result;
+}
+
+const RoundData *Gif::videoMessageShapes() const {
+	return (_parent->context() == Context::MediaEditor)
+		? nullptr
+		: LookupVideoMessageShapes(_data);
+}
+
+const RoundData *Gif::validateVideoMessageShapes() const {
+	const auto shapes = videoMessageShapes();
+	if ((shapes != nullptr) != (_shaped != nullptr)) {
+		_shaped = shapes ? std::make_unique<Shaped>() : nullptr;
+		_thumbCache = QImage();
+		_seekLastFrame = QImage();
+		if (_streamed) {
+			_streamed->frozenFrame = QImage();
+			_streamed->frozenStatusText = QString();
 		}
 	}
-	if (_ephemeral.onTop) {
-		painty += _ephemeral.topAdded;
-		painth -= _ephemeral.topAdded;
-	}
-	accumulate_min(usew, painth);
-	if (rtl()) usex = width() - usex - usew;
-	return style::rtlrect(usex + paintx, painty, usew, painth, width());
+	return shapes;
 }
 
 void Gif::captureRoundSeekFrame() const {
@@ -1715,17 +1899,24 @@ void Gif::captureRoundSeekFrame() const {
 	if (!streamed) {
 		return;
 	}
-	const auto size = roundThumbRect().size();
-	auto request = ::Media::Streaming::FrameRequest{
-		.outer = (ScaledInstantViewMediaSize(
-			size,
-			HostedInstantViewMediaPixelScale(_parent))
-			* style::DevicePixelRatio()),
-		.blurredBackground = true,
-	};
-	validateRoundingMask(request.outer);
-	request.mask = _roundingMask;
-	_seekLastFrame = streamed->frame(request);
+	const auto shapes = validateVideoMessageShapes();
+	const auto size = _roundLayout
+		? _roundLayout->frameSize()
+		: roundThumbRect().size();
+	const auto outer = ScaledInstantViewMediaSize(
+		size,
+		HostedInstantViewMediaPixelScale(_parent))
+		* style::DevicePixelRatio();
+	const auto frame = VideoMessageFrameSize(*streamed);
+	_seekLastFrame = shapes
+		? TakeShapedFrame(
+			*streamed,
+			VideoMessageFrameRequest(
+				*shapes,
+				frame,
+				std::min(outer.width(), outer.height())),
+			_shaped->seek)
+		: streamed->frame(VideoMessageCircleRequest(frame, outer));
 }
 
 void Gif::startRoundSeeking() {
@@ -1738,14 +1929,22 @@ void Gif::startRoundSeeking() {
 }
 
 void Gif::updateRoundSeeking(QRect rthumb, QPoint point) {
+	if (_seekPressPoint == point) {
+		return; // Another preview layout would move a still pointer's time.
+	}
+	_seekPressPoint = point;
 	const auto center = rthumb.center();
 	const auto dx = float64(point.x() - center.x());
 	const auto dy = float64(point.y() - center.y());
 	const auto angle = atan2(-dy, dx);
-	const auto now = std::clamp(
+	const auto direct = std::clamp(
 		fmod((M_PI / 2. - angle) / (2. * M_PI) + 1., 1.),
 		0.,
 		1.);
+	const auto now = _roundSeek->draggedProgress(
+		rthumb,
+		QPointF(dx, dy),
+		direct);
 	const auto changed = (now != _roundSeek->progress());
 	_roundSeek->setDraggedProgress(now);
 	// Piled up restarts would cancel each other before showing a frame.
@@ -1788,6 +1987,30 @@ bool Gif::fullFeaturedGrouped(RectParts sides) const {
 	return (sides & RectPart::Left) && (sides & RectPart::Right);
 }
 
+CompactVideoStatus Gif::compactStatus(QRect geometry) const {
+	if (AyuFeatures::MessageShot::ignoreRender(
+			AyuFeatures::MessageShot::RenderPart::Date)
+		|| !_data->isVideoFile()
+		|| (_parent->context() == Context::MediaEditor)
+		|| (_spoiler && !_spoiler->revealed)
+		|| _realParent->isSending()
+		|| _realParent->hasFailed()
+		|| _data->uploading()
+		|| _data->waitingForAlbum()) {
+		return {};
+	}
+	const auto remote = !dataLoaded()
+		&& !_data->loadedInMediaCache()
+		&& !AyuFeatures::MessageShot::isTakingShot();
+	return ComputeCompactVideoStatus(
+		geometry,
+		Ui::FormatDurationText(_data->duration() / 1000),
+		remote ? _downloadSize : QString(),
+		remote
+			&& _dataMedia->canBePlayed()
+			&& _realParent->allowsMediaDownloadControls());
+}
+
 QSize Gif::sizeForGroupingOptimal(int maxWidth, bool last) const {
 	return sizeForAspectRatio();
 }
@@ -1815,7 +2038,13 @@ void Gif::drawGrouped(
 	const auto st = context.st;
 	const auto sti = context.imageStyle();
 	_smallGroupPart = !fullFeaturedGrouped(sides);
-	const auto cornerDownload = !_smallGroupPart && downloadInCorner();
+	const auto compact = _smallGroupPart
+		? compactStatus(geometry)
+		: CompactVideoStatus();
+	const auto compactDownload = !compact.download.isEmpty();
+	const auto cornerDownload = _smallGroupPart
+		? compactDownload
+		: downloadInCorner();
 
 	const auto revealed = mediaEditor ? 1. : revealedProgress();
 	const auto fullHiddenBySpoiler = (revealed == 0.);
@@ -1926,7 +2155,8 @@ void Gif::drawGrouped(
 
 	const auto paintInCenter = !_sensitiveSpoiler
 		&& !mediaEditor
-		&& (radial
+		&& (compactDownload
+			|| radial
 			|| (!streamingMode
 				&& ((!loaded && !_data->loading()) || !autoplay)));
 	if (paintInCenter && !AyuFeatures::MessageShot::isTakingShot()) {
@@ -1939,7 +2169,9 @@ void Gif::drawGrouped(
 			? _animation->radial.opacity()
 			: 1.;
 		const auto radialOpacity = opacity * radialRevealed;
-		const auto radialSize = st::historyGroupRadialSize;
+		const auto radialSize = compact.radialSize
+			? compact.radialSize
+			: st::historyGroupRadialSize;
 		const auto inner = QRect(
 			geometry.x() + (geometry.width() - radialSize) / 2,
 			geometry.y() + (geometry.height() - radialSize) / 2,
@@ -1967,6 +2199,9 @@ void Gif::drawGrouped(
 		const auto icon = [&]() -> const style::icon * {
 			if (_data->waitingForAlbum()) {
 				return &sti->historyFileThumbWaiting;
+			}
+			if (compactDownload) {
+				return &sti->historyFileThumbPlay;
 			}
 			switch (currentAction(!_smallGroupPart)) {
 			case Action::None:
@@ -2010,7 +2245,16 @@ void Gif::drawGrouped(
 		}
 		p.setOpacity(1.);
 	}
-	if (!_smallGroupPart && !mediaEditor) {
+	if (_smallGroupPart) {
+		PaintCompactVideoStatus(
+			p,
+			context,
+			compact,
+			_data->loading(),
+			(_animation && _animation->radial.animating())
+				? &_animation->radial
+				: nullptr);
+	} else if (!mediaEditor) {
 		drawCornerStatus(p, context, geometry.topLeft());
 	}
 }
@@ -2031,6 +2275,14 @@ TextState Gif::getStateGrouped(
 			geometry.topLeft());
 		if (state.link) {
 			return state;
+		}
+	} else {
+		const auto compact = compactStatus(geometry);
+		if (!compact.download.isEmpty()) {
+			const auto download = _data->loading() ? _cancell : _savel;
+			return TextState(
+				_parent,
+				compact.download.contains(point) ? download : _openl);
 		}
 	}
 	ensureDataMediaCreated();
@@ -2169,22 +2421,10 @@ QRect Gif::contentRectForReactions() const {
 	if (!isUnwrapped()) {
 		return QRect(0, 0, width(), height());
 	}
-	auto paintx = 0, painty = 0, paintw = width(), painth = height();
-	auto usex = 0, usew = paintw;
-	const auto rightAligned = _parent->hasRightLayout();
-	const auto item = _parent->data();
-	const auto via = item->Get<HistoryMessageVia>();
-	const auto reply = _parent->Get<Reply>();
-	const auto forwarded = item->Get<HistoryMessageForwarded>();
-	if (via || reply || forwarded || !_ephemeral.text.isEmpty()) {
-		usew = maxWidth() - additionalWidth(reply, via, forwarded);
-	}
-	accumulate_max(usew, _parent->reactionsOptimalWidth());
-	if (rightAligned) {
-		usex = width() - usew;
-	}
-	if (rtl()) usex = width() - usex - usew;
-	return style::rtlrect(usex + paintx, painty, usew, painth, width());
+	const auto w = std::max(
+		thumbRect().width(),
+		_parent->reactionsOptimalWidth());
+	return QRect(_parent->hasRightLayout() ? width() - w : 0, 0, w, height());
 }
 
 std::optional<int> Gif::reactionButtonCenterOverride() const {
@@ -2233,11 +2473,10 @@ QPoint Gif::resolveCustomInfoRightBottom() const {
 }
 
 int Gif::additionalWidth() const {
-	const auto item = _parent->data();
 	return additionalWidth(
-		_parent->Get<Reply>(),
-		item->Get<HistoryMessageVia>(),
-		item->Get<HistoryMessageForwarded>());
+		_parent->headerReply(),
+		_parent->data()->Get<HistoryMessageVia>(),
+		_parent->headerForwarded());
 }
 
 bool Gif::isUnwrapped() const {
@@ -2403,6 +2642,7 @@ void Gif::unloadHeavyPart() {
 	}
 	_thumbCache = QImage();
 	_seekLastFrame = QImage();
+	_shaped = nullptr;
 	if (_roundSeek) {
 		_roundSeek->unloadHeavyPart();
 	}
@@ -2422,8 +2662,8 @@ int Gif::bubbleWidthLimit() const {
 	}
 	const auto item = _parent->data();
 	const auto via = item->Get<HistoryMessageVia>();
-	const auto reply = _parent->Get<Reply>();
-	const auto forwarded = item->Get<HistoryMessageForwarded>();
+	const auto reply = _parent->headerReply();
+	const auto forwarded = _parent->headerForwarded();
 	const auto content = maxWidth() - additionalWidth(reply, via, forwarded);
 	return content
 		+ st::msgReplyPadding.left()

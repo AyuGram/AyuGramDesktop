@@ -23,6 +23,36 @@
       }
     },
     {
+      "id": "expression.void-cast",
+      "scope": "C-style casts and static_cast expressions that discard a result.",
+      "exceptions": "Only staged changes are checked.",
+      "diagnostic": "Do not discard a result with a cast to void.",
+      "fix": "Use the result or revise the API.",
+      "implementations": {
+        "python": {
+          "match": "^Do not discard a result with a cast to void\\..*$",
+          "inputs": "Parsed C++ and staged line ranges.",
+          "modes": [
+            "staged"
+          ]
+        }
+      }
+    },
+    {
+      "id": "text.qstring-literal",
+      "scope": "QStringLiteral calls on staged C++ lines.",
+      "exceptions": "Calls outside the staged lines are unchanged.",
+      "diagnostic": "Use u\"...\"_q instead of QStringLiteral(...).",
+      "fix": "Replace the macro with a UTF-16 literal and the _q suffix.",
+      "implementations": {
+        "python": {
+          "match": "^Use u\"\\.\\.\\.\"_q instead of QStringLiteral\\(\\.\\.\\.\\)\\.$",
+          "inputs": "Parsed C++ and staged line ranges.",
+          "modes": ["staged"]
+        }
+      }
+    },
+    {
       "id": "initializer.single-multiline",
       "scope": "A multiline designated entry sharing its containing braces.",
       "exceptions": "Only staged changes are checked.",
@@ -225,6 +255,32 @@
           "modes": [
             "staged"
           ]
+        }
+      }
+    },
+    {
+      "id": "function.short-return",
+      "scope": "Named functions whose leading return type fits through the opening parenthesis in 77 columns.",
+      "exceptions": "Return types referencing parameters or this, and complex declarators.",
+      "diagnostic": "Use a leading return type for short signatures.",
+      "fix": "Move the return type before the function name.",
+      "implementations": {
+        "python": {
+          "match": "^Use a leading return type when the opening fits in 77 columns\\.$",
+          "inputs": "Parsed C++ and staged line ranges."
+        }
+      }
+    },
+    {
+      "id": "function.return-arrow",
+      "scope": "Trailing returns on named functions.",
+      "exceptions": "Lambdas, deduction guides and function types.",
+      "diagnostic": "Start the trailing return type on a new line.",
+      "fix": "Move the arrow and return type to the next line.",
+      "implementations": {
+        "python": {
+          "match": "^Start the trailing return type on a new line with ->\\.$",
+          "inputs": "Parsed C++ and staged line ranges."
         }
       }
     },
@@ -688,6 +744,29 @@
             "line": 1,
             "fix": false
           }
+        ]
+      }
+    },
+    {
+      "id": "expression-void-cast",
+      "before": "fixtures/expression-void-cast/before.cpp",
+      "parent": "fixtures/expression-void-cast/parent.cpp",
+      "changed": [2, 3, 4, 5, 6],
+      "expect": {
+        "python": [
+          { "rule": "expression.void-cast", "line": 2, "fix": false },
+          { "rule": "expression.void-cast", "line": 3, "fix": false }
+        ]
+      }
+    },
+    {
+      "id": "text-qstring-literal",
+      "before": "fixtures/text-qstring-literal/before.cpp",
+      "parent": "fixtures/text-qstring-literal/parent.cpp",
+      "changed": [2, 3],
+      "expect": {
+        "python": [
+          { "rule": "text.qstring-literal", "line": 2, "fix": false }
         ]
       }
     },
@@ -1579,6 +1658,18 @@
       "after": "fixtures/remove-repeated-nodiscard/after.cpp"
     },
     {
+      "id": "function-trailing-return",
+      "before": "fixtures/function-trailing-return/before.cpp",
+      "parent": "fixtures/function-trailing-return/parent.cpp",
+      "changed": [2, 3, 4],
+      "expect": {
+        "python": [
+          { "rule": "function.short-return", "line": 2, "fix": false },
+          { "rule": "function.return-arrow", "line": 4, "fix": false }
+        ]
+      }
+    },
+    {
       "id": "orphaned-pointer-return-type",
       "before": "fixtures/orphaned-pointer-return-type/before.cpp",
       "expect": {
@@ -1589,7 +1680,9 @@
             "line": 4
           }
         ],
-        "python": []
+        "python": [
+          { "rule": "function.short-return", "line": 7, "fix": false }
+        ]
       }
     },
     {

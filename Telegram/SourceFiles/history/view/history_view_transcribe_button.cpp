@@ -16,6 +16,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_session.h"
 #include "history/history.h"
 #include "history/history_item.h"
+#include "history/history_item_components.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "settings/sections/settings_premium.h"
@@ -70,6 +71,14 @@ void ClipPainterForLock(QPainter &p, bool roundview, const QRect &r) {
 		return false;
 	}
 	return true;
+}
+
+[[nodiscard]] QColor TranscribeButtonBg(const PaintContext &context) {
+	auto result = context.messageStyle()->msgFileBg->c;
+	result.setAlphaF(result.alphaF() * (context.outbg
+		? kOutNonChosenOpacity
+		: kInNonChosenOpacity));
+	return result;
 }
 
 } // namespace
@@ -258,7 +267,7 @@ void TranscribeButton::paint(
 			context.st->historyFastTranscribeIcon().paintInCenter(p, r);
 		}
 
-		auto pen = QPen(st::msgServiceFg);
+		auto pen = QPen(context.st->msgServiceFg());
 		pen.setCapStyle(Qt::RoundCap);
 		p.setPen(pen);
 		if (staticLoading) [[unlikely]] {
@@ -277,11 +286,7 @@ void TranscribeButton::paint(
 
 		return;
 	}
-	auto bg = stm->msgFileBg->c;
-	bg.setAlphaF(bg.alphaF() * (context.outbg
-		? kOutNonChosenOpacity
-		: kInNonChosenOpacity));
-	p.setBrush(bg);
+	p.setBrush(TranscribeButtonBg(context));
 	const auto radius = st::historyTranscribeRadius;
 	const auto state = _animation
 		? _animation->computeState()
@@ -368,7 +373,9 @@ void TranscribeButton::setOpened(bool opened, Fn<void()> update) {
 }
 
 ClickHandlerPtr TranscribeButton::link() {
-	if (!_item->isHistoryEntry() || _item->isLocal()) {
+	const auto saved = !_summarize
+		&& _item->Has<HistoryMessageTranscription>();
+	if (_item->isLocal() || (!saved && !_item->isHistoryEntry())) {
 		return nullptr;
 	} else if (_link) {
 		return _link;
@@ -382,7 +389,9 @@ ClickHandlerPtr TranscribeButton::link() {
 			return;
 		}
 		auto &transcribes = session->api().transcribes();
-		if (session->premium()
+		if (!summarize && item->Has<HistoryMessageTranscription>()) {
+			return transcribes.toggle(item);
+		} else if (session->premium()
 			|| (!summarize && transcribes.onDevice(item))) {
 			return summarize
 				? transcribes.toggleSummary(item)
@@ -447,6 +456,39 @@ void TranscribeButton::stopRipple() const {
 	if (_ripple) {
 		_ripple->lastStop();
 	}
+}
+
+void PaintTranscribePill(
+		QPainter &p,
+		const PaintContext &context,
+		QRect rect) {
+	const auto stm = context.messageStyle();
+	{
+		auto hq = PainterHighQualityEnabler(p);
+		const auto radius = rect.height() / 2.;
+		p.setPen(Qt::NoPen);
+		p.setBrush(TranscribeButtonBg(context));
+		p.drawRoundedRect(rect, radius, radius);
+	}
+	const auto &icon = stm->historyTranscribeIcon;
+	const auto &padding = st::historyTranscribePillPadding;
+	const auto &font = st::historyTranscribePillFont;
+	const auto outer = rect.width();
+	const auto left = padding.left()
+		+ icon.width()
+		+ st::historyTranscribePillSkip;
+	const auto available = outer - left - padding.right();
+	p.translate(rect.topLeft());
+	icon.paint(p, padding.left(), (rect.height() - icon.height()) / 2, outer);
+	p.setFont(font);
+	p.setPen(stm->msgFileBg);
+	Ui::DrawTextLeft(
+		p,
+		left,
+		(rect.height() - font->height) / 2,
+		outer,
+		font->elided(tr::lng_audio_transcribe_show(tr::now), available));
+	p.translate(-rect.topLeft());
 }
 
 } // namespace HistoryView

@@ -18,6 +18,10 @@ namespace Main {
 class SessionShow;
 } // namespace Main
 
+namespace Settings {
+struct UniqueGiftCoverActions;
+} // namespace Settings
+
 namespace Window {
 class SessionController;
 } // namespace Window
@@ -25,6 +29,7 @@ class SessionController;
 namespace Ui {
 
 class VerticalLayout;
+struct GiftMarketFilterRow;
 
 struct ResaleGiftsOptions {
 	Data::ResaleGiftsFilter filter;
@@ -64,5 +69,30 @@ void AddResaleGiftsList(
 		StartOnchainCraftDeposit)> bought = nullptr,
 	Fn<void(int)> countChanged = nullptr,
 	Fn<bool(std::shared_ptr<Data::UniqueGift>)> refused = nullptr);
+
+[[nodiscard]] QString GiftResaleCountText(int count);
+
+void ShowResaleListingBox(
+	not_null<Window::SessionController*> window,
+	const Info::PeerGifts::GiftTypeStars &gift,
+	not_null<PeerData*> recipient,
+	std::shared_ptr<const Settings::UniqueGiftCoverActions> actions = nullptr);
+
+enum class GiftMarketSearch {
+	Keep,
+	Clear,
+};
+
+[[nodiscard]] rpl::producer<> AddGiftMarketList(
+	not_null<Window::SessionController*> window,
+	not_null<VerticalLayout*> container,
+	not_null<rpl::variable<Data::ResaleGiftsFilter>*> filter,
+	not_null<rpl::variable<std::vector<GiftMarketFilterRow>>*> collections,
+	Fn<void(Data::ResaleGiftsFilter, GiftMarketSearch)> apply,
+	Fn<void(int)> countChanged);
+
+[[nodiscard]] Data::ResaleGiftsFilter GiftMarketFilterWithCollections(
+	Data::ResaleGiftsFilter filter,
+	std::vector<uint64> ids);
 
 } // namespace Ui

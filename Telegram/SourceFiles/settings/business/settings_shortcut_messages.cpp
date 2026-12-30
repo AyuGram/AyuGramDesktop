@@ -146,6 +146,7 @@ private:
 		const FullMsgId &context) override;
 	void listHandleViaClick(not_null<UserData*> bot) override;
 	not_null<Ui::ChatTheme*> listChatTheme() override;
+	not_null<const Ui::ChatStyle*> listChatStyle() override;
 	CopyRestrictionType listCopyRestrictionType(HistoryItem *item) override;
 	CopyRestrictionType listCopyMediaRestrictionType(
 		not_null<HistoryItem*> item) override;
@@ -236,9 +237,7 @@ private:
 		not_null<HistoryItem*> item,
 		Api::SendOptions options,
 		mtpRequestId *const saveEditMsgRequestId,
-		bool spoilered,
-		Api::VideoCoverEdit videoCover,
-		std::shared_ptr<Api::AlbumOrder> albumOrder);
+		Api::MediaEdit mediaEdit);
 	void chooseAttach(std::optional<bool> overrideSendImagesAsPhotos);
 	[[nodiscard]] FullReplyTo replyTo() const;
 	void doSetInnerFocus();
@@ -262,7 +261,7 @@ private:
 	rpl::variable<QString> _shortcut;
 	rpl::variable<Container> _container;
 	rpl::variable<int> _count;
-	std::shared_ptr<Ui::ChatStyle> _style;
+	const std::unique_ptr<Ui::ChatStyle> _style;
 	std::shared_ptr<Ui::ChatTheme> _theme;
 	QPointer<ListWidget> _inner;
 	std::unique_ptr<Ui::RpWidget> _controlsWrap;
@@ -335,14 +334,19 @@ ShortcutMessages::ShortcutMessages(
 , _scroll(scroll)
 , _history(_session->data().history(_session->user()->id))
 , _shortcutId(shortcutId)
-, _shortcut(
-	_session->data().shortcutMessages().lookupShortcut(shortcutId).name)
 , _container(std::move(containerValue))
+, _style(std::make_unique<Ui::ChatStyle>(_session->colorIndicesValue()))
 , _cornerButtons(
 		_scroll,
-		controller->chatStyle(),
+		_style.get(),
 		static_cast<HistoryView::CornerButtonsDelegate*>(this)) {
 	const auto messages = &_session->data().shortcutMessages();
+	if (const auto shortcut = messages->lookupShortcut(shortcutId)) {
+		_shortcutId = shortcut->id;
+		_shortcut = shortcut->name;
+	} else {
+		crl::on_main(this, [=] { _showBackRequests.fire({}); });
+	}
 
 	messages->shortcutIdChanged(
 	) | rpl::on_next([=](Data::ShortcutIdChange change) {
@@ -356,7 +360,10 @@ ShortcutMessages::ShortcutMessages(
 	}, lifetime());
 	messages->shortcutsChanged(
 	) | rpl::on_next([=] {
-		_shortcut = messages->lookupShortcut(_shortcutId.current()).name;
+		const auto id = _shortcutId.current();
+		if (const auto shortcut = messages->lookupShortcut(id)) {
+			_shortcut = shortcut->name;
+		}
 	}, lifetime());
 
 	controller->chatStyle()->paletteChanged(
@@ -364,9 +371,14 @@ ShortcutMessages::ShortcutMessages(
 		_scroll->updateBars();
 	}, _scroll->lifetime());
 
-	_style = std::make_shared<Ui::ChatStyle>(_session->colorIndicesValue());
 	_theme = std::shared_ptr<Ui::ChatTheme>(
 		Window::Theme::DefaultChatThemeOn(lifetime()));
+	rpl::single(rpl::empty) | rpl::then(
+		controller->chatStyle()->paletteChanged()
+	) | rpl::on_next([=] {
+		const auto theme = controller->chatStyleTheme();
+		_style->apply(theme ? theme.get() : _theme.get());
+	}, lifetime());
 
 	_inner = Ui::CreateChild<ListWidget>(
 		this,
@@ -692,14 +704,11 @@ void ShortcutMessages::setupComposeControls() {
 	) | rpl::on_next([=](auto data) {
 		if (const auto item = _session->data().message(data.fullId)) {
 			if (item->isBusinessShortcut()) {
-				const auto spoiler = data.spoilered;
 				edit(
 					item,
 					data.options,
 					saveEditMsgRequestId,
-					spoiler,
-					data.videoCover,
-					data.albumOrder);
+					std::move(data.media));
 			}
 		}
 	}, lifetime());
@@ -805,9 +814,7 @@ void ShortcutMessages::setupComposeControls() {
 base::weak_qptr<Ui::RpWidget> ShortcutMessages::createPinnedToBottom(
 		not_null<Ui::RpWidget*> parent) {
 	auto placeholder = rpl::deferred([=] {
-		return _shortcutId.value();
-	}) | rpl::map([=](BusinessShortcutId id) {
-		return _session->data().shortcutMessages().lookupShortcut(id).name;
+		return _shortcut.value();
 	}) | rpl::map([=](const QString &shortcut) {
 		return (shortcut == u"away"_q)
 			? tr::lng_away_message_placeholder()
@@ -993,6 +1000,10 @@ void ShortcutMessages::listHandleViaClick(not_null<UserData*> bot) {
 
 not_null<Ui::ChatTheme*> ShortcutMessages::listChatTheme() {
 	return _theme.get();
+}
+
+not_null<const Ui::ChatStyle*> ShortcutMessages::listChatStyle() {
+	return _style.get();
 }
 
 CopyRestrictionType ShortcutMessages::listCopyRestrictionType(
@@ -1218,6 +1229,7 @@ void ShortcutMessages::sendVoice(ComposeControls::VoiceToSend &&data) {
 		data.duration,
 		data.video,
 		data.videoSource,
+		std::move(data.transcription),
 		std::move(action));
 
 	_composeControls->cancelReplyMessage();
@@ -1247,9 +1259,7 @@ void ShortcutMessages::edit(
 		not_null<HistoryItem*> item,
 		Api::SendOptions options,
 		mtpRequestId *const saveEditMsgRequestId,
-		bool spoilered,
-		Api::VideoCoverEdit videoCover,
-		std::shared_ptr<Api::AlbumOrder> albumOrder) {
+		Api::MediaEdit mediaEdit) {
 	if (*saveEditMsgRequestId) {
 		return;
 	}
@@ -1322,9 +1332,7 @@ void ShortcutMessages::edit(
 		options,
 		crl::guard(this, done),
 		crl::guard(this, fail),
-		spoilered,
-		videoCover,
-		albumOrder);
+		mediaEdit);
 
 	_composeControls->hidePanelsAnimated();
 	doSetInnerFocus();

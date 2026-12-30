@@ -308,6 +308,18 @@ ComposeControls {
 	chooseSendAs: ChooseSendAs;
 }
 
+ComposeModelPill {
+	height: pixels;
+	padding: margins;
+	effortSkip: pixels;
+	bg: color;
+	name: TextStyle;
+	nameFg: color;
+	effort: TextStyle;
+	effortFg: color;
+	ripple: RippleAnimation;
+}
+
 ReportBox {
 	button: SettingsButton;
 	noIconButton: SettingsButton;
@@ -907,6 +919,12 @@ statusEmojiPan: EmojiPan(defaultEmojiPan) {
 	categoriesBgOver: windowBgOver;
 	fadeLeft: icon {{ "fade_horizontal-flip_horizontal", windowBg }};
 	fadeRight: icon {{ "fade_horizontal", windowBg }};
+}
+gifPickerPan: EmojiPan(defaultEmojiPan) {
+	searchMargin: margins(1px, 0px, 3px, 3px);
+	iconSkip: 9px;
+	iconWidth: 33px;
+	footer: 46px;
 }
 backgroundEmojiPan: EmojiPan(defaultEmojiPan) {
 	padding: margins(7px, 7px, 4px, 0px);
@@ -1696,6 +1714,49 @@ historyAiComposeTooltip: ImportantTooltip(historyRecordTooltip) {
 	arrowSkipMin: 11px;
 }
 historyAiComposeTooltipSkip: 8px;
+historyAgentComposeFieldSkip: 9px;
+historyAgentModelPill: ComposeModelPill {
+	height: 30px;
+	padding: margins(12px, 0px, 12px, 0px);
+	effortSkip: 4px;
+	bg: windowBgOver;
+	name: semiboldTextStyle;
+	nameFg: windowFg;
+	effort: defaultTextStyle;
+	effortFg: windowSubTextFg;
+	ripple: defaultRippleAnimation;
+}
+historyAgentModelMenu: PopupMenu(defaultPopupMenu) {
+	menu: Menu(defaultMenu) {
+		widthMin: 300px;
+		widthMax: 300px;
+	}
+}
+historyAgentModelMenuMaxHeight: 420px;
+historyAgentModelMenuSearch: MultiSelect(defaultMultiSelect) {
+	bg: windowBg;
+}
+historyAgentModelMenuRowPadding: margins(17px, 8px, 48px, 7px);
+historyAgentModelMenuIconLeft: 15px;
+historyAgentModelMenuIconTextLeft: 54px;
+historyAgentModelMenuCheckSkip: 12px;
+historyAgentModelMenuDescription: TextStyle(defaultTextStyle) {
+	font: font(12px);
+}
+historyAgentModelMenuLoading: InfiniteRadialAnimation(defaultInfiniteRadialAnimation) {
+	color: windowSubTextFg;
+	thickness: 2px;
+	size: size(18px, 18px);
+}
+historyAgentModelMenuEffortPadding: margins(17px, 8px, 17px, 8px);
+historyAgentModelMenuEffortSkip: 8px;
+historyAgentModelMenuEffortSlider: MediaSlider(defaultContinuousSlider) {
+	seekSize: size(15px, 15px);
+}
+historyAgentModelMenuEffortStop: 7px;
+historyAgentModelMenuEffortValue: FlatLabel(defaultFlatLabel) {
+	textFg: windowActiveTextFg;
+}
 importantTooltipHide: IconButton(defaultIconButton) {
 	width: 34px;
 	height: 20px;

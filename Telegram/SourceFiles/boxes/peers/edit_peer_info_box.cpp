@@ -28,6 +28,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "boxes/peers/edit_peer_reactions.h"
 #include "boxes/peers/edit_peer_requests_box.h"
 #include "boxes/peers/edit_peer_type_box.h"
+#include "boxes/peers/edit_peer_usernames_list.h"
 #include "boxes/peers/replace_boost_box.h"
 #include "boxes/peers/toggle_topics_box.h"
 #include "boxes/peers/verify_peers_box.h"
@@ -52,6 +53,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_premium_limits.h"
 #include "data/data_session.h"
 #include "data/data_user.h"
+#include "dialogs/dialogs_undo.h"
 #include "history/admin_log/history_admin_log_section.h"
 #include "history/view/history_view_welcome_messages_section.h"
 #include "history/history_item.h"
@@ -388,12 +390,12 @@ void ShowEditPermissions(
 	const auto show = navigation->uiShow();
 	auto createBox = [=](not_null<Ui::GenericBox*> box) {
 		const auto saving = box->lifetime().make_state<int>(0);
+		const auto close = crl::guard(box, [=] { box->closeBox(); });
 		const auto save = [=](
 				not_null<PeerData*> peer,
 				EditPeerPermissionsBoxResult result) {
 			Expects(result.slowmodeSeconds == 0 || peer->isChannel());
 
-			const auto close = crl::guard(box, [=] { box->closeBox(); });
 			SaveDefaultRestrictions(
 				peer,
 				result.rights,
@@ -426,11 +428,13 @@ void ShowEditPermissions(
 				return;
 			}
 			const auto api = &peer->session().api();
-			api->migrateChat(chat, [=](not_null<ChannelData*> channel) {
+			const auto migrated = [=](not_null<ChannelData*> channel) {
 				save(channel, result);
-			}, [=](const QString &) {
+			};
+			const auto failed = crl::guard(box, [=](const QString &) {
 				*saving = false;
 			});
+			api->migrateChat(chat, migrated, failed);
 		};
 		ShowEditPeerPermissionsBox(box, navigation, peer, std::move(done));
 	};
@@ -443,6 +447,22 @@ void ShowEditPermissions(
 	return (monoforumLink && !monoforumLink->monoforumDisabled())
 		? monoforumLink->commonStarsPerMessage()
 		: -1;
+}
+
+void ChannelUsernamesBox(
+		not_null<Ui::GenericBox*> box,
+		not_null<ChannelData*> channel,
+		Data::Usernames initial) {
+	box->setTitle(tr::lng_manage_peer_bot_public_links());
+	box->addRow(
+		object_ptr<UsernamesList>(
+			box,
+			channel,
+			box->uiShow(),
+			nullptr,
+			std::move(initial)),
+		style::margins());
+	box->addButton(tr::lng_close(), [=] { box->closeBox(); });
 }
 
 class Controller : public base::has_weak_ptr {
@@ -502,6 +522,7 @@ private:
 	void showEditDirectMessagesBox();
 	void startButtonsBlock();
 	void fillPrivacyTypeButton();
+	void fillChannelUsernamesButton();
 	void fillDiscussionLinkButton();
 	void fillDirectMessagesButton();
 	//void fillInviteLinkButton();
@@ -1001,9 +1022,13 @@ void Controller::showEditDiscussionLinkBox() {
 
 	const auto box = std::make_shared<base::weak_qptr<Ui::BoxContent>>();
 	const auto channel = _peer->asChannel();
+	const auto weak = base::make_weak(this);
 	const auto callback = [=](ChannelData *result) {
 		if (*box) {
 			(*box)->closeBox();
+		}
+		if (!weak) {
+			return;
 		}
 		*_discussionLinkSavedValue = result;
 		_discussionLinkUpdates.fire_copy(result);
@@ -1069,9 +1094,9 @@ void Controller::showEditDirectMessagesBox() {
 		EditDirectMessagesPriceBox,
 		_peer->asChannel(),
 		(stars >= 0) ? stars : std::optional<int>(),
-		[=](std::optional<int> value) {
+		crl::guard(this, [=](std::optional<int> value) {
 			*_starsPerDirectMessageSavedValue = value.value_or(-1);
-		}));
+		})));
 }
 
 void Controller::fillPrivacyTypeButton() {
@@ -1142,6 +1167,38 @@ void Controller::fillPrivacyTypeButton() {
 		_typeDataSavedValue->privacy,
 		_typeDataSavedValue->noForwards,
 	});
+}
+
+void Controller::fillChannelUsernamesButton() {
+	Expects(_controls.buttonsLayout != nullptr);
+
+	const auto channel = _peer->asChannel();
+	const auto initial = std::make_shared<Data::Usernames>();
+	const auto wrap = _controls.buttonsLayout->add(
+		object_ptr<Ui::SlideWrap<Ui::SettingsButton>>(
+			_controls.buttonsLayout,
+			EditPeerInfoBox::CreateButton(
+				_controls.buttonsLayout,
+				tr::lng_manage_peer_bot_public_links(),
+				rpl::single(QString()),
+				[=] {
+					_navigation->uiShow()->showBox(Box(
+						ChannelUsernamesBox,
+						channel,
+						base::take(*initial)));
+				},
+				st::manageGroupTopButtonWithText,
+				{ &st::menuIconLinks })));
+	wrap->hide(anim::type::instant);
+	channel->session().api().usernames().loadUsernames(
+		channel
+	) | rpl::on_next([=](Data::Usernames usernames) {
+		const auto collectible = ranges::any_of(
+			usernames,
+			[](const Data::Username &u) { return !u.editable; });
+		*initial = std::move(usernames);
+		wrap->toggle(collectible, anim::type::instant);
+	}, wrap->lifetime());
 }
 
 void Controller::fillDiscussionLinkButton() {
@@ -1582,6 +1639,11 @@ void Controller::fillManageSection() {
 	startButtonsBlock();
 	if (canEditType) {
 		fillPrivacyTypeButton();
+	} else if (channel
+		&& channel->isBroadcast()
+		&& !_isGroup
+		&& channel->hasAdminRights()) {
+		fillChannelUsernamesButton();
 	//} else if (canEditInviteLinks) {
 	//	fillInviteLinkButton();
 	}
@@ -1896,8 +1958,9 @@ void Controller::fillCommunitySection() {
 }
 
 void Controller::editReactions() {
+	const auto peer = _peer;
 	const auto done = [=](const Data::AllowedReactions &chosen) {
-		SaveAllowedReactions(_peer, chosen);
+		SaveAllowedReactions(peer->migrateToOrMe(), chosen);
 	};
 	if (!_peer->isBroadcast()) {
 		_navigation->uiShow()->show(Box(
@@ -1929,17 +1992,17 @@ void Controller::editReactions() {
 		counters.mine = 0; // Don't show current level as just-reached.
 		const auto askForBoosts = [=](int required) {
 			if (const auto strong = weak.get()) {
-				const auto openStatistics = [=, peer = _peer] {
+				const auto openStatistics = [=] {
 					strong->showSection(Info::Boosts::Make(peer));
 				};
 				strong->show(Box(Ui::AskBoostBox, Ui::AskBoostBoxData{
 					.link = link,
 					.boost = counters,
-					.features = (_peer->isChannel()
-						? LookupBoostFeatures(_peer->asChannel())
+					.features = (peer->isChannel()
+						? LookupBoostFeatures(peer->asChannel())
 						: Ui::BoostFeatures()),
 					.reason = { Ui::AskBoostCustomReactions{ required } },
-					.group = !_peer->isBroadcast(),
+					.group = !peer->isBroadcast(),
 				}, openStatistics, nullptr));
 			}
 		};
@@ -2697,7 +2760,9 @@ void Controller::saveTitle() {
 				MTPstring(), // Lang code.
 				MTP_string(now), // Name.
 				MTPstring(), // About.
-				MTPstring() // Description.
+				MTPstring(), // Description.
+				MTPInputPhoto(), // Description photo.
+				MTPInputDocument() // Description document.
 			)).done([=] {
 				continueSave();
 			}).fail(std::move(onFail)
@@ -2736,7 +2801,9 @@ void Controller::saveDescription() {
 				MTPstring(), // Lang code.
 				MTPstring(), // Name.
 				MTP_string(now), // About.
-				MTPstring() // Description.
+				MTPstring(), // Description.
+				MTPInputPhoto(), // Description photo.
+				MTPInputDocument() // Description document.
 			)).done([=] {
 				successCallback();
 			}).fail([=](const MTP::Error &error) {
@@ -3055,33 +3122,7 @@ void Controller::deleteWithConfirmation() {
 }
 
 void Controller::deletePeer() {
-	Expects(_peer->isChat() || _peer->isChannel());
-
-	const auto peer = _peer;
-	const auto chat = peer->asChat();
-	const auto channel = peer->asChannel();
-	const auto migrated = channel ? channel->migrateFrom() : nullptr;
-
-	const auto session = &peer->session();
-
-	_navigation->parentController()->hideLayer();
-	Core::App().closeChatFromWindows(peer);
-	if (chat) {
-		session->api().deleteConversation(chat, true);
-		return;
-	}
-	if (migrated) {
-		session->api().deleteConversation(migrated, false);
-	}
-	session->api().request(MTPchannels_DeleteChannel(
-		channel->inputChannel()
-	)).done([=](const MTPUpdates &result) {
-		session->api().applyUpdates(result);
-	//}).fail([=](const MTP::Error &error) {
-	//	if (error.type() == u"CHANNEL_TOO_LARGE"_q) {
-	//		Ui::show(Box<Ui::InformBox>(tr::lng_cant_delete_channel(tr::now)));
-	//	}
-	}).send();
+	Dialogs::DeleteManagedChatWithUndo(_navigation->uiShow(), _peer);
 }
 
 } // namespace

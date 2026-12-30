@@ -83,6 +83,7 @@ namespace {
 
 constexpr auto kTooltipDuration = 3 * crl::time(1000);
 constexpr auto kHorizontalBar = QChar(0x2015);
+constexpr auto kMinus = QChar(0x2212);
 constexpr auto kSpinnerRows = 6;
 constexpr auto kSpinDuration = crl::time(120);
 
@@ -478,6 +479,42 @@ using SpinnerState = Data::GiftUpgradeSpinner::State;
 	return result;
 }
 
+void AddAttributeFilterButton(
+		not_null<Ui::TableLayout*> table,
+		not_null<Ui::RpWidget*> value,
+		style::margins valueMargin,
+		const QString &name,
+		Fn<void()> filter) {
+	const auto label = table->labelAt(table->rowsCount() - 1);
+	const auto button = Ui::CreateChild<Ui::RoundButton>(
+		table.get(),
+		rpl::single(QString()),
+		st::giftMarketAttributeFilter);
+	button->setAccessibleName(tr::lng_gift_market_filter_by(
+		tr::now,
+		lt_name,
+		name));
+	button->setClickedCallback(std::move(filter));
+	rpl::combine(
+		label->geometryValue(),
+		value->geometryValue()
+	) | rpl::to_empty | rpl::on_next([=] {
+		const auto &labelMargin = st::giveawayGiftCodeLabelMargin;
+		const auto inner = value->geometry().marginsRemoved(
+			value->getMargins());
+		const auto labelHeight = labelMargin.top()
+			+ label->heightNoMargins()
+			+ labelMargin.bottom();
+		const auto valueHeight = valueMargin.top()
+			+ inner.height()
+			+ valueMargin.bottom();
+		const auto height = std::max(labelHeight, valueHeight);
+		button->move(
+			rect::right(inner) + st::giftMarketAttributeFilterSkip,
+			inner.y() - valueMargin.top() + (height - button->height()) / 2);
+	}, button->lifetime());
+}
+
 } // namespace
 
 void AddUniqueGiftPropertyRows(
@@ -485,7 +522,8 @@ void AddUniqueGiftPropertyRows(
 		std::shared_ptr<ChatHelpers::Show> show,
 		not_null<Ui::TableLayout*> table,
 		std::shared_ptr<Data::UniqueGift> unique,
-		std::shared_ptr<Data::GiftUpgradeSpinner> spinner) {
+		std::shared_ptr<Data::GiftUpgradeSpinner> spinner,
+		Fn<void(Data::GiftAttributeId, QString)> filterByAttribute) {
 	const auto tooltip = std::make_shared<TableRowTooltipData>(
 		TableRowTooltipData{ .parent = container });
 	const auto showTooltip = [=](
@@ -573,39 +611,54 @@ void AddUniqueGiftPropertyRows(
 	const auto margin = spinner
 		? style::margins()
 		: st::giveawayGiftCodeValueMargin;
-	AddTableRow(
-		table,
+	const auto addRow = [&](
+			rpl::producer<QString> label,
+			const Data::UniqueGiftAttribute &attribute,
+			Data::GiftAttributeId id,
+			const std::vector<Data::UniqueGiftAttribute> &spinning,
+			SpinnerState finishedState) {
+		auto value = MakeAttributeValue(
+			table,
+			attribute,
+			showRarity(id),
+			spinner,
+			spinning,
+			finishedState);
+		if (!filterByAttribute) {
+			AddTableRow(table, std::move(label), std::move(value), margin);
+			return;
+		}
+		const auto raw = value.data();
+		const auto valueMargin = margin + QMargins(
+			0,
+			0,
+			(st::giftMarketAttributeFilter.width
+				+ st::giftMarketAttributeFilterSkip),
+			0);
+		AddTableRow(table, std::move(label), std::move(value), valueMargin);
+		const auto name = attribute.name;
+		AddAttributeFilterButton(table, raw, valueMargin, name, [=] {
+			filterByAttribute(id, name);
+		});
+	};
+	addRow(
 		tr::lng_gift_unique_model(),
-		MakeAttributeValue(
-			table,
-			unique->model,
-			showRarity(IdFor(unique->model)),
-			spinner,
-			models,
-			SpinnerState::FinishedModel),
-		margin);
-	AddTableRow(
-		table,
+		unique->model,
+		IdFor(unique->model),
+		models,
+		SpinnerState::FinishedModel);
+	addRow(
 		tr::lng_gift_unique_symbol(),
-		MakeAttributeValue(
-			table,
-			unique->pattern,
-			showRarity(IdFor(unique->pattern)),
-			spinner,
-			patterns,
-			SpinnerState::FinishedPattern),
-		margin);
-	AddTableRow(
-		table,
+		unique->pattern,
+		IdFor(unique->pattern),
+		patterns,
+		SpinnerState::FinishedPattern);
+	addRow(
 		tr::lng_gift_unique_backdrop(),
-		MakeAttributeValue(
-			table,
-			unique->backdrop,
-			showRarity(IdFor(unique->backdrop)),
-			spinner,
-			backdrops,
-			SpinnerState::FinishedBackdrop),
-		margin);
+		unique->backdrop,
+		IdFor(unique->backdrop),
+		backdrops,
+		SpinnerState::FinishedBackdrop);
 }
 
 namespace {
@@ -651,6 +704,36 @@ namespace {
 		handler).widget;
 }
 
+[[nodiscard]] object_ptr<Ui::FlatLabel> MakeUniqueGiftValueLabel(
+		not_null<Ui::TableLayout*> table,
+		const Data::UniqueGiftValue &value) {
+	auto result = object_ptr<Ui::FlatLabel>(table, table->st().defaultValue);
+	const auto was = value.valueWeekAgoUsd;
+	if (was <= 0) {
+		result->setMarkedText(
+			FormatValuePrice(value.valuePrice, value.currency, true));
+		return result;
+	}
+	const auto change = base::SafeRound(
+		100. * (float64(value.valuePriceUsd) - was) / was);
+	const auto percent = QLocale().toString(std::abs(change), 'f', 0) + '%';
+	if (!change) {
+		result->setText(percent);
+		return result;
+	}
+	const auto growth = (change > 0);
+	result->setText((growth ? QChar('+') : kMinus) + percent);
+	const auto raw = result.data();
+	rpl::single(
+		rpl::empty_value()
+	) | rpl::then(style::PaletteChanged()) | rpl::on_next([=] {
+		raw->setTextColorOverride(growth
+			? st::settingsIconBg2->c
+			: st::attentionButtonFg->c);
+	}, raw->lifetime());
+	return result;
+}
+
 [[nodiscard]] object_ptr<Ui::RpWidget> MakeUniqueGiftValueValue(
 		not_null<Ui::TableLayout*> table,
 		std::shared_ptr<ChatHelpers::Show> show,
@@ -660,12 +743,7 @@ namespace {
 	const auto value = unique ? unique->value : nullptr;
 	const auto loading = std::make_shared<bool>(false);
 
-	const auto label = Ui::CreateChild<Ui::FlatLabel>(
-		table,
-		rpl::single(
-			FormatValuePrice(value->valuePrice, value->currency, true)),
-		table->st().defaultValue,
-		st::defaultPopupMenu);
+	auto label = MakeUniqueGiftValueLabel(table, *value);
 	label->setAttribute(Qt::WA_TransparentForMouseEvents);
 
 	const auto handler = [=](not_null<Ui::RpWidget*> button) {
@@ -708,7 +786,7 @@ namespace {
 	};
 	return MakeValueWithSmallButton(
 		table,
-		label,
+		label.release(),
 		tr::lng_gift_unique_value_learn_more(),
 		handler).widget;
 }
@@ -1499,7 +1577,8 @@ void AddStarGiftTable(
 		std::shared_ptr<Data::GiftUpgradeSpinner> spinner,
 		Fn<void()> convertToStars,
 		bool canStartUpgrade,
-		Fn<void(Fn<void()> removed)> removeDetails) {
+		Fn<void(Fn<void()> removed)> removeDetails,
+		Fn<void(Data::GiftAttributeId, QString)> filterByAttribute) {
 	const auto table = container->add(
 		object_ptr<Ui::TableLayout>(
 			container,
@@ -1683,7 +1762,13 @@ void AddStarGiftTable(
 	}
 	if (unique) {
 		const auto shared = entry.uniqueGift;
-		AddUniqueGiftPropertyRows(container, show, table, shared, spinner);
+		AddUniqueGiftPropertyRows(
+			container,
+			show,
+			table,
+			shared,
+			spinner,
+			std::move(filterByAttribute));
 	} else {
 		AddTableRow(
 			table,
@@ -1835,8 +1920,7 @@ void AddTransferGiftTable(
 		AddTableRow(
 			table,
 			tr::lng_gift_unique_value(),
-			rpl::single(
-				FormatValuePrice(value->valuePrice, value->currency, true)));
+			MakeUniqueGiftValueLabel(table, *value));
 	}
 }
 

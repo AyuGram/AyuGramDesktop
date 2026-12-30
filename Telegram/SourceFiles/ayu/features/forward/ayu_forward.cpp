@@ -381,6 +381,7 @@ void forwardMessagesInner(
 		message.action.options.suggest = {};
 		message.action.options.effectId = 0;
 		message.action.replaceMediaOf = 0;
+		message.action.fromOutsideChat = true;
 
 		if (options != Data::ForwardOptions::NoNamesAndCaptions) {
 			message.textWithTags = item.text;
@@ -522,12 +523,6 @@ void intelligentForward(
 	if (items.empty() || actions.empty()) {
 		return;
 	}
-	for (const auto &action : actions) {
-		action.history->setForwardDraft(
-			action.replyTo.topicRootId,
-			action.replyTo.monoforumPeerId,
-			{});
-	}
 	const auto options = draft.options;
 	crl::async([=, items = std::move(items), actions = std::move(actions)] {
 		for (const auto &action : actions) {
@@ -543,12 +538,6 @@ void forwardMessages(
 	auto items = SnapshotItems(draft.items);
 	if (items.empty() || actions.empty()) {
 		return;
-	}
-	for (const auto &action : actions) {
-		action.history->setForwardDraft(
-			action.replyTo.topicRootId,
-			action.replyTo.monoforumPeerId,
-			{});
 	}
 	const auto options = draft.options;
 	crl::async([=, items = std::move(items), actions = std::move(actions)] {

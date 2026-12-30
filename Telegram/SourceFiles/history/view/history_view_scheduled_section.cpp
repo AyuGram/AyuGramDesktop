@@ -164,7 +164,7 @@ ScheduledWidget::ScheduledWidget(
 	not_null<History*> history,
 	const Data::ForumTopic *forumTopic)
 : Window::SectionWidget(parent, controller, history->peer)
-, WindowListDelegate(controller)
+, WindowListDelegate(controller, PlainMode::Supported)
 , _show(controller->uiShow())
 , _history(history)
 , _forumTopic(forumTopic)
@@ -196,12 +196,14 @@ ScheduledWidget::ScheduledWidget(
 		_scroll->updateBars();
 	}, _scroll->lifetime());
 
-	Window::ChatThemeValueFromPeer(
-		controller,
-		history->peer
-	) | rpl::on_next([=](std::shared_ptr<Ui::ChatTheme> &&theme) {
+	rpl::combine(
+		Window::ChatThemeValueFromPeer(controller, history->peer),
+		listBubblelessIncomingValue()
+	) | rpl::on_next([=](std::shared_ptr<Ui::ChatTheme> theme, bool) {
 		_theme = std::move(theme);
-		controller->setChatStyleTheme(_theme);
+		refreshChatStyle(_theme);
+		refreshBottomShadow();
+		update();
 	}, lifetime());
 
 	if (_forumTopic) {
@@ -443,16 +445,13 @@ void ScheduledWidget::setupComposeControls() {
 	) | rpl::on_next([=](auto data) {
 		if (const auto item = session().data().message(data.fullId)) {
 			if (item->isScheduled()) {
-				const auto spoiler = data.spoilered;
 				auto &options = data.options;
 				options.scheduleRepeatPeriod = item->scheduleRepeatPeriod();
 				edit(
 					item,
 					options,
 					saveEditMsgRequestId,
-					spoiler,
-					data.videoCover,
-					data.albumOrder);
+					std::move(data.media));
 			}
 		}
 	}, lifetime());
@@ -896,6 +895,7 @@ void ScheduledWidget::sendVoice(
 		data.duration,
 		data.video,
 		data.videoSource,
+		data.transcription,
 		prepareSendAction(options));
 	_composeControls->clearListenState(data.preview);
 }
@@ -904,9 +904,7 @@ void ScheduledWidget::edit(
 		not_null<HistoryItem*> item,
 		Api::SendOptions options,
 		mtpRequestId *const saveEditMsgRequestId,
-		bool spoilered,
-		Api::VideoCoverEdit videoCover,
-		std::shared_ptr<Api::AlbumOrder> albumOrder) {
+		Api::MediaEdit mediaEdit) {
 	if (*saveEditMsgRequestId) {
 		return;
 	}
@@ -979,9 +977,7 @@ void ScheduledWidget::edit(
 		options,
 		crl::guard(this, done),
 		crl::guard(this, fail),
-		spoilered,
-		videoCover,
-		albumOrder);
+		mediaEdit);
 
 	_composeControls->hidePanelsAnimated();
 	_composeControls->focus();
@@ -1147,6 +1143,14 @@ void ScheduledWidget::updateAdaptiveLayout() {
 	_topBarShadow->moveToLeft(
 		controller()->adaptive().isOneColumn() ? 0 : st::lineWidth,
 		_topBar->height());
+	refreshBottomShadow();
+}
+
+void ScheduledWidget::refreshBottomShadow() {
+	updateBottomShadow(_bottomShadow, this, _scroll->geometry());
+	if (_bottomShadow) {
+		_bottomShadow->stackUnder(_topBar.data());
+	}
 }
 
 not_null<History*> ScheduledWidget::history() const {
@@ -1168,7 +1172,7 @@ QPixmap ScheduledWidget::grabForShowAnimation(const Window::SectionSlideParams &
 	_topBar->updateControlsVisibility();
 	if (params.withTopBarShadow) _topBarShadow->hide();
 	_composeControls->showForGrab();
-	auto result = Ui::GrabWidget(this);
+	auto result = grabWithChatStyle(this, _theme);
 	if (params.withTopBarShadow) _topBarShadow->show();
 	return result;
 }
@@ -1294,6 +1298,7 @@ void ScheduledWidget::updateControlsGeometry() {
 		_inner->resizeToWidth(scrollSize.width(), _scroll->height());
 		_skipScrollEvent = false;
 	}
+	refreshBottomShadow();
 	if (!_scroll->isHidden()) {
 		if (newScrollTop) {
 			_scroll->scrollToY(*newScrollTop);
@@ -1320,8 +1325,7 @@ void ScheduledWidget::paintEvent(QPaintEvent *e) {
 	//auto ms = crl::now();
 	//_historyDownShown.step(ms);
 
-	const auto clip = e->rect();
-	SectionWidget::PaintBackground(controller(), _theme.get(), this, clip);
+	paintChatBackground(this, _theme.get(), e->rect());
 }
 
 void ScheduledWidget::onScroll() {
@@ -1495,6 +1499,7 @@ void ScheduledWidget::showAnimatedHook(
 }
 
 void ScheduledWidget::showFinishedHook() {
+	applyChatStyle(_theme);
 	_topBar->setAnimatingMode(false);
 	_composeControls->showFinished();
 	_inner->showFinished();

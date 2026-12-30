@@ -24,8 +24,49 @@ msgMinWidth: 160px;
 msgPhotoSize: 33px;
 msgPhotoSkip: 40px;
 msgPadding: margins(11px, 8px, 11px, 8px);
+msgBubblelessPadding: margins(0px, 0px, 0px, 0px);
+msgBubblelessSkip: 7px;
+msgBubblelessPostSkip: 6px;
+msgBubblelessBotSkip: 3px;
+msgBubblelessReactionsSkip: 7px;
+msgBubblelessMediaReactionsSkip: 8px;
 msgTagBadgePadding: margins(5px, -1px, 5px, 0px);
 msgTagBadgeBoostSkip: 2px;
+nameLineUserpicSize: 16px;
+nameLineUserpicSkip: 4px;
+nameLineTagSkip: 6px;
+nameLineTimeSkip: 5px;
+nameLineTagMaxWidth: 88px;
+nameLineSignatureMaxWidth: 58px;
+plainLineStyle: TextStyle(defaultTextStyle) {
+	font: font(12px);
+	lineHeight: 17px;
+}
+plainLineNameStyle: TextStyle(plainLineStyle) {
+	font: font(12px semibold);
+}
+plainLineNameSkip: 5px;
+plainLineSecondRight: 48px;
+plainLineReplyIcon: icon {{ "mini_forward-flip_horizontal", historyPeer4NameFg }};
+plainLineIconLeft: 2px;
+plainLineIconSkip: 14px;
+plainLineUserpicSize: 13px;
+plainLineUserpicPadding: margins(0px, 4px, 4px, 0px);
+plainReplySkip: 3px;
+plainReplyUserpicSize: 15px;
+plainReplyUserpicPadding: margins(0px, 3px, 4px, 0px);
+plainReplyPreviewSize: 13px;
+plainReplyIconSkip: 3px;
+plainReplyVoiceIcon: IconEmoji {
+	icon: icon {{ "settings/premium/voice-18x18", windowFg }};
+	padding: margins(0px, 1px, 3px, 0px);
+}
+plainLinePressPadding: margins(6px, 3px, 6px, 3px);
+plainLinePressRadius: 10px;
+plainCurveRight: 3px;
+plainCurveTop: 2.4;
+plainCurveRadius: 9.9;
+plainCurveStroke: 1.6;
 
 tagInfoIcon: icon {{ "chat/large_user_tag-48x48", windowFgActive }};
 tagInfoIconPadding: margins(8px, 8px, 8px, 8px);
@@ -171,7 +212,8 @@ maxMediaSize: 430px;
 maxStickerSize: 224px;
 maxAnimatedEmojiSize: 112px;
 maxGifSize: 320px;
-maxVideoMessageSize: 360px;
+maxVideoMessageSize: 240px;
+playingVideoMessageSize: 320px;
 maxSignatureSize: 144px;
 maxWallPaperWidth: 160px;
 maxWallPaperHeight: 240px;
@@ -394,6 +436,17 @@ msgFileThumbLayout: HistoryFileLayout {
 	thumbSize: 72px;
 	thumbSkip: 14px;
 }
+msgFileLayoutBubbleless: HistoryFileLayout(msgFileLayout) {
+	padding: margins(0px, 0px, 10px, 0px);
+	nameTop: 4px;
+	statusTop: 26px;
+}
+msgFileThumbLayoutBubbleless: HistoryFileLayout(msgFileThumbLayout) {
+	padding: margins(0px, 0px, 10px, 0px);
+	nameTop: 5px;
+	statusTop: 25px;
+	linkTop: 49px;
+}
 msgFileLayoutGrouped: HistoryFileLayout(msgFileLayout) {
 	padding: margins(12px, 5px, 10px, 5px);
 	nameTop: 9px;
@@ -404,6 +457,12 @@ msgFileThumbLayoutGrouped: HistoryFileLayout(msgFileThumbLayout) {
 	nameTop: 8px;
 	statusTop: 28px;
 	linkTop: 52px;
+}
+msgFileLayoutGroupedBubbleless: HistoryFileLayout(msgFileLayoutGrouped) {
+	padding: margins(0px, 5px, 10px, 5px);
+}
+msgFileThumbLayoutGroupedBubbleless: HistoryFileLayout(msgFileThumbLayoutGrouped) {
+	padding: margins(0px, 3px, 10px, 3px);
 }
 attachPreviewLayout: HistoryFileLayout {
 	padding: margins(0px, 0px, 0px, 0px);
@@ -454,6 +513,10 @@ historyTranscribeRadialAnimation: InfiniteRadialAnimation(defaultInfiniteRadialA
 	arcMin: 0.0625;
 	arcMax: 0.35;
 }
+historyTranscribePillHeight: 24px;
+historyTranscribePillPadding: margins(4px, 0px, 10px, 0px);
+historyTranscribePillSkip: 2px;
+historyTranscribePillFont: font(12px semibold);
 
 historyVideoMessageMuteSize: 25px;
 historyVideoMessageProgressOpacity: 0.72;
@@ -546,6 +609,7 @@ historyChecklistBottomTop: -4px;
 
 historyViewButtonHeight: 48px;
 historyViewButtonMargins: margins(10px, 5px, 10px, 10px);
+historyViewButtonFlatMargins: margins(0px, 5px, 0px, 10px);
 historyViewButtonTextStyle: semiboldTextStyle;
 
 historyPageButtonLine: 1px;

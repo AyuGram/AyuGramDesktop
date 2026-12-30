@@ -410,17 +410,19 @@ void HistoryMessageForwarded::create(
 		kMarkupTextOptions,
 		context);
 
-	text.setLink(
-		1,
-		IsForwardedFromChannel(originalSender)
-			? HistoryView::VisitForwardHeaderLink(
-				JumpToMessageClickHandler(originalSender, originalId))
-			: originalSender
-			? originalSender->openLink()
-			: HiddenSenderInfo::ForwardClickHandler());
+	text.setLink(1, sourceLink());
 	if (via) {
 		text.setLink(2, via->link);
 	}
+}
+
+ClickHandlerPtr HistoryMessageForwarded::sourceLink() const {
+	return IsForwardedFromChannel(originalSender)
+		? HistoryView::VisitForwardHeaderLink(
+			JumpToMessageClickHandler(originalSender, originalId))
+		: originalSender
+		? originalSender->openLink()
+		: HiddenSenderInfo::ForwardClickHandler();
 }
 
 ReplyFields ReplyFields::clone(not_null<HistoryItem*> parent) const {
@@ -442,6 +444,7 @@ ReplyFields ReplyFields::clone(not_null<HistoryItem*> parent) const {
 		.quoteOffset = quoteOffset,
 		.manualQuote = manualQuote,
 		.topicPost = topicPost,
+		.preferExternalSender = preferExternalSender,
 	};
 }
 
@@ -482,15 +485,27 @@ ReplyFields ReplyFieldsFromMTP(
 		}
 		result.todoItemId = data.vtodo_item_id().value_or_empty();
 		result.pollOption = data.vpoll_option().value_or_empty();
+		const auto hasQuoteText = data.vquote_text().has_value();
 		if (const auto header = data.vreply_from()) {
 			const auto &data = header->data();
 			result.externalPostAuthor
 				= qs(data.vpost_author().value_or_empty());
 			result.externalSenderId = data.vfrom_id()
 				? peerFromMTP(*data.vfrom_id())
+				: (hasQuoteText && data.vsaved_from_peer())
+				? peerFromMTP(*data.vsaved_from_peer())
 				: PeerId();
 			result.externalSenderName
 				= qs(data.vfrom_name().value_or_empty());
+		}
+		if (hasQuoteText) {
+			if (result.externalPeerId
+				&& peerIsUser(result.externalPeerId)
+				&& result.externalPeerId != item->history()->peer->id) {
+				result.externalSenderId = result.externalPeerId;
+			}
+			result.preferExternalSender = result.externalSenderId
+				|| !result.externalSenderName.isEmpty();
 		}
 		if (const auto media = data.vreply_media()) {
 			result.externalMedia = HistoryItem::CreateMedia(item, *media);
@@ -1148,13 +1163,11 @@ void ReplyKeyboard::paint(
 			using Corner = Ui::BubbleCornerRounding;
 			buttonRounding.topLeft = ((!y)
 				&& !x
-				&& !st
 				&& (rounding.topLeft == Corner::Large))
 				? Corner::Large
 				: Corner::Small;
 			buttonRounding.topRight = ((!y)
 				&& (x + 1 == count)
-				&& !st
 				&& (rounding.topRight == Corner::Large))
 				? Corner::Large
 				: Corner::Small;
@@ -1658,6 +1671,13 @@ HistoryDocumentVoice &HistoryDocumentVoice::operator=(
 	lastDurationMs = base::take(other.lastDurationMs);
 	transcribe = std::move(other.transcribe);
 	transcribeText = std::move(other.transcribeText);
+	transcribeCollapsed = base::take(other.transcribeCollapsed);
+	transcribeLayoutWidth = base::take(other.transcribeLayoutWidth);
+	transcribeHeight = base::take(other.transcribeHeight);
+	transcribeShowMoreWidth = base::take(other.transcribeShowMoreWidth);
+	transcribeQuery = base::take(other.transcribeQuery);
+	transcribeExcerpt = std::move(other.transcribeExcerpt);
+	transcribeExcerptFrom = base::take(other.transcribeExcerptFrom);
 	round = std::move(other.round);
 	once = std::move(other.once);
 	_seeking = base::take(other._seeking);

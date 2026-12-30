@@ -24,7 +24,10 @@ ResolvingConnection::ResolvingConnection(
 	ConnectionPointer &&child)
 : AbstractConnection(thread, proxy)
 , _instance(instance)
-, _timeoutTimer([=] { handleError(kErrorCodeOther); }) {
+, _timeoutTimer([=] {
+	timedOut();
+	handleError(kErrorCodeOther);
+}) {
 	setChild(std::move(child));
 	if (proxy.resolvedExpireAt < crl::now()) {
 		const auto host = proxy.host;
@@ -63,6 +66,11 @@ void ResolvingConnection::setChild(ConnectionPointer &&child) {
 		&ResolvingConnection::receivedSome);
 	connect(
 		_child,
+		&AbstractConnection::syncTimeRequest,
+		this,
+		&ResolvingConnection::syncTimeRequest);
+	connect(
+		_child,
 		&AbstractConnection::error,
 		this,
 		&ResolvingConnection::handleError);
@@ -90,7 +98,13 @@ void ResolvingConnection::domainResolved(
 		const QString &host,
 		const QStringList &ips,
 		qint64 expireAt) {
-	if (host != _proxy.host || !_child) {
+	if (host != _proxy.host || !_child || _connected) {
+		return;
+	} else if (ips.isEmpty()) {
+		_lookupFailed = true;
+		if (_childError && _proxy.resolvedIPs.empty()) {
+			emitError(_childError);
+		}
 		return;
 	}
 	_proxy.resolvedExpireAt = expireAt;
@@ -148,8 +162,11 @@ void ResolvingConnection::handleError(int errorCode) {
 		if (!refreshChild()) {
 			emitError(errorCode);
 		}
-	} else {
+	} else if (_lookupFailed) {
+		emitError(errorCode);
+	} else if (!_childError) {
 		// Wait for the domain to be resolved.
+		_childError = errorCode;
 	}
 }
 
@@ -236,8 +253,22 @@ void ResolvingConnection::connectToServer(
 	CONNECTION_LOG_INFO("Resolving connected a child: " + _child->debugId());
 }
 
+void ResolvingConnection::timedOut() {
+	if (_child) {
+		_child->timedOut();
+	}
+}
+
 bool ResolvingConnection::isConnected() const {
 	return _child ? _child->isConnected() : false;
+}
+
+bool ResolvingConnection::usingHttpWait() {
+	return _child ? _child->usingHttpWait() : false;
+}
+
+bool ResolvingConnection::needHttpWait() {
+	return _child ? _child->needHttpWait() : false;
 }
 
 int32 ResolvingConnection::debugState() const {

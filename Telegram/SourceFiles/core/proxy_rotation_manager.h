@@ -31,9 +31,7 @@ public:
 private:
 	struct Entry {
 		MTP::ProxyData proxy;
-		MTP::ProxyCheckConnection v4;
-		MTP::ProxyCheckConnection v6;
-		bool checking = false;
+		rpl::lifetime check;
 		crl::time startedAt = 0;
 		crl::time availableAt = 0;
 	};
@@ -55,13 +53,7 @@ private:
 	void startNextCheck();
 	void switchTimerDone();
 	void clearPendingChecks();
-	void checkDone(
-		const MTP::ProxyData &proxy,
-		not_null<MTP::details::AbstractConnection*> raw,
-		int ping);
-	void checkFailed(
-		const MTP::ProxyData &proxy,
-		not_null<MTP::details::AbstractConnection*> raw);
+	void checkDone(const MTP::ProxyData &proxy, MTP::ProxyCheckResult result);
 	[[nodiscard]] bool switchToAvailable();
 	[[nodiscard]] bool shouldSwitchToAvailable() const;
 

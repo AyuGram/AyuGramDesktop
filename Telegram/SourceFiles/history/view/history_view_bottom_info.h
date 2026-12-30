@@ -28,6 +28,7 @@ namespace HistoryView {
 
 using PaintContext = Ui::ChatPaintContext;
 
+class Element;
 class Message;
 struct TextState;
 
@@ -50,8 +51,9 @@ public:
 			Ephemeral      = 0x1000,
 			Updated        = 0x2000,
 			FullDate       = 0x4000,
-			AyuDeleted     = 0x8000,
-			AyuBurnt       = 0x10000,
+			NameLine       = 0x8000,
+			AyuDeleted     = 0x10000,
+			AyuBurnt       = 0x20000,
 			//Unread, // We don't want to pass and update it in Date for now.
 		};
 		friend inline constexpr bool is_flag_type(Flag) { return true; };
@@ -68,11 +70,16 @@ public:
 		std::optional<int> replies;
 		std::optional<int> forwardsCount;
 		Flags flags;
+
+		[[nodiscard]] bool showsEditedDate() const;
+		[[nodiscard]] bool showsLongDate() const;
+		[[nodiscard]] int64 shownMinute() const;
 	};
 	BottomInfo(not_null<::Data::Reactions*> reactionsOwner, Data &&data);
 	~BottomInfo();
 
 	void update(Data &&data, int availableWidth);
+	int fitNameLine(int availableWidth);
 
 	[[nodiscard]] int firstLineWidth() const;
 	[[nodiscard]] bool isWide() const;
@@ -80,6 +87,7 @@ public:
 		not_null<const Message*> view,
 		QPoint position) const;
 	[[nodiscard]] bool isSignedAuthorElided() const;
+	[[nodiscard]] int64 shownMinute() const;
 
 	void paint(
 		QPainter &p,
@@ -102,6 +110,10 @@ private:
 
 	void layout();
 	void layoutDateText();
+	void fitDateText();
+	[[nodiscard]] QString dateText(bool compact) const;
+	[[nodiscard]] bool showsEditedIcon(bool compact) const;
+	[[nodiscard]] int editedIconWidth(bool compact) const;
 	void layoutViewsText();
 	void layoutRepliesText();
 	void layoutForwardsText();
@@ -136,11 +148,18 @@ private:
 	std::unique_ptr<Effect> _effect;
 	mutable ClickHandlerPtr _replayLink;
 	int _effectMaxWidth = 0;
-	bool _authorElided = false;
+	QString _shownAuthor;
+	int _shownAuthorLimit = 0;
+	int _nameLineWidth = 0;
+	int _fullWidth = 0;
+	int _fullAuthorWidth = 0;
+	int _compactDateSaves = 0;
+	bool _compactDate = false;
 
 };
 
 [[nodiscard]] BottomInfo::Data BottomInfoDataFromMessage(
 	not_null<Message*> message);
+[[nodiscard]] int64 BottomInfoMinuteFromView(not_null<const Element*> view);
 
 } // namespace HistoryView

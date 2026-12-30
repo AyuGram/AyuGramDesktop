@@ -19,6 +19,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_document_media.h"
 #include "data/data_photo.h"
 #include "data/data_session.h"
+#include "editor/video/video_editor_common.h"
 #include "history/history.h"
 #include "history/history_item.h"
 #include "lang/lang_keys.h"
@@ -29,6 +30,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "storage/storage_account.h"
 #include "storage/storage_folder_archive.h"
 #include "ui/image/image_location_factory.h"
+#include "ui/text/format_values.h"
 #include "ui/toast/toast.h"
 
 #include <QtCore/QFileInfo>
@@ -356,7 +358,12 @@ void Uploader::upload(
 					std::move(file->goodThumbnailBytes),
 					Data::kImageCacheTag));
 		}
-		if (!preparing && !file->content.isEmpty()) {
+		const auto wallpaper = (file->type == SendMediaType::ThemeFile)
+			&& document->isImage();
+		if (wallpaper) {
+			document->forceToCache(true);
+			document->setDataAndCache(file->content, Data::kImageCacheTag);
+		} else if (!preparing && !file->content.isEmpty()) {
 			document->setDataAndCache(file->content);
 		}
 		if (!preparing
@@ -365,6 +372,7 @@ void Uploader::upload(
 			document->setLocation(Core::FileLocation(file->filepath));
 		} else if (!preparing
 			&& !file->content.isEmpty()
+			&& !wallpaper
 			&& !document->saveToCache()
 			&& !document->forbidsFileSave()
 			&& !document->useStreamingLoader()
@@ -381,9 +389,6 @@ void Uploader::upload(
 						Core::FileLocation(path));
 				}
 			}
-		}
-		if (file->type == SendMediaType::ThemeFile) {
-			document->checkWallPaperProperties();
 		}
 		if (file->videoCover) {
 			session().data().processPhoto(
@@ -560,6 +565,16 @@ void Uploader::finishTranscode(
 		? int64(QFileInfo(path).size())
 		: int64(bytes.size());
 	if (file->videoSource && !path.isEmpty()) {
+		if (document->isGifv() && size > Editor::kMaxGifSize) {
+			QFile::remove(path);
+			const auto text = tr::lng_video_editor_gif_too_large(
+				tr::now,
+				lt_size,
+				Ui::FormatSizeText(Editor::kMaxGifSize));
+			Ui::Toast::Show(text);
+			failed(itemId);
+			return;
+		}
 		const auto limit = session().premium()
 			? kFileSizePremiumLimit
 			: kFileSizeLimit;
@@ -1242,6 +1257,10 @@ void Uploader::uploadCoverAsPhoto(
 		FullMsgId videoId,
 		UploadedMedia &&cover) {
 	const auto coverId = cover.fullId;
+	const auto refused = [=](const QString &error) {
+		failed(coverId);
+		_api->sendUploadedFail(videoId, error);
+	};
 	_api->request(MTPmessages_UploadMedia(
 		MTP_flags(0),
 		MTPstring(), // business_connection_id
@@ -1256,7 +1275,7 @@ void Uploader::uploadCoverAsPhoto(
 		result.match([&](const MTPDmessageMediaPhoto &data) {
 			const auto photo = data.vphoto();
 			if (!photo || photo->type() != mtpc_photo) {
-				failed(coverId);
+				refused(u"MEDIA_EMPTY"_q);
 				return;
 			}
 			const auto &fields = photo->c_photo();
@@ -1270,10 +1289,10 @@ void Uploader::uploadCoverAsPhoto(
 				}
 			}
 		}, [&](const auto &) {
-			failed(coverId);
+			refused(u"MEDIA_EMPTY"_q);
 		});
-	}).fail([=] {
-		failed(coverId);
+	}).fail([=](const MTP::Error &error) {
+		refused(error.type());
 	}).send();
 }
 

@@ -295,6 +295,18 @@ void SaveChatParticipantKick(
 	}).send();
 }
 
+void RemoveRowsNotIn(
+		not_null<PeerListDelegate*> delegate,
+		Api::ChatParticipants::Members list) {
+	for (auto i = delegate->peerListFullRowsCount(); i != 0;) {
+		const auto row = delegate->peerListRowAt(--i);
+		const auto id = row->peer()->id;
+		if (ranges::find(list, id, &Api::ChatParticipant::id) == end(list)) {
+			delegate->peerListRemoveRow(row);
+		}
+	}
+}
+
 } // namespace
 
 void SaveMemberRank(
@@ -474,9 +486,9 @@ Fn<void(
 				oldRights,
 				newRights,
 				done,
-				[=](const QString &errorType) {
+				[=](const MTP::Error &error) {
 					if (show) {
-						show->showToast(errorType);
+						MTP::ShowErrorFallback(show, error);
 					}
 					if (onFail) {
 						onFail();
@@ -1820,6 +1832,18 @@ void ParticipantsBoxController::loadMoreRows() {
 			const auto &[availableCount, list] = wasRecentRequest
 				? Api::ChatParticipants::ParseRecent(channel, data)
 				: Api::ChatParticipants::Parse(channel, data);
+			if (wasRecentRequest
+				&& (_role == Role::Profile)
+				&& channel->isMegagroup()
+				&& Api::ChatParticipants::ListsAllMembers(
+					channel,
+					availableCount,
+					list)) {
+				RemoveRowsNotIn(delegate(), list);
+				if (availableCount > channel->membersCount()) {
+					channel->session().api().reloadFullPeer(channel);
+				}
+			}
 			for (const auto &data : list) {
 				if (const auto participant = _additional.applyParticipant(
 						data)) {
@@ -3069,7 +3093,7 @@ void EditCustomRankBox(
 				}
 				close();
 			},
-			[=] { state->saving = false; });
+			crl::guard(box, [=] { state->saving = false; }));
 	};
 	field->submits(
 	) | rpl::on_next([=] { save(); }, field->lifetime());

@@ -530,7 +530,7 @@ if customRunCommand:
 stage('patches', """
     git clone https://github.com/desktop-app/patches.git
     cd patches
-    git checkout cd9c2782daac50d674a02c696dae4d257a1ea4b2
+    git checkout 0d3c64f3fc7703e7f54379b178bf8568ba6dda77
 mac:
     sed -i '' "s/10.13/$MACOSX_DEPLOYMENT_TARGET/g" macos_meson_*.txt
     git clone https://github.com/desktop-app/qt6_highsierra_patches.git qt6_highsierra
@@ -876,6 +876,8 @@ stage('dav1d', """
 win32:
     SET "TARGET=x86"
     SET "DAV1D_ASM_DISABLE=-Denable_asm=false"
+depends:patches/dav1d.patch
+    git apply ../patches/dav1d.patch
 win64:
     SET "TARGET=x86_64"
     SET "DAV1D_ASM_DISABLE="
@@ -1802,7 +1804,7 @@ win:
 stage('tg_owt', """
     git clone https://github.com/desktop-app/tg_owt.git
     cd tg_owt
-    git checkout b0f60203a4348eb4062346a18276170a499f9234
+    git checkout 6ead2b16525ec47a88c5fabce5169c5267577df7
     git submodule update --init --recursive
 depends:cache_keys/opus
 win:

@@ -48,9 +48,12 @@ public:
 
 private:
 	void setupContent(not_null<Window::SessionController*> controller);
+	[[nodiscard]] Data::WorkingHours collect() const;
 	void save();
 
-	rpl::variable<Data::WorkingHours> _hours;
+	Data::WorkingHours _initial;
+	std::array<rpl::variable<Data::WorkingIntervals>, 7> _days;
+	rpl::variable<QString> _timezoneId;
 	rpl::variable<bool> _enabled;
 
 };
@@ -116,7 +119,7 @@ private:
 	auto result = QStringList();
 	result.reserve(data.list.size());
 	for (const auto &interval : data.list) {
-		const auto start = FormatDayTime(interval.start);
+		const auto start = FormatDayTime(interval.start, true);
 		const auto end = FormatDayTime(interval.end);
 		result.push_back(start + u" - "_q + end);
 	}
@@ -152,7 +155,7 @@ void EditTimeBox(
 			startIndex);
 	};
 
-	const auto hoursCount = (high - low + 3600) / 3600;
+	const auto hoursCount = (high / 3600) - (low / 3600) + 1;
 	const auto hoursStartIndex = (value / 3600) - (low / 3600);
 	const auto hoursPaint = [=](QPainter &p, QRectF rect, int index) {
 		p.drawText(
@@ -451,7 +454,7 @@ void AddWeekButton(
 		not_null<Ui::VerticalLayout*> container,
 		not_null<Window::SessionController*> controller,
 		int index,
-		not_null<rpl::variable<Data::WorkingHours>*> data) {
+		not_null<rpl::variable<Data::WorkingIntervals>*> data) {
 	auto label = [&] {
 		switch (index) {
 		case 0: return tr::lng_hours_monday();
@@ -471,17 +474,12 @@ void AddWeekButton(
 		st);
 	button->setClickedCallback([=] {
 		const auto done = [=](Data::WorkingIntervals intervals) {
-			auto now = data->current();
-			now.intervals = ReplaceDayIntervals(
-				now.intervals,
-				index,
-				std::move(intervals));
-			*data = now.normalized();
+			*data = std::move(intervals);
 		};
 		controller->show(Box(
 			EditDayBox,
 			rpl::duplicate(label),
-			ExtractDayIntervals(data->current().intervals, index),
+			data->current(),
 			crl::guard(button, done)));
 	});
 
@@ -495,17 +493,15 @@ void AddWeekButton(
 		[=] { toggleButton->update(); });
 
 	auto status = data->value(
-	) | rpl::map([=](const Data::WorkingHours &data) -> rpl::producer<QString> {
-		using namespace Data;
-
-		const auto intervals = ExtractDayIntervals(data.intervals, index);
+	) | rpl::map([=](const Data::WorkingIntervals &intervals)
+	-> rpl::producer<QString> {
 		const auto empty = intervals.list.empty();
 		if (checkView->checked() == empty) {
 			checkView->setChecked(!empty, anim::type::instant);
 		}
 		if (!intervals) {
 			return tr::lng_hours_closed();
-		} else if (IsFullOpen(intervals)) {
+		} else if (intervals.list.size() == 1 && IsFullOpen(intervals)) {
 			return tr::lng_hours_open_full();
 		}
 		return rpl::single(JoinIntervals(intervals));
@@ -559,14 +555,9 @@ void AddWeekButton(
 	toggleButton->setClickedCallback([=] {
 		const auto enabled = !checkView->checked();
 		checkView->setChecked(enabled, anim::type::normal);
-		auto now = data->current();
-		now.intervals = ReplaceDayIntervals(
-			now.intervals,
-			index,
-			(enabled
-				? Data::WorkingIntervals{ { { 0, kDay } } }
-				: Data::WorkingIntervals()));
-		*data = now.normalized();
+		*data = enabled
+			? Data::WorkingIntervals{ { { 0, kDay } } }
+			: Data::WorkingIntervals();
 	});
 }
 
@@ -605,7 +596,8 @@ void WorkingHours::setupContent(
 	const auto state = content->lifetime().make_state<State>(State{
 		.timezones = info->timezonesValue(),
 	});
-	_hours = controller->session().user()->businessDetails().hours;
+	const auto hours = controller->session().user()->businessDetails().hours;
+	_timezoneId = hours.timezoneId;
 
 	AddDividerTextWithLottie(content, {
 		.lottie = u"hours"_q,
@@ -621,7 +613,7 @@ void WorkingHours::setupContent(
 		content,
 		tr::lng_hours_show(),
 		st::settingsButtonNoIcon
-	))->toggleOn(rpl::single(bool(_hours.current())));
+	))->toggleOn(rpl::single(bool(hours)));
 
 	_enabled = enabled->toggledValue();
 
@@ -636,7 +628,8 @@ void WorkingHours::setupContent(
 	Ui::AddSkip(inner);
 
 	for (auto i = 0; i != 7; ++i) {
-		AddWeekButton(inner, controller, i, &_hours);
+		_days[i] = ExtractDayIntervals(hours.intervals, i);
+		AddWeekButton(inner, controller, i, &_days[i]);
 	}
 
 	Ui::AddSkip(inner);
@@ -647,34 +640,28 @@ void WorkingHours::setupContent(
 	) | rpl::filter([=](const Data::Timezones &value) {
 		return !value.list.empty();
 	}) | rpl::on_next([=](const Data::Timezones &value) {
-		const auto now = _hours.current().timezoneId;
+		const auto now = _timezoneId.current();
 		if (!ranges::contains(value.list, now, &Data::Timezone::id)) {
-			auto copy = _hours.current();
-			copy.timezoneId = Data::FindClosestTimezoneId(value.list);
-			_hours = std::move(copy);
+			_timezoneId = Data::FindClosestTimezoneId(value.list);
 		}
 	}, inner->lifetime());
 
 	auto timezoneLabel = rpl::combine(
-		_hours.value(),
+		_timezoneId.value(),
 		state->timezones.value()
 	) | rpl::map([](
-			const Data::WorkingHours &hours,
+			const QString &timezoneId,
 			const Data::Timezones &timezones) {
 		const auto i = ranges::find(
 			timezones.list,
-			hours.timezoneId,
+			timezoneId,
 			&Data::Timezone::id);
 		return (i != end(timezones.list)) ? TimezoneFullName(*i) : QString();
 	});
 	const auto editTimezone = [=](const std::vector<Data::Timezone> &list) {
-		const auto was = _hours.current().timezoneId;
+		const auto was = _timezoneId.current();
 		controller->show(Box(ChooseTimezoneBox, list, was, [=](QString id) {
-			if (id != was) {
-				auto copy = _hours.current();
-				copy.timezoneId = id;
-				_hours = std::move(copy);
-			}
+			_timezoneId = id;
 		}));
 	};
 	AddButtonWithLabel(
@@ -706,13 +693,32 @@ void WorkingHours::setupContent(
 	wrap->toggleOn(enabled->toggledValue());
 	wrap->finishAnimating();
 
+	_initial = collect();
+
 	Ui::ResizeFitChild(this, content);
 }
 
+Data::WorkingHours WorkingHours::collect() const {
+	if (!_enabled.current()) {
+		return {};
+	}
+	auto result = Data::WorkingHours{ .timezoneId = _timezoneId.current() };
+	for (auto i = 0; i != 7; ++i) {
+		for (const auto &interval : _days[i].current().list) {
+			result.intervals.list.push_back(interval.shifted(i * kDay));
+		}
+	}
+	return result.normalized();
+}
+
 void WorkingHours::save() {
+	const auto value = collect();
+	if (value == _initial) {
+		return;
+	}
 	const auto show = controller()->uiShow();
 	controller()->session().data().businessInfo().saveWorkingHours(
-		_enabled.current() ? _hours.current() : Data::WorkingHours(),
+		value,
 		[=](QString error) { show->showToast(error); });
 }
 

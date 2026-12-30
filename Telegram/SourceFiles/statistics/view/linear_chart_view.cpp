@@ -41,10 +41,8 @@ void PaintChartLine(
 			continue;
 		}
 		const auto xPoint = c.rect.width()
-			* ((c.chartData.xPercentage[i] - c.xPercentageLimits.min)
-				/ (c.xPercentageLimits.max - c.xPercentageLimits.min));
-		const auto yPercentage = (line.y[i] * ratio - c.heightLimits.min)
-			/ float64(c.heightLimits.max - c.heightLimits.min);
+			* c.xPercentageLimits.ratio(c.chartData.xPercentage[i]);
+		const auto yPercentage = c.heightLimits.ratio(line.y[i] * ratio);
 		const auto yPoint = (1. - yPercentage) * c.rect.height();
 		chartPoints << QPointF(xPoint, yPoint);
 	}
@@ -52,7 +50,11 @@ void PaintChartLine(
 		line.color,
 		c.footer ? st::lineWidth : st::statisticsChartLineWidth));
 	p.setBrush(Qt::NoBrush);
-	p.drawPolyline(chartPoints);
+	if (chartPoints.size() == 1) {
+		p.drawPoint(chartPoints.front());
+	} else {
+		p.drawPolyline(chartPoints);
+	}
 }
 
 } // namespace
@@ -86,8 +88,10 @@ void LinearChartView::paint(QPainter &p, const PaintContext &c) {
 		auto &cache = caches[line.id];
 
 		const auto isSameToken = (cache.lastToken == cacheToken);
-		if ((isSameToken && cache.hq)
-			|| (p.opacity() < 1. && !linesFilter->isEnabled(line.id))) {
+		const auto fading = (p.opacity() < 1.)
+			&& !linesFilter->isEnabled(line.id);
+		if (cache.color == line.color
+			&& ((isSameToken && cache.hq) || fading)) {
 			p.drawImage(c.rect.topLeft(), cache.image);
 			continue;
 		}
@@ -116,6 +120,7 @@ void LinearChartView::paint(QPainter &p, const PaintContext &c) {
 		}
 		p.drawImage(c.rect.topLeft(), image);
 		cache.lastToken = cacheToken;
+		cache.color = line.color;
 		cache.image = std::move(image);
 	}
 	p.setOpacity(opacity);
@@ -126,7 +131,8 @@ void LinearChartView::paintSelectedXIndex(
 		const PaintContext &c,
 		int selectedXIndex,
 		float64 progress) {
-	if (selectedXIndex < 0) {
+	if (selectedXIndex < 0
+		|| selectedXIndex >= c.chartData.xPercentage.size()) {
 		return;
 	}
 	const auto linesFilter = linesFilterController();
@@ -140,15 +146,15 @@ void LinearChartView::paintSelectedXIndex(
 	for (const auto &line : c.chartData.lines) {
 		const auto lineAlpha = linesFilter->alpha(line.id);
 		const auto useCache = isSameToken
-			|| (lineAlpha < 1. && !linesFilter->isEnabled(line.id));
+			|| (lineAlpha < 1.
+				&& _selectedPoints.lastRect == c.rect
+				&& !linesFilter->isEnabled(line.id));
 		if (!useCache) {
 			// Calculate.
 			const auto r = _cachedLineRatios.ratio(line.id);
 			const auto xPoint = c.rect.width()
-				* ((c.chartData.xPercentage[i] - c.xPercentageLimits.min)
-					/ (c.xPercentageLimits.max - c.xPercentageLimits.min));
-			const auto yPercentage = (line.y[i] * r - c.heightLimits.min)
-				/ float64(c.heightLimits.max - c.heightLimits.min);
+				* c.xPercentageLimits.ratio(c.chartData.xPercentage[i]);
+			const auto yPercentage = c.heightLimits.ratio(line.y[i] * r);
 			const auto yPoint = (1. - yPercentage) * c.rect.height();
 			_selectedPoints.points[line.id] = QPointF(xPoint, yPoint)
 				+ c.rect.topLeft();
@@ -159,7 +165,7 @@ void LinearChartView::paintSelectedXIndex(
 				p,
 				p.opacity() * progress * kRulerLineAlpha);
 			const auto lineRect = QRectF(
-				begin(_selectedPoints.points)->second.x()
+				_selectedPoints.points[line.id].x()
 					- (st::lineWidth / 2.),
 				c.rect.y(),
 				st::lineWidth,
@@ -174,6 +180,7 @@ void LinearChartView::paintSelectedXIndex(
 		p.drawEllipse(_selectedPoints.points[line.id], r, r);
 	}
 	_selectedPoints.lastXIndex = selectedXIndex;
+	_selectedPoints.lastRect = c.rect;
 	_selectedPoints.lastHeightLimits = c.heightLimits;
 	_selectedPoints.lastXLimits = c.xPercentageLimits;
 }
@@ -183,32 +190,13 @@ int LinearChartView::findXIndexByPosition(
 		const Limits &xPercentageLimits,
 		const QRect &rect,
 		float64 x) {
-	if ((x < rect.x()) || (x > (rect.x() + rect.width()))) {
+	if (rect.width() <= 0 || x < rect.x() || x > rect.x() + rect.width()) {
 		return -1;
 	}
-	const auto pointerRatio = std::clamp(
-		(x - rect.x()) / rect.width(),
-		0.,
-		1.);
-	const auto rawXPercentage = anim::interpolateF(
-		xPercentageLimits.min,
-		xPercentageLimits.max,
-		pointerRatio);
-	const auto it = ranges::lower_bound(
+	return FindNearestXIndex(
 		chartData.xPercentage,
-		rawXPercentage);
-	const auto left = rawXPercentage - (*(it - 1));
-	const auto right = (*it) - rawXPercentage;
-	const auto nearest = ((right) > (left)) ? (it - 1) : it;
-	const auto resultXPercentageIt = ((*nearest) > xPercentageLimits.max)
-		? (nearest - 1)
-		: ((*nearest) < xPercentageLimits.min)
-		? (nearest + 1)
-		: nearest;
-	if (resultXPercentageIt == end(chartData.xPercentage)) {
-		return chartData.xPercentage.size() - 1;
-	}
-	return std::distance(begin(chartData.xPercentage), resultXPercentageIt);
+		xPercentageLimits,
+		(x - rect.x()) / rect.width());
 }
 
 AbstractChartView::HeightLimits LinearChartView::heightLimits(

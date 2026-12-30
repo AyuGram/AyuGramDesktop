@@ -44,6 +44,8 @@ bool isChoosingTheme();
 bool setChoosingTheme(bool val);
 
 // util
+[[nodiscard]] std::shared_ptr<Ui::ChatStyle> makeWindowChatStyle(
+	not_null<Window::SessionController*> controller);
 QColor makeDefaultBackgroundColor();
 [[nodiscard]] QImage renderBackground(
 	not_null<Window::SessionController*> controller,

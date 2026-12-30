@@ -22,6 +22,7 @@ class Show;
 
 namespace Data {
 struct UniqueGift;
+struct GiftUpgradeResult;
 class SavedStarGiftId;
 } // namespace Data
 
@@ -84,7 +85,8 @@ void ShowBuyResaleGiftBox(
 	std::shared_ptr<Data::UniqueGift> gift,
 	bool forceTon,
 	not_null<PeerData*> to,
-	Fn<void(bool ok)> closeParentBox);
+	Fn<void(bool ok)> closeParentBox,
+	Fn<void()> onPaid = nullptr);
 
 [[nodiscard]] object_ptr<Ui::GenericBox> MakeResaleGiftPriceChangeBox(
 	CreditsAmount price,
@@ -124,6 +126,15 @@ void PaintGiftMoveUserpic(
 	int outerWidth,
 	int size,
 	const style::icon &icon);
+void PaintGiftMoveUserpic(
+	QPainter &p,
+	int x,
+	int y,
+	int outerWidth,
+	int size,
+	const style::icon &icon,
+	const QColor &top,
+	const QColor &bottom);
 void ShowToastWithAction(
 	std::shared_ptr<Ui::Show> show,
 	Ui::Toast::Config &&config,
@@ -154,3 +165,6 @@ void RequestWithGiftPassword(
 	not_null<Window::SessionController*> window,
 	not_null<Ui::BoxContent*> confirmation,
 	GiftPasswordStep step);
+void MoveCraftedGiftToWallet(
+	not_null<Window::SessionController*> window,
+	const Data::GiftUpgradeResult &result);

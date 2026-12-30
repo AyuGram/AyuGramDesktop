@@ -9,8 +9,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 namespace Media::Streaming {
 
-RoundPreview::RoundPreview(const QByteArray &bytes, int size)
+RoundPreview::RoundPreview(
+	const QByteArray &bytes,
+	int size,
+	RoundFrameShaper shaper)
 : _bytes(bytes)
+, _shaper(std::move(shaper))
 , _reader(
 	Clip::MakeReader(_bytes, [=](Clip::Notification update) {
 		clipCallback(update);
@@ -26,11 +30,23 @@ QImage RoundPreview::image(int size) {
 	if (!_reader || !_reader->started()) {
 		return QImage();
 	}
-	return _reader->current({
-		.frame = QSize(_size, _size),
+	const auto position = _reader->getPositionMs();
+	auto result = _reader->current(request(), crl::now());
+	return _shaper ? _shaper(result, position) : result;
+}
+
+Clip::FrameRequest RoundPreview::request() const {
+	const auto outer = QSize(_size, _size);
+	return {
+		.frame = QSize(_reader->width(), _reader->height()).scaled(
+			outer,
+			Qt::KeepAspectRatioByExpanding),
+		.outer = outer,
 		.factor = style::DevicePixelRatio(),
-		.radius = ImageRoundRadius::Ellipse,
-	}, crl::now());
+		.radius = (_shaper
+			? ImageRoundRadius::None
+			: ImageRoundRadius::Ellipse),
+	};
 }
 
 void RoundPreview::subscribeToUpdates(Fn<void()> callback) {
@@ -43,11 +59,7 @@ void RoundPreview::clipCallback(Clip::Notification notification) {
 		if (_reader->state() == ::Media::Clip::State::Error) {
 			_reader.setBad();
 		} else if (_reader->ready() && !_reader->started()) {
-			_reader->start({
-				.frame = QSize(_size, _size),
-				.factor = style::DevicePixelRatio(),
-				.radius = ImageRoundRadius::Ellipse,
-			});
+			_reader->start(request());
 		}
 	} break;
 

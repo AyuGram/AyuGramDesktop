@@ -653,12 +653,7 @@ void Panel::initControls() {
 	_call->stateValue(
 	) | rpl::before_next([=] {
 		showStickedTooltip();
-	}) | rpl::filter([](State state) {
-		return (state == State::HangingUp)
-			|| (state == State::Ended)
-			|| (state == State::FailedHangingUp)
-			|| (state == State::Failed);
-	}) | rpl::on_next([=] {
+	}) | rpl::filter(&GroupCall::IsEnding) | rpl::on_next([=] {
 		closeBeforeDestroy();
 	}, _callLifetime);
 
@@ -2964,7 +2959,6 @@ void Panel::refreshTitle() {
 			refreshTitleColors();
 		}, _title->lifetime());
 	}
-	refreshTitleGeometry();
 	if (!_subtitle && mode() == PanelMode::Default) {
 		_subtitle.create(
 			widget(),
@@ -2986,18 +2980,22 @@ void Panel::refreshTitle() {
 					_members->fullCountValue() | rpl::map([](int value) {
 						return (value > 0) ? float64(value) : 1.;
 					}));
-			}) | rpl::flatten_latest(),
+			}) | rpl::flatten_latest(
+			) | rpl::after_next([=] {
+				if (Platform::WindowTitleAlignsLeft()) {
+					refreshTitleGeometry();
+				}
+			}),
 			st::groupCallSubtitleLabel);
 		_subtitle->show();
 		_subtitle->setAttribute(Qt::WA_TransparentForMouseEvents);
 	}
-	if (_subtitle) {
+	refreshTitleGeometry();
+	if (_subtitle && !Platform::WindowTitleAlignsLeft()) {
 		const auto top = _title
 			? st::groupCallSubtitleTop
 			: st::groupCallTitleTop;
-		const auto left = Platform::WindowTitleAlignsLeft()
-			? computeTitleRect().x()
-			: (widget()->width() - _subtitle->width()) / 2;
+		const auto left = (widget()->width() - _subtitle->width()) / 2;
 		_subtitle->moveToLeft(left, top);
 	}
 }
@@ -3007,6 +3005,17 @@ void Panel::refreshTitleGeometry() {
 		return;
 	}
 	const auto fullRect = computeTitleRect();
+	if (_subtitle && Platform::WindowTitleAlignsLeft()) {
+		const auto width = std::min(
+			_subtitle->textMaxWidth(),
+			fullRect.width());
+		_subtitle->resizeToWidth(width);
+		const auto left = std::clamp(
+			(widget()->width() - width) / 2,
+			fullRect.x(),
+			fullRect.x() + fullRect.width() - width);
+		_subtitle->moveToLeft(left, st::groupCallSubtitleTop);
+	}
 	const auto titleRect = _recordingMark
 		? QRect(
 			fullRect.x(),
@@ -3079,7 +3088,7 @@ void Panel::refreshTitleGeometry() {
 		}
 	};
 
-	if (Platform::WindowTitleAlignsLeft()) {
+	if (mode() == PanelMode::Wide && Platform::WindowTitleAlignsLeft()) {
 		layout(left);
 	} else if (from >= left && from + best <= left + titleRect.width()) {
 		layout(from);

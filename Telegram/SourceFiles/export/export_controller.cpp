@@ -208,6 +208,7 @@ ControllerObject::ControllerObject(
 	state.requesting = false;
 	state.singlePeer = peer;
 	state.singleTopicRootId = _topicRootId;
+	state.singleTopicTitle = _topicTitle;
 	setState(std::move(state));
 }
 
@@ -600,6 +601,9 @@ void ControllerObject::exportNextDialog() {
 			setState(stateDialogs(DownloadProgress()));
 			return true;
 		}, [=](DownloadProgress progress) {
+			if (progress.messagesCountUnknown) {
+				_messagesCount = 0;
+			}
 			setState(stateDialogs(progress));
 			return true;
 		}, [=](Data::MessagesSlice &&result) {
@@ -746,7 +750,9 @@ void ControllerObject::fillMessagesState(
 		? ProcessingState::EntityType::VerifyCodes
 		: ProcessingState::EntityType::Chat;
 	result.itemIndex = _messagesWritten + progress.itemIndex;
-	result.itemCount = std::max(_messagesCount, result.itemIndex);
+	result.itemCount = (_messagesCount > 0)
+		? std::max(_messagesCount, result.itemIndex)
+		: 0;
 	result.bytesRandomId = progress.randomId;
 	if (!progress.path.isEmpty()) {
 		const auto last = progress.path.lastIndexOf('/');
@@ -816,7 +822,9 @@ ProcessingState ControllerObject::stateTopic(
 		result.entityIndex = 0;
 		result.entityCount = 1;
 		result.itemIndex = _messagesWritten + progress.itemIndex;
-		result.itemCount = std::max(_messagesCount, result.itemIndex);
+		result.itemCount = _settings.hasDateLimits()
+			? 0
+			: std::max(_messagesCount, result.itemIndex);
 		result.bytesRandomId = progress.randomId;
 		if (!progress.path.isEmpty()) {
 			const auto last = progress.path.lastIndexOf('/');

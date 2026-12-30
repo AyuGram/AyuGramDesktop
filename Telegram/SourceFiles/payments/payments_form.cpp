@@ -98,6 +98,24 @@ constexpr auto kPasswordPeriod = 15 * TimeId(60);
 			MTP_string(information.shippingAddress.postcode)));
 }
 
+[[nodiscard]] Ui::RequestedInformation OnlyRequested(
+		Ui::RequestedInformation information,
+		const Ui::Invoice &invoice) {
+	if (!invoice.isNameRequested) {
+		information.name = QString();
+	}
+	if (!invoice.isPhoneRequested) {
+		information.phone = QString();
+	}
+	if (!invoice.isEmailRequested) {
+		information.email = QString();
+	}
+	if (!invoice.isShippingAddressRequested) {
+		information.shippingAddress = Ui::Address();
+	}
+	return information;
+}
+
 [[nodiscard]] QString CardTitle(const Stripe::Card &card) {
 	// Like server stores saved_credentials title.
 	return Stripe::CardBrandToString(card.brand()).toLower()
@@ -923,6 +941,9 @@ void Form::submit() {
 		|| (_paymentMethod.savedCredentialsIndex
 			< _paymentMethod.savedCredentials.size()));
 
+	if (_paymentSent) {
+		return;
+	}
 	const auto index = _paymentMethod.savedCredentialsIndex;
 	const auto &list = _paymentMethod.savedCredentials;
 
@@ -941,6 +962,7 @@ void Form::submit() {
 	}
 
 	using Flag = MTPpayments_SendPaymentForm::Flag;
+	_paymentSent = true;
 	showProgress();
 	_api.request(MTPpayments_SendPaymentForm(
 		MTP_flags((_requestedInformationId.isEmpty()
@@ -973,6 +995,7 @@ void Form::submit() {
 			_updates.fire(VerificationNeeded{ qs(data.vurl()) });
 		});
 	}).fail([=](const MTP::Error &error) {
+		_paymentSent = false;
 		hideProgress();
 		_updates.fire(Error{ Error::Type::Send, error.type() });
 	}).send();
@@ -1027,10 +1050,12 @@ void Form::validateInformation(const Ui::RequestedInformation &information) {
 
 	showProgress();
 	using Flag = MTPpayments_ValidateRequestedInfo::Flag;
+	const auto save = information.save
+		&& (information != _savedInformation);
 	_validateRequestId = _api.request(MTPpayments_ValidateRequestedInfo(
-		MTP_flags(information.save ? Flag::f_save : Flag(0)),
+		MTP_flags(save ? Flag::f_save : Flag(0)),
 		inputInvoice(),
-		Serialize(information)
+		Serialize(OnlyRequested(information, _invoice))
 	)).done([=](const MTPpayments_ValidatedRequestedInfo &result) {
 		hideProgress();
 		_validateRequestId = 0;

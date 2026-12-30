@@ -16,6 +16,7 @@ namespace Statistic {
 
 bool CachedSelectedPoints::isSame(int x, const PaintContext &c) const {
 	return (lastXIndex == x)
+		&& (lastRect == c.rect)
 		&& (lastHeightLimits.min == c.heightLimits.min)
 		&& (lastHeightLimits.max == c.heightLimits.max)
 		&& (lastXLimits.min == c.xPercentageLimits.min)
@@ -27,7 +28,9 @@ DoubleLineRatios::DoubleLineRatios(bool isDouble) {
 }
 
 void DoubleLineRatios::init(const Data::StatisticalChart &chartData) {
-	if (chartData.lines.size() != 2) {
+	if (chartData.lines.size() != 2
+		|| !chartData.lines.front().maxValue
+		|| !chartData.lines.back().maxValue) {
 		first = 1.;
 		second = 1.;
 	} else {
@@ -67,6 +70,30 @@ auto AbstractChartView::linesFilterController() const
 	return _linesFilterController;
 }
 
+int FindNearestXIndex(
+		const std::vector<float64> &values,
+		Limits limits,
+		float64 ratio) {
+	if (values.empty()) {
+		return -1;
+	}
+	const auto x = limits.min + (limits.max - limits.min) * ratio;
+	const auto it = ranges::lower_bound(values, x);
+	if (it == begin(values)) {
+		return 0;
+	} else if (it == end(values)) {
+		return int(values.size()) - 1;
+	}
+	const auto right = int(it - begin(values));
+	const auto left = right - 1;
+	if (values[left] < limits.min) {
+		return right;
+	} else if (values[right] > limits.max) {
+		return left;
+	}
+	return (x - values[left] < values[right] - x) ? left : right;
+}
+
 AbstractChartView::HeightLimits DefaultHeightLimits(
 		const DoubleLineRatios &ratios,
 		const std::shared_ptr<LinesFilterController> &linesFilter,
@@ -93,6 +120,10 @@ AbstractChartView::HeightLimits DefaultHeightLimits(
 	if (maxValue == minValue) {
 		maxValue = chartData.maxValue;
 		minValue = chartData.minValue;
+	}
+	if (maxValueFull == minValueFull) {
+		maxValueFull = chartData.maxValue;
+		minValueFull = chartData.minValue;
 	}
 	return {
 		.full = Limits{ float64(minValueFull), float64(maxValueFull) },

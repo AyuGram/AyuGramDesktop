@@ -29,15 +29,21 @@ void ConfirmPhone::resolve(
 	if (_sendRequestId) {
 		return;
 	}
+	const auto show = controller->uiShow();
+	const auto account = &controller->session().account();
 	_sendRequestId = _api.request(MTPaccount_SendConfirmPhoneCode(
 		MTP_string(hash),
 		MTP_codeSettings(
 			MTP_flags(0),
 			MTPVector<MTPbytes>(),
 			MTPstring(),
-			MTPBool())
+			MTPBool(),
+			MTPInputSimStatus()) // sim_status
 	)).done([=](const MTPauth_SentCode &result) {
 		_sendRequestId = 0;
+		if (!show->valid()) {
+			return;
+		}
 
 		result.match([&](const MTPDauth_sentCode &data) {
 			const auto bad = [](const char *type) {
@@ -90,8 +96,7 @@ void ConfirmPhone::resolve(
 			const auto boxWeak = base::make_weak(box.data());
 			using LoginCode = rpl::event_stream<QString>;
 			const auto codeHandles = box->lifetime().template make_state<LoginCode>();
-			controller->session().account().setHandleLoginCode([=](
-					const QString &code) {
+			account->setHandleLoginCode([=](const QString &code) {
 				codeHandles->fire_copy(code);
 			});
 			box->resendRequests(
@@ -119,7 +124,7 @@ void ConfirmPhone::resolve(
 					MTP_string(code)
 				)).done([=] {
 					_checkRequestId = 0;
-					controller->show(
+					show->show(
 						Ui::MakeInformBox(
 							tr::lng_confirm_phone_success(
 								tr::now,
@@ -143,10 +148,10 @@ void ConfirmPhone::resolve(
 			}, box->lifetime());
 			box->boxClosing(
 			) | rpl::on_next([=] {
-				controller->session().account().setHandleLoginCode(nullptr);
+				account->setHandleLoginCode(nullptr);
 			}, box->lifetime());
 
-			controller->show(std::move(box), Ui::LayerOption::CloseOther);
+			show->show(std::move(box), Ui::LayerOption::CloseOther);
 		}, [](const MTPDauth_sentCodeSuccess &) {
 			LOG(("API Error: Unexpected auth.sentCodeSuccess "
 				"(Api::ConfirmPhone)."));
@@ -163,7 +168,7 @@ void ConfirmPhone::resolve(
 			: (error.code() == 400)
 			? tr::lng_confirm_phone_link_invalid(tr::now)
 			: Lang::Hard::ServerError();
-		controller->show(
+		show->show(
 			Ui::MakeInformBox(errorText),
 			Ui::LayerOption::CloseOther);
 	}).handleFloodErrors().send();

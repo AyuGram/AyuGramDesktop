@@ -312,12 +312,6 @@ bool HasEditMessageAction(
 			&& context != Context::Monoforum)) {
 		return false;
 	}
-	const auto peer = item->history()->peer;
-	if (const auto channel = peer->asChannel()) {
-		if (!channel->isMegagroup() && !channel->canEditMessages()) {
-			return false;
-		}
-	}
 	return true;
 }
 
@@ -721,8 +715,18 @@ bool AddRescheduleAction(
 		not_null<ListWidget*> list) {
 	const auto owner = &request.navigation->session().data();
 
-	const auto goodSingle = HasEditMessageAction(request, list)
-		&& request.item->allowsReschedule();
+	const auto goodSingle = [&] {
+		const auto item = request.item;
+		if (!HasEditMessageAction(request, list)
+			|| !item->allowsReschedule()) {
+			return false;
+		}
+		const auto channel = item->history()->peer->asChannel();
+		return !channel
+			|| channel->isMegagroup()
+			|| channel->canEditMessages()
+			|| item->out();
+	}();
 	const auto goodMany = [&] {
 		if (goodSingle) {
 			return false;
@@ -830,8 +834,7 @@ bool AddReplyToMessageAction(
 	const auto topic = item ? item->topic() : nullptr;
 	const auto peer = item ? item->history()->peer.get() : nullptr;
 	if (!item
-		|| (!item->isRegular() && !CanReplyToEphemeral(item))
-		|| IsAnchoredEphemeral(item)
+		|| !CanReplyToItem(item)
 		|| (context != Context::History
 			&& context != Context::Replies
 			&& context != Context::Monoforum)) {
@@ -1909,7 +1912,7 @@ void FillContextMenuItems(
 			? Data::CanSendAnything(topic)
 			: Data::CanSendAnything(peer);
 		if (canSendText
-			&& (item->isRegular() || CanReplyToEphemeral(item))
+			&& CanReplyToItem(item)
 			&& document
 			&& document->isVoiceMessage()) {
 			const auto msgId = item->fullId();
@@ -1947,7 +1950,9 @@ void FillContextMenuItems(
 	}
 	if (request.overSelection
 		&& view
-		&& !Ui::SkipTranslate(list->getSelectedText().rich)) {
+		&& !Ui::SkipTranslate(
+			&list->session(),
+			list->getSelectedText().rich)) {
 		const auto owner = &view->history()->owner();
 		result->addAction(tr::lng_context_translate_selected(tr::now), [=] {
 			if (const auto item = owner->message(itemId)) {
@@ -2041,7 +2046,7 @@ void FillContextMenuItems(
 				: item->originalText();
 			if ((!item->translation() || !item->history()->translatedTo())
 				&& !translate.text.isEmpty()
-				&& !Ui::SkipTranslate(translate)) {
+				&& !Ui::SkipTranslate(&list->session(), translate)) {
 				result->addAction(tr::lng_context_translate(tr::now), [=] {
 					const auto item = owner->message(itemId);
 					if (item && item->computeUnavailableReason().isEmpty()) {
@@ -2509,7 +2514,7 @@ void AddPollActions(
 		for (const auto &answer : poll->answers) {
 			text.append('\n').append(radio).append(answer.text);
 		}
-		if (!Ui::SkipTranslate(text)) {
+		if (!Ui::SkipTranslate(&poll->session(), text)) {
 			menu->addAction(tr::lng_context_translate(tr::now), [=] {
 				const auto item = poll->owner().message(itemId);
 				if (item && item->computeUnavailableReason().isEmpty()) {
@@ -3231,6 +3236,9 @@ void AddEphemeralAboutAction(
 }
 
 TextWithEntities TransribedText(not_null<HistoryItem*> item) {
+	if (const auto saved = item->Get<HistoryMessageTranscription>()) {
+		return tr::marked(saved->text);
+	}
 	const auto media = item->media();
 	const auto document = media ? media->document() : nullptr;
 	if (!document || !document->isVoiceMessage()) {

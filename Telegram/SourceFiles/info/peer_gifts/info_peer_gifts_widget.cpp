@@ -573,21 +573,22 @@ void InnerWidget::markPinned(std::vector<Entry>::iterator i) {
 		data.pinned = true;
 	});
 
-	auto lastPinnedIndex = 0;
-	for (auto j = begin(*_list); j != end(*_list); ++j) {
-		if (j->gift.pinned) {
-			lastPinnedIndex = int(j - begin(*_list));
-		} else {
-			break;
-		}
-	}
-
-	if (index != lastPinnedIndex) {
-		base::reorder(*_list, index, lastPinnedIndex);
-	}
-	auto unpin = end(*_list);
 	const auto session = &_window->session();
 	const auto limit = session->appConfig().pinnedGiftsLimit();
+	auto pinnedIndex = 0;
+	for (auto j = begin(*_list); j != end(*_list); ++j) {
+		if (j == i) {
+			continue;
+		} else if (!j->gift.pinned || pinnedIndex + 1 >= limit) {
+			break;
+		}
+		++pinnedIndex;
+	}
+
+	if (index != pinnedIndex) {
+		base::reorder(*_list, index, pinnedIndex);
+	}
+	auto unpin = end(*_list);
 	if (limit < _list->size()) {
 		const auto j = begin(*_list) + limit;
 		if (j->gift.pinned) {
@@ -997,6 +998,9 @@ void InnerWidget::validateButtons() {
 
 auto InnerWidget::pinnedSavedGifts()
 -> Fn<std::vector<Data::CreditsHistoryEntry>()> {
+	if (_descriptor.current().collectionId) {
+		return nullptr;
+	}
 	struct Entry {
 		Data::SavedStarGiftId id;
 		std::shared_ptr<Data::UniqueGift> unique;
@@ -1013,7 +1017,7 @@ auto InnerWidget::pinnedSavedGifts()
 			break;
 		}
 	}
-	return [entries] {
+	return [entries, mine = _peer->isSelf()] {
 		auto result = std::vector<Data::CreditsHistoryEntry>();
 		result.reserve(entries.size());
 		for (const auto &entry : entries) {
@@ -1024,6 +1028,7 @@ auto InnerWidget::pinnedSavedGifts()
 				.giftChannelSavedId = id.chatSavedId(),
 				.uniqueGift = entry.unique,
 				.stargift = true,
+				.in = mine,
 			});
 		}
 		return result;
@@ -1224,7 +1229,7 @@ void InnerWidget::showMenuFor(not_null<GiftButton*> button, QPoint point) {
 		_peer,
 		(*_list)[index].gift);
 	const auto collectionId = _descriptor.current().collectionId;
-	entry.pinnedSavedGifts = collectionId > 0 ? nullptr : pinnedSavedGifts();
+	entry.pinnedSavedGifts = pinnedSavedGifts();
 	_menu = base::make_unique_q<Ui::PopupMenu>(this, st::popupMenuWithIcons);
 	if (_peer->canManageGifts() && !_collections.empty()) {
 		const auto &gift = (*_list)[index].gift;
@@ -1488,7 +1493,7 @@ void InnerWidget::editCollectionGifts(int id) {
 				return;
 			}
 			state->saving = true;
-			const auto session = &_window->session();
+			const auto session = &changes.peer->session();
 			using Flag = MTPpayments_UpdateStarGiftCollection::Flag;
 			session->api().request(
 				MTPpayments_UpdateStarGiftCollection(
@@ -1497,7 +1502,7 @@ void InnerWidget::editCollectionGifts(int id) {
 						| (remove.isEmpty()
 							? Flag()
 							: Flag::f_delete_stargift)),
-					_peer->input(),
+					changes.peer->input(),
 					MTP_int(id),
 					MTPstring(),
 					MTP_vector<MTPInputSavedStarGift>(remove),
@@ -1815,11 +1820,11 @@ void InnerWidget::fillMenu(const Ui::Menu::MenuCallback &addAction) {
 	const auto canManage = _peer->canManageGifts();
 	const auto descriptor = _descriptor.current();
 	const auto filter = descriptor.filter;
-	const auto change = [=](Fn<void(Filter&)> update) {
+	const auto change = crl::guard(this, [=](Fn<void(Filter&)> update) {
 		auto now = _descriptor.current();
 		update(now.filter);
 		_descriptorChanges.fire(std::move(now));
-	};
+	});
 
 	const auto collectionId = descriptor.collectionId;
 	if (!collectionId) {
@@ -1835,7 +1840,7 @@ void InnerWidget::fillMenu(const Ui::Menu::MenuCallback &addAction) {
 		if (canManage && !_addingToCollectionId) {
 			const auto peer = _peer;
 			const auto weak = base::make_weak(_window);
-			addAction(tr::lng_gift_collection_add(tr::now), [=] {
+			const auto add = crl::guard(this, [=] {
 				if (const auto strong = weak.get()) {
 					const auto added = [=](MTPStarGiftCollection result) {
 						collectionAdded(result);
@@ -1847,16 +1852,23 @@ void InnerWidget::fillMenu(const Ui::Menu::MenuCallback &addAction) {
 						Data::SavedStarGiftId(),
 						crl::guard(this, added)));
 				}
-			}, &st::menuIconAddToFolder);
+			});
+			addAction(
+				tr::lng_gift_collection_add(tr::now),
+				add,
+				&st::menuIconAddToFolder);
 		}
 	} else if (canManage) {
-		addAction(tr::lng_gift_collection_add_button(tr::now), [=] {
-			editCollectionGifts(collectionId);
-		}, &st::menuIconGiftPremium);
+		const auto add = [=] { editCollectionGifts(collectionId); };
+		const auto remove = [=] { confirmDeleteCollection(collectionId); };
+		addAction(
+			tr::lng_gift_collection_add_button(tr::now),
+			crl::guard(this, add),
+			&st::menuIconGiftPremium);
 
 		addAction({
 			.text = tr::lng_gift_collection_delete(tr::now),
-			.handler = [=] { confirmDeleteCollection(collectionId); },
+			.handler = crl::guard(this, remove),
 			.icon = &st::menuIconDeleteAttention,
 			.isAttention = true,
 		});
@@ -2005,6 +2017,7 @@ void InnerWidget::mousePressEvent(QMouseEvent *e) {
 		}
 		_dragging.enabled = false;
 		_dragging.index = index;
+		_dragging.lastSelected = index;
 		_dragging.point = mapFromGlobal(e->globalPos()) - posFromIndex(index);
 		_dragging.startPos = e->globalPos();
 		grabMouse();

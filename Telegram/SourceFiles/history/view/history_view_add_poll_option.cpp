@@ -41,6 +41,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/popup_menu.h"
 #include "ui/dynamic_thumbnails.h"
+#include "ui/rect.h"
 #include "window/section_widget.h"
 #include "window/window_session_controller.h"
 
@@ -257,19 +258,19 @@ void AddPollOptionWidget::setupAttach() {
 	}
 	_attach->addClickHandler([=] {
 		if (ShowPollMediaPreview(_controller, _mediaState, {
-			.choosePhotoOrVideo = [=] {
+			.choosePhotoOrVideo = crl::guard(this, [=] {
 				_uploader->choosePhotoOrVideo(this, _mediaState);
-			},
-			.chooseDocument = [=] {
+			}),
+			.chooseDocument = crl::guard(this, [=] {
 				_uploader->chooseDocument(this, _mediaState);
-			},
-			.chooseSticker = [=] { showStickerPanel(); },
-			.editPhoto = [=](Ui::PreparedList list) {
+			}),
+			.chooseSticker = crl::guard(this, [=] { showStickerPanel(); }),
+			.editPhoto = crl::guard(this, [=](Ui::PreparedList list) {
 				_uploader->applyPreparedPhotoList(
 					_mediaState,
 					std::move(list));
-			},
-			.remove = [=] { clearMedia(); },
+			}),
+			.remove = crl::guard(this, [=] { clearMedia(); }),
 		})) {
 			return;
 		}
@@ -465,13 +466,13 @@ void AddPollOptionWidget::triggerSubmit() {
 		_itemId,
 		fullText,
 		media,
-		[=] { _submittedEvents.fire({}); },
-		[=](QString error) {
+		crl::guard(this, [=] { _submittedEvents.fire({}); }),
+		crl::guard(this, [=](QString error) {
 			_field->setEnabled(true);
 			Ui::Toast::Show(
 				parentWidget(),
 				mapErrorToText(error));
-		});
+		}));
 }
 
 QString AddPollOptionWidget::mapErrorToText(const QString &error) {
@@ -543,9 +544,11 @@ void ShowAddPollOptionOverlay(
 				return false;
 			}
 			const auto mediaPos = v->mediaTopLeft();
-			const auto innerWidth = v->innerGeometry().width()
-				- st::msgPadding.left()
-				- st::msgPadding.right();
+			const auto outerWidth = v->bubbleless()
+				? media->width()
+				: v->innerGeometry().width();
+			const auto innerWidth = outerWidth
+				- rect::m::sum::h(v->bubblePadding());
 			const auto rect = media->addOptionRect(innerWidth);
 			raw->updatePosition(
 				QPoint(

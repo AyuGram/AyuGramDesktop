@@ -8,18 +8,18 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/shortcuts.h"
 
 #include "base/platform/base_platform_info.h"
+#include "base/qt/qt_possible_keys.h"
 #include "base/event_filter.h"
 #include "base/parse_helper.h"
-#include "base/qt/qt_possible_keys.h"
 #include "core/version.h"
 #include "lang/lang_keys.h"
 #include "window/window_controller.h"
 
 #include <QAction>
 #include <QShortcut>
+#include <QtCore/QJsonArray>
 #include <QtCore/QJsonDocument>
 #include <QtCore/QJsonObject>
-#include <QtCore/QJsonArray>
 
 namespace Shortcuts {
 namespace {
@@ -130,6 +130,10 @@ const auto CommandByName = base::flat_map<QString, Command>{
 
 	{ u"record_voice"_q                  , Command::RecordVoice },
 	{ u"stash_message"_q                 , Command::StashMessage },
+
+	{ u"start_call"_q                    , Command::StartCall },
+	{ u"toggle_call_microphone"_q        , Command::ToggleCallMicrophone },
+	{ u"toggle_call_camera"_q            , Command::ToggleCallCamera },
 
 	// Shortcuts that have no default values.
 	{ u"message"_q                       , Command::JustSendMessage },
@@ -626,6 +630,10 @@ void Manager::fillDefaults() {
 	set(u"ctrl+r"_q                  , Command::RecordVoice);
 
 	set(u"ctrl+s"_q                  , Command::StashMessage);
+
+	set(u"ctrl+shift+k"_q            , Command::StartCall);
+	set(u"ctrl+shift+i"_q            , Command::ToggleCallMicrophone);
+	set(u"ctrl+shift+o"_q            , Command::ToggleCallCamera);
 
 	_defaults = keysCurrents();
 }

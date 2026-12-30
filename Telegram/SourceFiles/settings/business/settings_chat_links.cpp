@@ -14,6 +14,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "boxes/peers/edit_peer_invite_links.h"
 #include "boxes/peer_list_box.h"
 #include "boxes/premium_preview_box.h"
+#include "chat_helpers/compose/compose_show.h"
 #include "chat_helpers/emoji_suggestions_widget.h"
 #include "chat_helpers/message_field.h"
 #include "chat_helpers/tabbed_panel.h"
@@ -27,6 +28,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "lang/lang_keys.h"
 #include "main/main_app_config.h"
 #include "main/main_session.h"
+#include "mtproto/mtproto_response.h"
 #include "settings/business/settings_recipients_helper.h"
 #include "ui/boxes/confirm_box.h"
 #include "ui/controls/emoji_button.h"
@@ -40,6 +42,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/rect.h"
 #include "ui/vertical_list.h"
 #include "window/window_session_controller.h"
+#include "window/window_undo_toast.h"
 
 #include "styles/style_chat.h"
 #include "styles/style_chat_helpers.h"
@@ -75,17 +78,6 @@ private:
 
 	Ui::RoundRect _bottomSkipRounding;
 
-};
-
-struct ChatLinkAction {
-	enum class Type {
-		Copy,
-		Share,
-		Rename,
-		Delete,
-	};
-	QString link;
-	Type type = Type::Copy;
 };
 
 class Row;
@@ -290,6 +282,7 @@ private:
 	void appendRow(const ChatLinkData &data);
 	void prependRow(const ChatLinkData &data);
 	void updateRow(const ChatLinkData &data);
+	void deleteLink(const QString &link);
 	bool removeRow(const QString &link);
 
 	void showRowMenu(
@@ -420,7 +413,8 @@ void EditChatLinkBox(
 	const auto save = [=] {
 		auto copy = data;
 		copy.title = title->getLastText().trimmed();
-		auto textWithTags = field->getTextWithAppliedMarkdown();
+		auto textWithTags = field->getTextWithAppliedMarkdown(
+			data.message.text);
 		copy.message = TextWithEntities{
 			textWithTags.text,
 			TextUtilities::ConvertTextTagsToEntities(textWithTags.tags)
@@ -481,7 +475,7 @@ void EditChatLinkBox(
 	field->setTextCursor(cursor);
 
 	const auto checkChangedTimer = lifetime.make_state<base::Timer>([=] {
-		if (field->getTextWithAppliedMarkdown() == initial) {
+		if (field->getTextWithAppliedMarkdown(initial.text) == initial) {
 			box->setCloseByOutsideClick(true);
 		}
 	});
@@ -504,15 +498,20 @@ void EditChatLink(
 		if (std::exchange(*submitting, true)) {
 			return;
 		}
-		const auto done = crl::guard(window, [=](const auto&) {
+		const auto done = crl::guard(window, [=] {
 			window->showToast(tr::lng_chat_link_saved(tr::now));
 			close();
 		});
-		session->api().chatLinks().edit(
-			data.link,
-			data.title,
-			data.message,
-			done);
+		const auto fail = crl::guard(window, [=](const MTP::Error &error) {
+			*submitting = false;
+			MTP::ShowErrorFallback(window->uiShow(), error);
+		});
+		auto &links = session->api().chatLinks();
+		if (data.link.isEmpty()) {
+			links.create(data.title, data.message, done, fail);
+		} else {
+			links.edit(data.link, data.title, data.message, done, fail);
+		}
 	};
 	window->show(Box(
 		EditChatLinkBox,
@@ -618,16 +617,22 @@ base::unique_qptr<Ui::PopupMenu> LinksController::createRowContextMenu(
 	result->addAction(tr::lng_group_invite_context_edit(tr::now), [=] {
 		EditChatLink(_window, _session, data);
 	}, &st::menuIconEdit);
-	result->addAction(tr::lng_group_invite_context_delete(tr::now), [=] {
+	const auto confirmDelete = [=] {
+		const auto remove = crl::guard(this, [=] { deleteLink(link); });
 		const auto sure = [=](Fn<void()> &&close) {
-			_window->session().api().chatLinks().destroy(link, close);
+			close();
+			remove();
 		};
 		_window->show(Ui::MakeConfirmBox({
 			.text = tr::lng_chat_link_delete_sure(tr::now),
 			.confirmed = sure,
 			.confirmText = tr::lng_box_delete(tr::now),
 		}));
-	}, &st::menuIconDelete);
+	};
+	result->addAction(
+		tr::lng_group_invite_context_delete(tr::now),
+		confirmDelete,
+		&st::menuIconDelete);
 	return result;
 }
 
@@ -637,6 +642,10 @@ Main::Session &LinksController::session() const {
 
 void LinksController::appendRow(const ChatLinkData &data) {
 	delegate()->peerListAppendRow(std::make_unique<Row>(this, data));
+	if (data.pendingRemoval) {
+		const auto row = delegate()->peerListFindRow(ComputeRowId(data));
+		delegate()->peerListSetRowHidden(row, true);
+	}
 	_count = _count.current() + 1;
 }
 
@@ -649,8 +658,29 @@ void LinksController::updateRow(const ChatLinkData &data) {
 	if (const auto row = delegate()->peerListFindRow(ComputeRowId(data))) {
 		const auto real = static_cast<Row*>(row);
 		real->update(data);
-		delegate()->peerListUpdateRow(row);
+		if (row->hidden() != data.pendingRemoval) {
+			delegate()->peerListSetRowHidden(row, data.pendingRemoval);
+			delegate()->peerListRefreshRows();
+		} else {
+			delegate()->peerListUpdateRow(row);
+		}
 	}
+}
+
+void LinksController::deleteLink(const QString &link) {
+	const auto links = &_session->api().chatLinks();
+	if (!links->setRemovalPending(link, true)) {
+		return;
+	}
+	auto action = Window::UndoAction{
+		.text = tr::lng_undo_chat_link_deleted(tr::now, tr::marked),
+		.commit = [=] { links->destroy(link); },
+		.undo = [=] { links->setRemovalPending(link, false); },
+	};
+	Window::ShowUndoToast(
+		_session,
+		std::move(action),
+		_window->uiShow()->toastParent());
 }
 
 bool LinksController::removeRow(const QString &link) {
@@ -752,25 +782,7 @@ void ChatLinks::setupContent(
 				PremiumFeature::ChatLinks);
 			return;
 		}
-		const auto submitting = std::make_shared<bool>();
-		const auto submit = [=](ChatLinkData data, Fn<void()> close) {
-			if (std::exchange(*submitting, true)) {
-				return;
-			}
-			const auto done = [=](const auto&) {
-				controller->showToast(tr::lng_chat_link_saved(tr::now));
-				close();
-			};
-			controller->session().api().chatLinks().create(
-				data.title,
-				data.message,
-				done);
-		};
-		controller->show(Box(
-			EditChatLinkBox,
-			controller,
-			ChatLinkData(),
-			crl::guard(this, submit)));
+		EditChatLink(controller, &controller->session(), ChatLinkData());
 	});
 
 	Ui::AddSkip(content);

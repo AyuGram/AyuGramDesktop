@@ -126,7 +126,151 @@ void CancelWaveformCount(const VoiceWaveform &waveform) {
 	}
 }
 
+[[nodiscard]] Data::VideoMessageShape ParseVideoMessageShape(
+		const MTPVideoMessageShape &shape) {
+	using Shape = Data::VideoMessageShape;
+	return shape.match([](const MTPDvideoMessageShapeCircle &) {
+		return Shape::Circle;
+	}, [](const MTPDvideoMessageShapeHeart &) {
+		return Shape::Heart;
+	}, [](const MTPDvideoMessageShapeHexagon &) {
+		return Shape::Hexagon;
+	}, [](const MTPDvideoMessageShapeSquircle &) {
+		return Shape::Squircle;
+	});
+}
+
+[[nodiscard]] MTPVideoMessageShape SerializeVideoMessageShape(
+		Data::VideoMessageShape shape) {
+	using Shape = Data::VideoMessageShape;
+	switch (shape) {
+	case Shape::Circle: return MTP_videoMessageShapeCircle();
+	case Shape::Heart: return MTP_videoMessageShapeHeart();
+	case Shape::Hexagon: return MTP_videoMessageShapeHexagon();
+	case Shape::Squircle: return MTP_videoMessageShapeSquircle();
+	}
+	Unexpected("Shape in SerializeVideoMessageShape.");
+}
+
+[[nodiscard]] QRectF ParseVideoMessageRect(
+		const MTPVideoMessageMappedTrack &track) {
+	const auto &rect = track.data().vrect().data();
+	return (rect.vw().v > 0 && rect.vh().v > 0)
+		? QRectF(
+			rect.vx().v / 10.,
+			rect.vy().v / 10.,
+			rect.vw().v / 10.,
+			rect.vh().v / 10.)
+		: QRectF();
+}
+
+[[nodiscard]] std::vector<Data::VideoMessageEvent> ParseVideoMessageEvents(
+		const MTPVideoMessageDisplayMetadata *metadata) {
+	using Change = decltype(Data::VideoMessageEvent::change);
+	auto result = std::vector<Data::VideoMessageEvent>();
+	if (!metadata) {
+		return result;
+	}
+	const auto &events = metadata->data().vevents().v;
+	const auto count = std::min(
+		int(events.size()),
+		Data::kMaxVideoMessageEvents);
+	auto dual = false;
+	for (auto i = 0; i != count; ++i) {
+		const auto &event = events[i].data();
+		const auto push = [&](Change change) {
+			result.push_back({
+				.pts = int64(event.vpts().v),
+				.change = change,
+				.instant = event.is_instant(),
+			});
+		};
+		event.vdata().match([&](
+				const MTPDvideoMessageTrackEventDataTrackMap &data) {
+			const auto primary = ParseVideoMessageRect(data.vprimary());
+			if (primary.isEmpty()) {
+				return;
+			}
+			const auto secondary = data.vsecondary();
+			const auto map = Data::VideoMessageTrackMap{
+				.primary = primary,
+				.secondary = (secondary
+					? ParseVideoMessageRect(*secondary)
+					: QRectF()),
+			};
+			dual = dual || !map.secondary.isEmpty();
+			push(map);
+		}, [&](const MTPDvideoMessageTrackEventDataLayout &data) {
+			push(Data::VideoMessageLayout{
+				.swapped = data.is_swapped(),
+				.pip = data.is_pip(),
+			});
+		}, [&](const MTPDvideoMessageTrackEventDataShape &data) {
+			push(ParseVideoMessageShape(data.vshape()));
+		}, [&](const MTPDvideoMessageTrackEventDataPipMove &data) {
+			push(QPointF(data.vx().v / 10., data.vy().v / 10.));
+		}, [&](const MTPDvideoMessageTrackEventDataPipCorner &data) {
+			push(Data::VideoMessagePipCorner{
+				.left = data.is_left(),
+				.bottom = data.is_bottom(),
+			});
+		});
+	}
+	if (!dual) {
+		std::erase_if(result, [](const Data::VideoMessageEvent &event) {
+			return !v::is<Data::VideoMessageTrackMap>(event.change)
+				&& !v::is<Data::VideoMessageShape>(event.change);
+		});
+	}
+	ranges::stable_sort(result, ranges::less(), &Data::VideoMessageEvent::pts);
+	return result;
+}
+
 } // namespace
+
+namespace Data {
+
+std::vector<VideoMessageEvent> VideoMessageShapeEvents(
+		const std::vector<VideoMessageShapeChange> &changes,
+		int64 ticksPerMs) {
+	auto result = std::vector<VideoMessageEvent>();
+	result.reserve(changes.size());
+	for (const auto &change : changes) {
+		result.push_back({
+			.pts = change.position * ticksPerMs,
+			.change = change.shape,
+			.instant = !change.position,
+		});
+	}
+	return result;
+}
+
+auto SerializeVideoMessageShapes(
+		const std::vector<VideoMessageEvent> &events)
+-> std::optional<MTPVideoMessageDisplayMetadata> {
+	const auto isShape = [](const VideoMessageEvent &event) {
+		return v::is<VideoMessageShape>(event.change);
+	};
+	if (events.empty() || !ranges::all_of(events, isShape)) {
+		return std::nullopt;
+	}
+	using Flag = MTPDvideoMessageTrackEvent::Flag;
+	const auto count = std::min(int(events.size()), kMaxVideoMessageEvents);
+	auto result = QVector<MTPVideoMessageTrackEvent>();
+	result.reserve(count);
+	for (const auto &event : events | ranges::views::take(count)) {
+		const auto shape = v::get<VideoMessageShape>(event.change);
+		result.push_back(MTP_videoMessageTrackEvent(
+			MTP_flags(event.instant ? Flag::f_instant : Flag()),
+			MTP_long(event.pts),
+			MTP_videoMessageTrackEventDataShape(
+				SerializeVideoMessageShape(shape))));
+	}
+	return MTP_videoMessageDisplayMetadata(
+		MTP_vector<MTPVideoMessageTrackEvent>(std::move(result)));
+}
+
+} // namespace Data
 
 QString FileNameUnsafe(
 		not_null<Main::Session*> session,
@@ -370,6 +514,7 @@ void DocumentData::setattributes(
 	validateLottieSticker();
 
 	auto wasVideoData = isVideoFile() ? std::move(_additional) : nullptr;
+	auto displayMetadata = (const MTPVideoMessageDisplayMetadata*)nullptr;
 
 	_videoPreloadPrefix = 0;
 	for (const auto &attribute : attributes) {
@@ -444,6 +589,9 @@ void DocumentData::setattributes(
 				_additional = std::move(wasVideoData);
 			} else if (const auto info = sticker()) {
 				info->type = StickerType::Webm;
+			}
+			if (data.is_round_message()) {
+				displayMetadata = data.vdisplay_metadata();
 			}
 			_duration = MillisecondsFromSeconds(data.vduration().v);
 			setMaybeSupportsStreaming(data.is_supports_streaming());
@@ -554,6 +702,15 @@ void DocumentData::setattributes(
 			_thumbnail.clear();
 			_videoThumbnail.clear();
 		}
+	}
+
+	if (const auto data = round()) {
+		using Shape = Data::VideoMessageShape;
+		data->events = ParseVideoMessageEvents(displayMetadata);
+		data->noncircle = ranges::any_of(data->events, [](const auto &event) {
+			const auto shape = std::get_if<Shape>(&event.change);
+			return shape && (*shape != Shape::Circle);
+		});
 	}
 
 	if (isAudioFile()
@@ -748,7 +905,9 @@ void DocumentData::validateLottieSticker() {
 	}
 }
 
-void DocumentData::setDataAndCache(const QByteArray &data) {
+void DocumentData::setDataAndCache(
+		const QByteArray &data,
+		std::optional<uint8> tag) {
 	if (const auto media = activeMediaView()) {
 		media->setBytes(data);
 	}
@@ -757,7 +916,7 @@ void DocumentData::setDataAndCache(const QByteArray &data) {
 			cacheKey(),
 			Storage::Cache::Database::TaggedValue(
 				base::duplicate(data),
-				cacheTag()));
+				tag.value_or(cacheTag())));
 	}
 }
 

@@ -85,27 +85,30 @@ void SendRequest(
 		const QString &first,
 		const QString &last,
 		const QString &phone,
-		const TextWithEntities &note) {
+		const std::optional<TextWithEntities> &note) {
 	const auto wasContact = user->isContact();
 	using Flag = MTPcontacts_AddContact::Flag;
 	user->session().api().request(MTPcontacts_AddContact(
-		MTP_flags(Flag::f_note
+		MTP_flags((note ? Flag::f_note : Flag(0))
 			| (sharePhone ? Flag::f_add_phone_privacy_exception : Flag(0))),
 		user->inputUser(),
 		MTP_string(first),
 		MTP_string(last),
 		MTP_string(phone),
-		note.text.isEmpty()
-			? MTPTextWithEntities()
-			: MTP_textWithEntities(
-				MTP_string(note.text),
-				Api::EntitiesToMTP(&user->session(), note.entities))
+		(note && !note->text.isEmpty())
+			? MTP_textWithEntities(
+				MTP_string(note->text),
+				Api::EntitiesToMTP(&user->session(), note->entities))
+			: MTPTextWithEntities()
 	)).done([=](const MTPUpdates &result) {
 		user->setName(
 			first,
 			last,
 			user->nameOrPhone,
 			user->editableUsername());
+		if (note) {
+			user->setNote(*note);
+		}
 		user->session().api().applyUpdates(result);
 		if (const auto settings = user->barSettings()) {
 			const auto flags = PeerBarSetting::AddContact
@@ -259,6 +262,7 @@ private:
 	base::unique_qptr<Ui::PopupMenu> _photoMenu;
 	Ui::RpWidget *_suggestIconWidget = nullptr;
 	Ui::RpWidget *_cameraIconWidget = nullptr;
+	TextWithTags _initialNote;
 	QString _phone;
 	Fn<void()> _focus;
 	Fn<void()> _save;
@@ -394,6 +398,9 @@ void Controller::initNameFields(
 				};
 			}()
 			: TextWithEntities();
+		const auto sendNote = _notesField
+			&& ((_notesField->getTextWithTags() != _initialNote)
+				|| (!_user->isContact() && !noteValue.text.isEmpty()));
 		SendRequest(
 			base::make_weak(_box),
 			_user,
@@ -401,7 +408,7 @@ void Controller::initNameFields(
 			firstValue,
 			lastValue,
 			_phone,
-			noteValue);
+			sendNote ? std::make_optional(noteValue) : std::nullopt);
 	};
 	const auto submit = [=] {
 		const auto firstValue = first->getLastText().trimmed();
@@ -467,6 +474,7 @@ void Controller::setupNotesField() {
 			}
 		}
 	));
+	_initialNote = _notesField->getTextWithTags();
 
 	const auto container = _box->getDelegate()->outerContainer();
 	using Selector = ChatHelpers::TabbedSelector;
@@ -722,8 +730,8 @@ void Controller::setupPhotoButtons() {
 				tr::now,
 				lt_user,
 				_user->shortName()),
-			.confirmed = [=](Fn<void()> close) {
-				_window->session().api().peerPhoto().clearPersonal(_user);
+			.confirmed = [user = _user](Fn<void()> close) {
+				user->session().api().peerPhoto().clearPersonal(user);
 				close();
 			},
 			.confirmText = tr::lng_profile_photo_reset_button(tr::now),
@@ -836,9 +844,9 @@ void Controller::showPhotoMenu(bool suggest) {
 						.cropType = Editor::EditorData::CropType::Ellipse,
 						.keepAspectRatio = true,
 					},
-					[=](QImage &&editedImage) {
+					crl::guard(_box, [=](QImage &&editedImage) {
 						processChosenPhoto(std::move(editedImage), suggest);
-					},
+					}),
 					QGuiApplication::clipboard()->image());
 			};
 			_photoMenu->addAction(
@@ -853,9 +861,9 @@ void Controller::showPhotoMenu(bool suggest) {
 		_photoMenu.get(),
 		_window->session().api().peerPhoto().emojiListValue(
 			Api::PeerPhoto::EmojiListType::Profile),
-		[=](UserpicBuilder::Result data) {
+		crl::guard(_box, [=](UserpicBuilder::Result data) {
 			processChosenPhotoWithMarkup(std::move(data), suggest);
-		},
+		}),
 		false);
 
 	_photoMenu->popup(QCursor::pos());
@@ -883,9 +891,9 @@ void Controller::choosePhotoFile(bool suggest) {
 			.cropType = Editor::EditorData::CropType::Ellipse,
 			.keepAspectRatio = true,
 		},
-		[=](QImage &&image) {
+		crl::guard(_box, [=](QImage &&image) {
 			processChosenPhoto(std::move(image), suggest);
-		});
+		}));
 }
 
 void Controller::processChosenPhoto(QImage &&image, bool suggest) {
@@ -940,7 +948,7 @@ void Controller::executeWithDelay(
 	}
 
 	if (icon && icon->valid() && icon->animating()) {
-		base::call_delayed(50, [=] {
+		base::call_delayed(50, _box, [=] {
 			executeWithDelay(callback, suggest, false);
 		});
 	} else {

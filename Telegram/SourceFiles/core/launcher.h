@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
+#include "core/cli/cli_parser.h"
+#include "core/cli/cli_restart.h"
 #include "core/base_integration.h"
 
 namespace Core {
@@ -14,6 +16,12 @@ namespace Core {
 extern const char kOptionFractionalScalingEnabled[];
 extern const char kOptionHighDpiDownscale[];
 extern const char kOptionFreeType[];
+
+[[nodiscard]] bool CanWriteToExecutableDir();
+
+namespace Cli {
+struct Activation;
+} // namespace Cli
 
 class Launcher {
 public:
@@ -27,9 +35,11 @@ public:
 		return *InstanceSetter::Instance;
 	}
 
-	virtual int exec();
+	int exec();
 
-	const QStringList &arguments() const;
+	[[nodiscard]] const Cli::Launch &launchRequest() const;
+	[[nodiscard]] QString dataFile() const;
+	[[nodiscard]] const QStringList &arguments() const;
 	QString initialWorkingDir() const;
 	bool customWorkingDir() const;
 
@@ -50,16 +60,17 @@ protected:
 		JustRelaunch,
 	};
 
+	[[nodiscard]] QStringList restartArguments(
+		Cli::RestartTarget target,
+		bool noUpdate) const;
+
 private:
 	void prepareSettings();
 	void initQtMessageLogging();
 	void initFFmpegMessageLogging();
-	void processArguments();
 
-	QStringList readArguments(int argc, char *argv[]) const;
-	virtual std::optional<QStringList> readArgumentsHook(
-			int argc,
-			char *argv[]) const {
+	[[nodiscard]] QStringList readArguments() const;
+	virtual std::optional<QStringList> readArgumentsHook() const {
 		return std::nullopt;
 	}
 
@@ -70,7 +81,7 @@ private:
 
 	virtual bool launchUpdater(UpdaterLaunch action) = 0;
 
-	int executeApplication();
+	int executeApplication(Cli::Activation activation);
 
 	struct InstanceSetter {
 		InstanceSetter(not_null<Launcher*> instance) {
@@ -86,11 +97,11 @@ private:
 	int _argc;
 	char **_argv;
 	QStringList _arguments;
+	Cli::Launch _launch;
 	// Never freed: background threads may still be inside a log call at exit.
 	const not_null<BaseIntegration*> _baseIntegration;
 
 	QString _initialWorkingDir;
-	QString _customWorkingDir;
 
 };
 

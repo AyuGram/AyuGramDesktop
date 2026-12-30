@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "info/channel_statistics/earn/earn_format.h"
 #include "lang/lang_keys.h"
+#include "statistics/view/abstract_chart_view.h"
 #include "statistics/chart_lines_filter_controller.h"
 #include "statistics/statistics_common.h"
 #include "statistics/statistics_graphics.h"
@@ -43,7 +44,6 @@ void ChartRulersView::setChartData(
 	_isDouble = (type == ChartViewType::DoubleLinear)
 		|| chartData.currencyRate;
 	if (chartData.currencyRate) {
-		_currencyIcon = ChartCurrencyIcon(chartData, {});
 		if (chartData.currency == Data::StatisticalCurrency::Ton) {
 			_leftCustomCaption = [=](float64 value) {
 				return FormatF(value / float64(kOneStarInNano));
@@ -59,24 +59,29 @@ void ChartRulersView::setChartData(
 				return Info::ChannelEarn::ToUsd(v, rate, 0);
 			};
 		}
-		_rightPen = QPen(st::windowSubTextFg);
 	}
 	if (_isDouble && (chartData.lines.size() == 2)) {
 		_linesFilter = std::move(linesFilter);
-		_leftPen = QPen(chartData.lines.front().color);
-		_rightPen = QPen(chartData.lines.back().color);
 		_leftLineId = chartData.lines.front().id;
 		_rightLineId = chartData.lines.back().id;
 
-		const auto firstMax = chartData.lines.front().maxValue;
-		const auto secondMax = chartData.lines.back().maxValue;
-		if (firstMax > secondMax) {
-			_isLeftLineScaled = false;
-			_scaledLineRatio = firstMax / float64(secondMax);
-		} else {
-			_isLeftLineScaled = true;
-			_scaledLineRatio = secondMax / float64(firstMax);
-		}
+		auto ratios = DoubleLineRatios(true);
+		ratios.init(chartData);
+		_isLeftLineScaled = (ratios.ratio(_leftLineId) > 1.);
+		_scaledLineRatio = ratios.ratio(
+			_isLeftLineScaled ? _leftLineId : _rightLineId);
+	}
+	refreshColors(chartData);
+}
+
+void ChartRulersView::refreshColors(const Data::StatisticalChart &chartData) {
+	if (chartData.currencyRate) {
+		_currencyIcon = ChartCurrencyIcon(chartData, {});
+		_rightPen = QPen(st::windowSubTextFg);
+	}
+	if (_linesFilter) {
+		_leftPen = QPen(chartData.lines.front().color);
+		_rightPen = QPen(chartData.lines.back().color);
 	}
 }
 

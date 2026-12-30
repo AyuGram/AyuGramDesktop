@@ -65,6 +65,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "info/channel_statistics/earn/earn_format.h"
 #include "info/channel_statistics/earn/earn_icons.h"
 #include "info/channel_statistics/earn/info_channel_earn_list.h"
+#include "info/profile/info_profile_agent_section.h"
 #include "info/profile/info_profile_icon.h"
 #include "info/profile/info_profile_phone_menu.h"
 #include "info/profile/info_profile_text.h"
@@ -795,8 +796,8 @@ void DeleteContactNote(
 	)).done([=] {
 		user->setNote(TextWithEntities());
 	}).fail([=](const MTP::Error &error) {
-		if (showError) {
-			showError(error.description());
+		if (showError && !MTP::IgnoreError(error)) {
+			showError(error.type());
 		}
 	}).send();
 }
@@ -807,7 +808,7 @@ void DeleteContactNote(
 		not_null<UserData*> user) {
 	auto allNotesText = user->session().changes().peerFlagsValue(
 		user,
-		Data::PeerUpdate::Flag::FullInfo
+		Data::PeerUpdate::Flag::ContactNote
 	) | rpl::map([=] {
 		return user->note();
 	});
@@ -866,9 +867,10 @@ void DeleteContactNote(
 		addAction({
 			.text = tr::lng_delete_note(tr::now),
 			.handler = [=] {
-				DeleteContactNote(user, [=](const QString &error) {
+				const auto failed = [=](const QString &error) {
 					controller->showToast(error);
-				});
+				};
+				DeleteContactNote(user, crl::guard(controller, failed));
 			},
 			.isAttention = true,
 		});
@@ -1597,7 +1599,10 @@ BlockPart DetailsFiller::makeInfo() {
 					}
 				}
 			}
-			if (Ui::SkipTranslate(selected ? full : about)) {
+			const auto translate = selected
+				? label->toTextWithEntities(request.selection)
+				: about;
+			if (Ui::SkipTranslate(&peer->session(), translate)) {
 				return;
 			}
 			auto item = (selected
@@ -1608,12 +1613,7 @@ BlockPart DetailsFiller::makeInfo() {
 					Ui::TranslateBox,
 					peer,
 					MsgId(),
-					(selected
-						? Ui::Text::Mid(
-							full,
-							request.selection.from,
-							request.selection.to - request.selection.from)
-						: about),
+					translate,
 					false));
 			});
 		});
@@ -2975,6 +2975,9 @@ void DetailsFiller::buildBlocks() {
 	_blocks.add(makeInfo());
 	if (const auto user = _peer->asUser()) {
 		_blocks.add(makeAddAsContact(user));
+		if (user->isBot() && !_topic && !_sublist) {
+			AddAgentBotSections(_blocks, _controller, user);
+		}
 		addBotVerify();
 		if (const auto info = user->botInfo.get()) {
 			if (info->hasMainApp) {

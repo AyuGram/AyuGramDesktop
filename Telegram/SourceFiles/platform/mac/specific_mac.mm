@@ -223,12 +223,17 @@ using SecTranslocateCreateOriginalPathForURLFn = CFURLRef(*)(
 	return (left < 0) && (errno == ENOATTR);
 }
 
-[[nodiscard]] bool RelaunchUntranslocated(const QString &bundle) {
-	NSDictionary *conf = @{
-		NSWorkspaceLaunchConfigurationArguments: @[
-			[NSString stringWithUTF8String:Platform::kUntranslocatedArgument]
-		],
-	};
+[[nodiscard]] bool RelaunchUntranslocated(
+		const QString &bundle,
+		const Core::Cli::Activation &activation) {
+	const auto arguments = Core::Cli::UntranslocatedArguments(
+		Core::Launcher::Instance().launchRequest(),
+		activation);
+	const auto args = [NSMutableArray array];
+	for (const auto &argument : arguments) {
+		[args addObject:Platform::Q2NSString(argument)];
+	}
+	NSDictionary *conf = @{ NSWorkspaceLaunchConfigurationArguments: args };
 	NSError *error = nil;
 	const auto launched = [[NSWorkspace sharedWorkspace]
 		launchApplicationAtURL:[NSURL fileURLWithPath:Platform::Q2NSString(bundle)]
@@ -284,7 +289,7 @@ void finish() {
 // already assessed and allowed this launch), and the original can be
 // relaunched in place. Anything else is a hard stop: moving the parent
 // folder does not help and the user has to reinstall.
-bool CheckAppTranslocation() {
+bool CheckAppTranslocation(const Core::Cli::Activation &activation) {
 #ifdef OS_MAC_STORE
 	// Installed by the App Store: never quarantined, never translocated,
 	// and the private SecTranslocate symbols must not appear in a store
@@ -305,8 +310,8 @@ bool CheckAppTranslocation() {
 		).arg(bundle
 		).arg(state.original));
 
-	const auto relaunched = Core::Launcher::Instance().arguments().contains(
-		QString::fromLatin1(kUntranslocatedArgument));
+	const auto relaunched = Core::Launcher::Instance().launchRequest()
+		.options.untranslocated;
 	const auto portable = !state.original.isEmpty()
 		&& QFileInfo(state.original + u"/Contents/Info.plist"_q).isFile()
 		&& QDir(QFileInfo(state.original).path()
@@ -314,7 +319,7 @@ bool CheckAppTranslocation() {
 	if (!relaunched
 		&& portable
 		&& RemoveQuarantineRecursively(state.original)
-		&& RelaunchUntranslocated(state.original)) {
+		&& RelaunchUntranslocated(state.original, activation)) {
 		LOG(("Translocation Info: relaunched from '%1'."
 			).arg(state.original));
 		return false;

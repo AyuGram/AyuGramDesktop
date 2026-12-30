@@ -58,6 +58,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/chat/attach/attach_prepare.h"
 #include "ui/chat/chat_style.h"
 #include "ui/chat/chat_theme.h"
+#include "ui/controls/undo_shortcut.h"
 #include "ui/image/image.h"
 #include "ui/image/image_location.h"
 #include "ui/layers/generic_box.h"
@@ -86,7 +87,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_layers.h"
 #include "styles/style_menu_icons.h"
 
-#include <QtGui/QPainter>
+#include <QAction>
+#include <QShortcut>
 #include <QtCore/QCoreApplication>
 #include <QtCore/QDate>
 #include <QtCore/QEvent>
@@ -99,20 +101,19 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtGui/QInputMethodEvent>
 #include <QtGui/QKeyEvent>
 #include <QtGui/QMouseEvent>
+#include <QtGui/QPainter>
 #include <QtGui/QResizeEvent>
 #include <QtGui/QTextBlock>
+#include <QtGui/QTextCursor>
+#include <QtGui/QTextDocument>
 #include <QtGui/QTextLayout>
 #include <QtGui/QTouchEvent>
 #include <QtGui/QWheelEvent>
 #include <QtGui/QWindow>
-#include <QtGui/QTextCursor>
-#include <QtGui/QTextDocument>
 #include <QtWidgets/QApplication>
 #include <QtWidgets/QLineEdit>
 #include <QtWidgets/QMenu>
 #include <QtWidgets/QTextEdit>
-#include <QShortcut>
-#include <QAction>
 
 #include <algorithm>
 #include <array>
@@ -972,6 +973,7 @@ Widget::Widget(
 , _article(std::make_shared<Markdown::MarkdownArticle>(*_articleStyle))
 , _theme(Markdown::CreateStandaloneChatTheme())
 , _style(std::make_unique<Ui::ChatStyle>(style::main_palette::get())) {
+	Ui::ReserveUndoShortcut(this);
 	_style->apply(_theme.get());
 	_highlightColors = Markdown::HighlightColors(_style.get());
 
@@ -6796,12 +6798,11 @@ void Widget::refreshPalette() {
 	if (_article) {
 		_article->invalidatePaletteCache();
 	}
-	_fieldStyles.clear();
+	const auto oldStyles = base::take(_fieldStyles);
 	_retainedLeafFields.clear();
 	_activeFieldStyleKey = std::nullopt;
 	_inlineFieldTextColorOverride.reset();
-	_inlineFieldPlaceholderColorOverride.reset();
-	if (_field && !_field->isHidden()) {
+	if (_field) {
 		refreshInlineFieldTextColorOverride();
 		const auto &cached = inlineFieldStyleFor(
 			inlineFieldStyleForSegment(_activeSegmentIndex));

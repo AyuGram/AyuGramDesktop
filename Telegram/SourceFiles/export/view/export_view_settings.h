@@ -23,7 +23,16 @@ class Session;
 } // namespace Main
 
 namespace Export {
+struct PasswordCheckState;
+
 namespace View {
+
+void SetExportTarget(
+	Settings &settings,
+	const PasswordCheckState &state,
+	PeerId self);
+
+[[nodiscard]] QDateTime WithExportTime(QDateTime date, TimeId seconds);
 
 constexpr auto kSizeValueCount = 100;
 int64 SizeLimitByIndex(int index);

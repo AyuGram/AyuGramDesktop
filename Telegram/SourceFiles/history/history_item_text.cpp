@@ -329,7 +329,7 @@ QString ReplySenderNameForSelectedCopy(
 	const auto message = reply->resolvedMessage.get();
 	if (const auto story = reply->resolvedStory.get()) {
 		return story->peer()->name();
-	} else if (!message) {
+	} else if (!message || fields.preferExternalSender) {
 		auto &owner = item->history()->owner();
 		if (fields.externalSenderId) {
 			const auto name = owner.peer(fields.externalSenderId)->name();
@@ -354,7 +354,7 @@ QString ReplySenderNameForSelectedCopy(
 		if (const auto from = message->displayFrom()) {
 			return from->name();
 		}
-		return message->author()->name();
+		return message->displayHiddenSenderInfo()->name;
 	} else if (fields.externalPeerId) {
 		return item->history()->owner().peer(fields.externalPeerId)->name();
 	}

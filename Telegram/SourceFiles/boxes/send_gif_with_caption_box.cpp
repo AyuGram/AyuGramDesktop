@@ -190,7 +190,8 @@ struct State final {
 			modifications,
 			video->thumbnail.size(),
 			video->duration,
-			video->hasAudio);
+			video->hasAudio,
+			state->list.files.front().size);
 }
 
 [[nodiscard]] not_null<State*> AddGifWidget(
@@ -768,7 +769,7 @@ void EditCaptionBox(
 		};
 		if (item->isUploading()) {
 			item->setText(std::move(text));
-			data->requestViewResize(view);
+			data->requestItemResize(item);
 			if (item->groupId()) {
 				data->groups().refreshMessage(item, true);
 			}

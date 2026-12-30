@@ -11,6 +11,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/flags.h"
 #include "core/file_location.h"
 #include "data/data_cloud_file.h"
+#include "data/data_document_shapes.h"
 #include "data/data_types.h"
 
 class HistoryItem;
@@ -105,7 +106,47 @@ struct VideoData : public DocumentAdditionalData {
 	crl::time startTs = 0;
 };
 
-using RoundData = VoiceData;
+namespace Data {
+
+struct VideoMessageTrackMap {
+	QRectF primary;
+	QRectF secondary;
+};
+
+struct VideoMessageLayout {
+	bool swapped = false;
+	bool pip = false;
+};
+
+struct VideoMessagePipCorner {
+	bool left = false;
+	bool bottom = false;
+};
+
+struct VideoMessageEvent {
+	int64 pts = 0;
+	std::variant<
+		VideoMessageTrackMap,
+		VideoMessageShape,
+		VideoMessageLayout,
+		QPointF,
+		VideoMessagePipCorner> change;
+	bool instant = false;
+};
+
+[[nodiscard]] std::vector<VideoMessageEvent> VideoMessageShapeEvents(
+	const std::vector<VideoMessageShapeChange> &changes,
+	int64 ticksPerMs);
+[[nodiscard]] auto SerializeVideoMessageShapes(
+	const std::vector<VideoMessageEvent> &events)
+-> std::optional<MTPVideoMessageDisplayMetadata>;
+
+} // namespace Data
+
+struct RoundData : public VoiceData {
+	std::vector<Data::VideoMessageEvent> events;
+	bool noncircle = false;
+};
 
 namespace Serialize {
 class Document;
@@ -213,7 +254,9 @@ public:
 	void recountIsImage();
 	[[nodiscard]] bool supportsStreaming() const;
 	void setNotSupportsStreaming();
-	void setDataAndCache(const QByteArray &data);
+	void setDataAndCache(
+		const QByteArray &data,
+		std::optional<uint8> tag = std::nullopt);
 	bool checkWallPaperProperties();
 	[[nodiscard]] bool isWallPaper() const;
 	[[nodiscard]] bool isPatternWallPaper() const;

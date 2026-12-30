@@ -16,6 +16,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "boxes/peers/replace_boost_box.h"
 #include "boxes/max_invite_box.h"
 #include "chat_helpers/message_field.h"
+#include "core/application.h"
 #include "data/data_changes.h"
 #include "data/data_channel.h"
 #include "data/data_chat.h"
@@ -90,7 +91,9 @@ private:
 
 };
 
-class InviteForbiddenController final : public PeerListController {
+class InviteForbiddenController final
+	: public PeerListController
+	, public base::has_weak_ptr {
 public:
 	InviteForbiddenController(
 		not_null<PeerData*> peer,
@@ -644,11 +647,11 @@ void InviteForbiddenController::send(
 	}
 	_paymentCheckLifetime.destroy();
 
-	const auto withPaymentApproved = [=](int approved) {
+	const auto withPaymentApproved = crl::guard(this, [=](int approved) {
 		auto copy = options;
 		copy.starsApproved = approved;
 		send(list, show, close, copy);
-	};
+	});
 	const auto messagesCount = 1;
 	const auto alreadyApproved = options.starsApproved;
 	auto paid = std::vector<not_null<PeerData*>>();
@@ -710,9 +713,8 @@ void InviteForbiddenController::send(
 
 			const auto history = to->owner().history(to);
 			auto message = Api::MessageToSend(
-				Api::SendAction(history, copy));
+				Api::SendAction::FromOutsideChat(history, copy));
 			message.textWithTags = { link };
-			message.action.clearDraft = false;
 			api.sendMessage(std::move(message));
 		}
 		auto text = (list.size() == 1)
@@ -734,11 +736,11 @@ void InviteForbiddenController::send(
 		if (!sendLink()) {
 			_peer->session().api().inviteLinks().create({
 				_peer,
-				[=](auto) {
+				crl::guard(this, [=](auto) {
 					if (!sendLink()) {
 						close();
 					}
-				},
+				}),
 			});
 		}
 	};
@@ -1062,6 +1064,9 @@ void AddParticipantsBoxController::Start(
 		if (justCreated) {
 			const auto weak = base::make_weak(parent);
 			box->boxClosing() | rpl::on_next([=] {
+				if (Core::Quitting()) {
+					return;
+				}
 				auto params = Window::SectionShow();
 				params.activation = anim::activation::background;
 				if (const auto strong = weak.get()) {

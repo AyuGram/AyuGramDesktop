@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "api/api_updates.h"
 
+#include "api/api_agent_providers.h"
 #include "api/api_ai_compose_styles.h"
 #include "api/api_authorizations.h"
 #include "api/api_chat_participants.h"
@@ -26,6 +27,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "chat_helpers/emoji_interactions.h"
 #include "chat_helpers/stickers_dice_pack.h"
 #include "core/application.h"
+#include "data/business/data_business_chatbots.h"
 #include "data/business/data_shortcut_messages.h"
 #include "data/components/credits.h"
 #include "data/components/ephemeral_messages.h"
@@ -101,13 +103,6 @@ constexpr auto kNoUpdatesTimeout = 60 * 1000;
 
 // If nothing is received in 1 min when was a sleepmode we ping.
 constexpr auto kNoUpdatesAfterSleepTimeout = 60 * crl::time(1000);
-
-enum class DataIsLoadedResult {
-	NotLoaded = 0,
-	FromNotLoaded = 1,
-	MentionNotLoaded = 2,
-	Ok = 3,
-};
 
 [[nodiscard]] bool PeerDataIsLoaded(
 		not_null<Data::Session*> owner,
@@ -286,10 +281,9 @@ Updates::Updates(not_null<Main::Session*> session)
 		mtpNewSessionCreated();
 	}, _lifetime);
 
-	api().request(MTPupdates_GetState(
-	)).done([=](const MTPupdates_State &result) {
-		stateDone(result);
-	}).send();
+	requestState();
+
+	requestSimBindState();
 
 	using namespace rpl::mappers;
 	session->changes().peerUpdates(
@@ -558,7 +552,11 @@ void Updates::stateDone(const MTPupdates_State &state) {
 	_noUpdatesTimer.callOnce(kNoUpdatesTimeout);
 	_ptsWaiter.setRequesting(false);
 
-	session().api().requestDialogs();
+	if (_repeatStartPending && !simRestricted()) {
+		repeatStart();
+	} else {
+		session().api().requestDialogs();
+	}
 
 	// A dropped message would wait for a later gap or never be fetched again.
 	if (const auto dropped = base::take(_droppedBeforeState)) {
@@ -593,6 +591,9 @@ void Updates::differenceDone(const MTPupdates_Difference &result) {
 		_noUpdatesTimer.callOnce(kNoUpdatesTimeout);
 
 		_ptsWaiter.setRequesting(false);
+		if (_repeatStartPending && !simRestricted()) {
+			repeatStart();
+		}
 	} break;
 	case mtpc_updates_differenceSlice: {
 		const auto &d = result.c_updates_differenceSlice();
@@ -1004,6 +1005,66 @@ void Updates::mtpNewSessionCreated() {
 	MTP_LOG(0, ("getDifference { after new_session_created }%1"
 		).arg(_session->mtp().isTestMode() ? " TESTMODE" : ""));
 	getDifference();
+	requestSimBindState();
+}
+
+void Updates::requestState() {
+	const auto repeated = base::take(_stateRefused);
+	api().request(MTPupdates_GetState(
+	)).done([=](const MTPupdates_State &result) {
+		stateDone(result);
+	}).fail([=] {
+		_stateRefused = true;
+		if (!repeated && _repeatStartPending && !simRestricted()) {
+			repeatStart();
+		}
+	}).send();
+}
+
+void Updates::repeatStart() {
+	_repeatStartPending = requestingDifference();
+	if (_repeatStartPending) {
+		if (_stateRefused) {
+			requestState();
+		}
+		return;
+	}
+	api().requestDialogs();
+	api().retryPinnedDialogsIfRefused();
+	if (!session().data().chatsFilters().loaded()) {
+		session().data().chatsFilters().load();
+	}
+	const auto &settings = session().data().notifySettings();
+	for (const auto type : {
+		Data::DefaultNotify::User,
+		Data::DefaultNotify::Group,
+		Data::DefaultNotify::Broadcast,
+	}) {
+		if (!settings.defaultSettings(type).muteUntil().has_value()) {
+			api().requestNotifySettings(Data::DefaultNotifyToMTP(type));
+		}
+	}
+}
+
+void Updates::requestSimBindState() {
+	if (_simBindRequestId) {
+		return;
+	}
+	_simBindRequestId = api().request(MTPaccount_GetSimBindState(
+	)).done([=](const MTPUpdates &result) {
+		_simBindRequestId = 0;
+		feedSimBindState(result);
+	}).fail([=] {
+		_simBindRequestId = 0;
+	}).send();
+}
+
+void Updates::feedSimBindState(const MTPUpdates &updates) {
+	ForEachUpdate(updates, [&](const MTPUpdate &update) {
+		if (update.type() == mtpc_updateSimBindState) {
+			feedUpdate(update);
+		}
+	});
 }
 
 void Updates::mtpUpdateReceived(const MTPUpdates &updates) {
@@ -1018,6 +1079,7 @@ void Updates::mtpUpdateReceived(const MTPUpdates &updates) {
 		if (_droppedBeforeState) {
 			rememberDroppedMessages(updates);
 		}
+		feedSimBindState(updates);
 	}
 }
 
@@ -1127,6 +1189,14 @@ bool Updates::isIdle() const {
 
 rpl::producer<bool> Updates::isIdleValue() const {
 	return _isIdle.value();
+}
+
+bool Updates::simRestricted() const {
+	return _simRestricted.current();
+}
+
+rpl::producer<bool> Updates::simRestrictionChanges() const {
+	return _simRestricted.changes();
 }
 
 void Updates::updateOnline(crl::time lastNonIdleTime, bool gotOtherOffline) {
@@ -1380,6 +1450,7 @@ void Updates::applyUpdatesNoPtsCheck(const MTPUpdates &updates) {
 				d.vreply_to() ? *d.vreply_to() : MTPMessageReplyHeader(),
 				d.vdate(),
 				d.vmessage(),
+				MTPVector<MTPTranscriptionTimestamp>(), // transcription_timestamps
 				MTP_messageMediaEmpty(),
 				MTPReplyMarkup(),
 				MTP_vector<MTPMessageEntity>(d.ventities().value_or_empty()),
@@ -1425,6 +1496,7 @@ void Updates::applyUpdatesNoPtsCheck(const MTPUpdates &updates) {
 				d.vreply_to() ? *d.vreply_to() : MTPMessageReplyHeader(),
 				d.vdate(),
 				d.vmessage(),
+				MTPVector<MTPTranscriptionTimestamp>(), // transcription_timestamps
 				MTP_messageMediaEmpty(),
 				MTPReplyMarkup(),
 				MTP_vector<MTPMessageEntity>(d.ventities().value_or_empty()),
@@ -1594,6 +1666,20 @@ void Updates::applyUpdateNoPtsCheck(const MTPUpdate &update) {
 	case mtpc_updatePinnedChannelMessages: {
 		const auto &d = update.c_updatePinnedChannelMessages();
 		const auto peerId = peerFromChannel(d.vchannel_id());
+		if (!d.is_pinned()) {
+			auto channel = session().data().channelLoaded(d.vchannel_id());
+			if (!channel) {
+				const auto history = session().data().historyLoaded(peerId);
+				channel = history ? history->peer->asChannel() : nullptr;
+			}
+			if (channel) {
+				const auto hintId = channel->pinnedMsgIdHint();
+				if (hintId
+					&& ranges::contains(d.vmessages().v, hintId, &MTPint::v)) {
+					channel->updatePinnedMsgIdHint(MsgId(0));
+				}
+			}
+		}
 		for (const auto &msgId : d.vmessages().v) {
 			const auto item = session().data().message(peerId, msgId.v);
 			if (item) {
@@ -2336,7 +2422,11 @@ void Updates::feedUpdate(const MTPUpdate &update) {
 		const auto &d = update.c_updatePeerSettings();
 		const auto peerId = peerFromMTP(d.vpeer());
 		if (const auto peer = session().data().peerLoaded(peerId)) {
+			const auto was = peer->businessBot();
 			peer->setBarSettings(d.vsettings());
+			if (was != peer->businessBot()) {
+				session().data().chatbots().reload();
+			}
 		}
 	} break;
 
@@ -3175,6 +3265,26 @@ void Updates::feedUpdate(const MTPUpdate &update) {
 	case mtpc_updateEmojiGameInfo: {
 		const auto &data = update.c_updateEmojiGameInfo();
 		_session->diceStickersPacks().apply(data);
+	} break;
+
+	case mtpc_updateSimBindState: {
+		const auto &data = update.c_updateSimBindState();
+		// AyuGram's lib_tl makes is_restricted() always return false.
+		const auto restricted = data.vstate().data().is_ayuRestricted();
+		api().request(base::take(_simBindRequestId)).cancel();
+		if (!restricted) {
+			const auto startedPaused = base::take(_firstSimClear)
+				&& _simRestricted.current();
+			if (startedPaused || _stateRefused || _repeatStartPending) {
+				repeatStart();
+			}
+		}
+		_simRestricted = restricted;
+	} break;
+
+	case mtpc_updateAgentSettings: {
+		_session->api().agentProviders().apply(
+			update.c_updateAgentSettings());
 	} break;
 
 	}

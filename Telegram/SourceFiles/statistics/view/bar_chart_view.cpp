@@ -27,21 +27,25 @@ BarChartView::BarChartView(bool isStack)
 BarChartView::~BarChartView() = default;
 
 void BarChartView::paint(QPainter &p, const PaintContext &c) {
-	constexpr auto kOffset = float64(2);
-	_lastPaintedXIndices = {
-		float64(std::max(0., c.xIndices.min - kOffset)),
-		float64(std::min(
-			float64(c.chartData.xPercentage.size() - 1),
-			c.xIndices.max + kOffset)),
-	};
-
+	if (!c.footer) {
+		const auto limits = c.xPercentageLimits;
+		const auto offset = (limits.min == limits.max) ? 0. : 2.;
+		_lastPaintedXIndices = {
+			std::max(0., c.xIndices.min - offset),
+			std::min(
+				float64(c.chartData.xPercentage.size() - 1),
+				c.xIndices.max + offset),
+		};
+	}
 	BarChartView::paintChartAndSelected(p, c);
 }
 
 void BarChartView::paintChartAndSelected(
 		QPainter &p,
 		const PaintContext &c) {
-	const auto &[localStart, localEnd] = _lastPaintedXIndices;
+	const auto &[localStart, localEnd] = c.footer
+		? c.xIndices
+		: _lastPaintedXIndices;
 	const auto &[leftStart, w] = ComputeLeftStartAndStep(
 		c.chartData,
 		c.xPercentageLimits,
@@ -171,7 +175,9 @@ void BarChartView::paintSelectedXIndex(
 			const auto &line = c.chartData.lines[i];
 			const auto lineAlpha = linesFilter->alpha(line.id);
 			const auto useCache = isSameToken
-				|| (lineAlpha < 1. && !linesFilter->isEnabled(line.id));
+				|| (lineAlpha < 1.
+					&& _selectedPoints.lastRect == c.rect
+					&& !linesFilter->isEnabled(line.id));
 			if (!useCache) {
 				// Calculate.
 				const auto x = _lastSelectedXIndex;
@@ -179,14 +185,10 @@ void BarChartView::paintSelectedXIndex(
 					/ float64(c.heightLimits.max - c.heightLimits.min);
 				const auto yPoint = (1. - yPercentage) * c.rect.height();
 
-				const auto column = QRectF(
-					leftStart + (x - localStart) * w,
-					c.rect.height() - 0 - yPoint,
-					w,
-					yPoint);
-				const auto xPoint = column.left() + column.width() / 2.;
-				_selectedPoints.points[line.id] = QPointF(xPoint, yPoint)
-					+ c.rect.topLeft();
+				const auto xPoint = leftStart + (x - localStart + 0.5) * w;
+				_selectedPoints.points[line.id] = QPointF(
+					xPoint,
+					c.rect.y() + yPoint);
 			}
 
 			if (!linePainted && lineAlpha) {
@@ -194,7 +196,7 @@ void BarChartView::paintSelectedXIndex(
 					p,
 					p.opacity() * progress * kRulerLineAlpha);
 				const auto lineRect = QRectF(
-					begin(_selectedPoints.points)->second.x()
+					_selectedPoints.points[line.id].x()
 						- (st::lineWidth / 2.),
 					c.rect.y(),
 					st::lineWidth,
@@ -209,6 +211,7 @@ void BarChartView::paintSelectedXIndex(
 			p.drawEllipse(_selectedPoints.points[line.id], r, r);
 		}
 		_selectedPoints.lastXIndex = selectedXIndex;
+		_selectedPoints.lastRect = c.rect;
 		_selectedPoints.lastHeightLimits = c.heightLimits;
 		_selectedPoints.lastXLimits = c.xPercentageLimits;
 	}
@@ -229,15 +232,19 @@ int BarChartView::findXIndexByPosition(
 		rect,
 		localStart);
 
-	for (auto i = 0; i < chartData.lines.size(); i++) {
-		for (auto x = localStart; x <= localEnd; x++) {
-			const auto left = leftStart + (x - localStart) * w;
-			if ((xPos >= left) && (xPos < (left + w))) {
-				return _lastSelectedXIndex = x;
-			}
-		}
+	if (w <= 0.) {
+		return _lastSelectedXIndex = -1;
 	}
-	return _lastSelectedXIndex = -1;
+	auto offset = std::floor((xPos - leftStart) / w);
+	if (xPos < leftStart + offset * w) {
+		--offset;
+	} else if (xPos >= leftStart + (offset + 1.) * w) {
+		++offset;
+	}
+	const auto index = localStart + offset;
+	return _lastSelectedXIndex = (index >= localStart && index <= localEnd)
+		? int(index)
+		: -1;
 }
 
 AbstractChartView::HeightLimits BarChartView::heightLimits(
@@ -254,24 +261,26 @@ AbstractChartView::HeightLimits BarChartView::heightLimits(
 			chartData,
 			xIndices);
 	}
-	_cachedHeightLimits = {};
-	if (_cachedHeightLimits.ySum.empty()) {
-		_cachedHeightLimits.ySum.reserve(chartData.x.size());
-
-		auto maxValueFull = ChartValue(0);
-		for (auto i = 0; i < chartData.x.size(); i++) {
-			auto sum = ChartValue(0);
-			for (const auto &line : chartData.lines) {
-				if (linesFilterController()->isEnabled(line.id)) {
-					sum += line.y[i];
-				}
-			}
-			_cachedHeightLimits.ySum.push_back(sum);
-			maxValueFull = std::max(sum, maxValueFull);
+	const auto filter = linesFilterController();
+	auto enabled = std::vector<int>();
+	enabled.reserve(chartData.lines.size());
+	for (auto i = 0; i != chartData.lines.size(); ++i) {
+		if (filter->isEnabled(chartData.lines[i].id)) {
+			enabled.push_back(i);
 		}
-
-		_cachedHeightLimits.ySumSegmentTree = SegmentTree(
-			_cachedHeightLimits.ySum);
+	}
+	if (!_cachedHeightLimits.ySumSegmentTree
+		|| _cachedHeightLimits.enabled != enabled) {
+		auto sums = std::vector<ChartValue>(chartData.x.size());
+		for (const auto index : enabled) {
+			const auto &values = chartData.lines[index].y;
+			for (auto i = 0; i != sums.size(); ++i) {
+				sums[i] += values[i];
+			}
+		}
+		const auto maxValueFull = std::max(ranges::max(sums), ChartValue(1));
+		_cachedHeightLimits.enabled = std::move(enabled);
+		_cachedHeightLimits.ySumSegmentTree = SegmentTree(std::move(sums));
 		_cachedHeightLimits.full = { 0., float64(maxValueFull) };
 	}
 	const auto max = std::max(

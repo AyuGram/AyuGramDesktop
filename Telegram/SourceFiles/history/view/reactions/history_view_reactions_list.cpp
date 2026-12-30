@@ -98,9 +98,6 @@ public:
 		not_null<PeerListRow*> row) override;
 	void loadMoreRows() override;
 
-	std::unique_ptr<PeerListRow> createRestoredRow(
-		not_null<PeerData*> peer) override;
-
 	std::unique_ptr<PeerListState> saveState() const override;
 	void restoreState(std::unique_ptr<PeerListState> state) override;
 
@@ -119,6 +116,7 @@ private:
 	};
 
 	void fillWhoRead();
+	void rebuildRows();
 	void loadMore(const ReactionId &reaction);
 	bool appendRow(not_null<PeerData*> peer, ReactionId reaction);
 	std::unique_ptr<PeerListRow> createRow(
@@ -289,29 +287,18 @@ void Controller::showReaction(const ReactionId &reaction) {
 	}
 
 	_api.request(base::take(_loadRequestId)).cancel();
-	while (const auto count = delegate()->peerListFullRowsCount()) {
-		delegate()->peerListRemoveRow(delegate()->peerListRowAt(count - 1));
-	}
-
 	_shownReaction = reaction;
-	if (_shownReaction.emoji() == u"read"_q) {
-		fillWhoRead();
-	} else if (_shownReaction.empty()) {
+	if (reaction.empty()) {
 		_filtered.clear();
-		for (const auto &[peer, reaction] : _all) {
-			appendRow(peer, reaction);
-		}
-	} else {
+	} else if (reaction.emoji() != u"read"_q) {
 		_filtered = _all | ranges::views::filter([&](const AllEntry &entry) {
 			return (entry.second == reaction);
 		}) | ranges::views::transform(
 			&AllEntry::first
 		) | ranges::to_vector;
-		for (const auto &peer : _filtered) {
-			appendRow(peer, _shownReaction);
-		}
 		_filteredOffset = QString();
 	}
+	rebuildRows();
 	loadMore(_shownReaction);
 	setDescriptionText(delegate()->peerListFullRowsCount()
 		? QString()
@@ -369,6 +356,23 @@ void Controller::fillWhoRead() {
 	}
 }
 
+void Controller::rebuildRows() {
+	while (const auto count = delegate()->peerListFullRowsCount()) {
+		delegate()->peerListRemoveRow(delegate()->peerListRowAt(count - 1));
+	}
+	if (_shownReaction.emoji() == u"read"_q) {
+		fillWhoRead();
+	} else if (_shownReaction.empty()) {
+		for (const auto &[peer, reaction] : _all) {
+			appendRow(peer, reaction);
+		}
+	} else {
+		for (const auto &peer : _filtered) {
+			appendRow(peer, _shownReaction);
+		}
+	}
+}
+
 void Controller::loadMoreRows() {
 	const auto &offset = _shownReaction.empty()
 		? _allOffset
@@ -379,20 +383,8 @@ void Controller::loadMoreRows() {
 	loadMore(_shownReaction);
 }
 
-std::unique_ptr<PeerListRow> Controller::createRestoredRow(
-		not_null<PeerData*> peer) {
-	if (_shownReaction.emoji() == u"read"_q) {
-		return createRow(peer, Data::ReactionId());
-	} else if (_shownReaction.empty()) {
-		const auto i = ranges::find(_all, peer, &AllEntry::first);
-		const auto reaction = (i != end(_all)) ? i->second : _shownReaction;
-		return createRow(peer, reaction);
-	}
-	return createRow(peer, _shownReaction);
-}
-
 std::unique_ptr<PeerListState> Controller::saveState() const {
-	auto result = PeerListController::saveState();
+	auto result = std::make_unique<PeerListState>();
 
 	auto my = std::make_unique<SavedState>();
 	my->shownReaction = _shownReaction;
@@ -422,14 +414,14 @@ void Controller::restoreState(std::unique_ptr<PeerListState> state) {
 		_allOffset = std::move(my->allOffset);
 		_filtered = std::move(my->filtered);
 		_filteredOffset = std::move(my->filteredOffset);
+		rebuildRows();
 		if (my->wasLoading) {
 			loadMoreRows();
 		}
-		PeerListController::restoreState(std::move(state));
 		if (delegate()->peerListFullRowsCount()) {
 			setDescriptionText(QString());
-			delegate()->peerListRefreshRows();
 		}
+		delegate()->peerListRefreshRows();
 	}
 }
 
@@ -446,6 +438,12 @@ void Controller::loadMore(const ReactionId &reaction) {
 		? _allOffset
 		: _filteredOffset;
 
+	const auto item = offset.isEmpty()
+		? session().data().message(_itemId)
+		: nullptr;
+	const auto apply = item
+		? item->reactionParticipantsHandler(reaction)
+		: nullptr;
 	using Flag = MTPmessages_GetMessageReactionsList::Flag;
 	const auto flags = Flag(0)
 		| (offset.isEmpty() ? Flag(0) : Flag::f_offset)
@@ -489,6 +487,9 @@ void Controller::loadMore(const ReactionId &reaction) {
 		if (shown) {
 			setDescriptionText(QString());
 			delegate()->peerListRefreshRows();
+		}
+		if (apply) {
+			apply(result.data());
 		}
 	}).send();
 }

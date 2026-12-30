@@ -184,6 +184,9 @@ public:
 	[[nodiscard]] StickersSetsOrder &emojiSetsOrderRef() {
 		return _emojiSetsOrder;
 	}
+	[[nodiscard]] int featuredSetsVersion() const {
+		return _featuredSetsVersion;
+	}
 	[[nodiscard]] const StickersSetsOrder &featuredSetsOrder() const {
 		return _featuredSetsOrder;
 	}
@@ -232,7 +235,8 @@ public:
 		Removal removal);
 	void deleteLocally(StickersType type, uint64 setId);
 	[[nodiscard]] rpl::producer<uint64> setDeleted() const;
-	void archiveLocally(uint64 setId);
+	void setRemovalUndo(uint64 setId, Fn<void()> undo);
+	[[nodiscard]] bool undoRemoval(uint64 setId);
 	void installLocally(uint64 setId);
 	void undoInstallLocally(uint64 setId);
 	[[nodiscard]] bool isFaved(not_null<const DocumentData*> document) const;
@@ -339,10 +343,12 @@ private:
 	crl::time _lastRecentAttachedUpdate = 0;
 	rpl::variable<int> _featuredSetsUnreadCount = 0;
 	StickersSets _sets;
+	base::flat_map<uint64, Fn<void()>> _removalUndo;
 	StickersSetsOrder _setsOrder;
 	StickersSetsOrder _maskSetsOrder;
 	StickersSetsOrder _emojiSetsOrder;
 	StickersSetsOrder _featuredSetsOrder;
+	int _featuredSetsVersion = 0;
 	StickersSetsOrder _featuredEmojiSetsOrder;
 	StickersSetsOrder _archivedSetsOrder;
 	StickersSetsOrder _archivedMaskSetsOrder;

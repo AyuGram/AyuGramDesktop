@@ -9,7 +9,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "chat_helpers/compose/compose_show.h"
 #include "core/file_utilities.h"
-#include "core/mime_type.h"
 #include "data/data_session.h"
 #include "editor/video/video_editor.h"
 #include "editor/editor_layer_widget.h"
@@ -81,6 +80,7 @@ void PrepareProfileVideo(
 		not_null<Window::Controller*> controller,
 		EditorData data,
 		const QString &path,
+		not_null<uint64*> photoGeneration,
 		Fn<void(ProfileMedia&&)> &&doneCallback) {
 	const auto info = Media::Video::ReadFileInfo(path);
 	if (!info.valid() || !AcceptableDimensions(info.dimensions)) {
@@ -91,10 +91,13 @@ void PrepareProfileVideo(
 
 	auto applyModifications = [=, done = std::move(doneCallback)](
 			VideoModifications mods) mutable {
+		const auto generation = ++*photoGeneration;
 		crl::async([
 			=,
 			ready = crl::guard(parent, [=](QImage &&preview) mutable {
-				if (preview.isNull()) {
+				if (generation != *photoGeneration) {
+					return;
+				} else if (preview.isNull()) {
 					controller->show(Ui::MakeInformBox(tr::lng_bad_video()));
 					return;
 				}
@@ -137,13 +140,14 @@ void PrepareProfileVideo(
 			.duration = info.duration,
 			.data = editorData,
 		},
-		std::move(applyModifications));
+		crl::guard(parent, std::move(applyModifications)));
 }
 
 void PrepareProfileMediaFromFile(
 		not_null<QWidget*> parent,
 		not_null<Window::Controller*> controller,
 		EditorData data,
+		not_null<uint64*> photoGeneration,
 		Fn<void(ProfileMedia&&)> &&doneCallback) {
 	const auto callback = [=, done = std::move(doneCallback)](
 			const FileDialog::OpenResult &result) mutable {
@@ -185,6 +189,7 @@ void PrepareProfileMediaFromFile(
 			controller,
 			data,
 			path,
+			photoGeneration,
 			std::move(done));
 	};
 	FileDialog::GetOpenPath(
@@ -245,9 +250,9 @@ void OpenWithPreparedVideoFile(
 		return;
 	}
 	// Anything the server would not take as a video is re-encoded anyway.
-	const auto transcodeAlways = !Core::IsMimeSentAsVideo(
-		file->information->filemime)
-		&& (file->size < Media::Encode::MaxTranscodeSourceSize());
+	const auto &mime = file->information->filemime;
+	const auto convertVideo = VideoNeedsConversion(mime, sourceSize, false);
+	const auto convertGif = VideoNeedsConversion(mime, sourceSize, true);
 	const auto dimensions = video->thumbnail.size();
 	if (!AcceptableDimensions(dimensions)) {
 		doneCallback(false);
@@ -340,7 +345,8 @@ void OpenWithPreparedVideoFile(
 			.data = VideoEditorData{
 				.allowQuality = true,
 				.allowGif = allowGif,
-				.transcodeAlways = transcodeAlways,
+				.transcodeAlways = convertVideo,
+				.transcodeForGif = convertGif,
 			},
 			.initial = video->modifications,
 		});

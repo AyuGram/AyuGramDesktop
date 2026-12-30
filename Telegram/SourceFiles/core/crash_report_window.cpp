@@ -7,26 +7,25 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "core/crash_report_window.h"
 
-#include "core/crash_reports.h"
-#include "core/application.h"
-#include "core/sandbox.h"
-#include "core/update_checker.h"
-#include "core/ui_integration.h"
-#include "core/version.h"
-#include "window/main_window.h"
-#include "platform/platform_specific.h"
 #include "base/zlib_help.h"
+#include "core/application.h"
+#include "core/crash_reports.h"
+#include "core/sandbox.h"
+#include "core/ui_integration.h"
+#include "core/update_checker.h"
+#include "core/version.h"
+#include "platform/platform_specific.h"
+#include "window/main_window.h"
 
-#include <QtWidgets/QFileDialog>
-#include <QtWidgets/QMenu>
+#include <QtCore/QStandardPaths>
 #include <QtGui/QClipboard>
 #include <QtGui/QContextMenuEvent>
+#include <QtGui/QDesktopServices>
 #include <QtGui/QFontInfo>
 #include <QtGui/QGuiApplication>
 #include <QtGui/QScreen>
-#include <QtGui/QDesktopServices>
-#include <QtCore/QStandardPaths>
-#include <QtCore/QTimer>
+#include <QtWidgets/QFileDialog>
+#include <QtWidgets/QMenu>
 
 // AyuGram includes
 #include "ayu/ayu_settings.h"
@@ -249,9 +248,12 @@ NotStartedWindow::NotStartedWindow()
 : _label(this)
 , _log(this)
 , _close(this) {
-	_label.setText(u"Could not start AyuGram Desktop!\nYou can see complete log below:"_q);
-
-	_log.setPlainText(Logs::full());
+	const auto log = Logs::full();
+	_label.setText(log.isEmpty()
+		? u"Could not start AyuGram Desktop!"_q
+		: u"Could not start AyuGram Desktop!\n"
+			"You can see complete log below:"_q);
+	_log.setPlainText(log.isEmpty() ? CrashReports::OpenError() : log);
 
 	connect(&_close, &QPushButton::clicked, [=] { close(); });
 	_close.setText(u"CLOSE"_q);
