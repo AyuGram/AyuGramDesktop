@@ -39,6 +39,11 @@ using CloudLink = Data::WebPageDraft::CloudLink;
 			return url.mid(scheme.size());
 		}
 	}
+	for (const auto &link : later) {
+		if (getBetterLinkPreview(link) == url) {
+			return link;
+		}
+	}
 	return (links.size() == 2 && !first) ? links[1] : QString();
 }
 
@@ -494,7 +499,9 @@ void WebpageProcessor::checkPreview() {
 		if (!value || (found && (!ready || found->url == _draft.url))) {
 			chosen = later;
 			page = found;
-			if (ready || later == _draft.url) {
+			if (ready
+				|| later == _draft.url
+				|| getBetterLinkPreview(later) == _draft.url) {
 				_draft.cloudLink = CloudLink::Selected;
 			}
 		} else {
