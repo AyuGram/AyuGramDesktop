@@ -67,6 +67,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 // AyuGram includes
 #include "ayu/ui/ayu_userpic.h"
+#include "base/unixtime.h"
+#include "data/notify/data_peer_notify_settings.h"
 
 
 namespace Settings {
@@ -206,6 +208,14 @@ SplitToggle SetupSplitToggle(
 	return { button, toggle, checkView };
 }
 
+[[nodiscard]] bool MutedTemporarily(
+		const Data::PeerNotifySettings &settings) {
+	constexpr auto kForeverAfter = TimeId(365 * 86400);
+	const auto left = settings.muteUntil().value_or(0)
+		- base::unixtime::now();
+	return (left > 0) && (left < kForeverAfter);
+}
+
 [[nodiscard]] not_null<Ui::SettingsButton*> AddTypeButton(
 		not_null<Ui::VerticalLayout*> container,
 		not_null<Window::SessionController*> controller,
@@ -259,6 +269,14 @@ SplitToggle SetupSplitToggle(
 	button->setClickedCallback([=] {
 		showOther(NotificationsType::Id(type));
 	});
+	NotificationsEnabledForTypeValue(
+		session,
+		type
+	) | rpl::on_next([=](bool enabled) {
+		checkView->setChecked(enabled, anim::type::normal);
+		checkView->setClock(
+			MutedTemporarily(settings->defaultSettings(type)));
+	}, toggleButton->lifetime());
 
 	const auto toggle = crl::guard(toggleButton, [=] {
 		const auto enabled = !checkView->checked();

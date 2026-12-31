@@ -20,7 +20,9 @@ DetailedSettingsButton::DetailedSettingsButton(
 , _toggle(toggled ? std::make_unique<Ui::ToggleView>(
 	_style.button.toggle,
 	false,
-	[this] { rtlupdate(toggleRect()); }) : nullptr)
+	[this] {
+		rtlupdate(toggleRect().marginsAdded(_toggle->paintMargins()));
+	}) : nullptr)
 , _iconForeground(icon.icon)
 , _iconBackground(icon.background)
 , _iconBackgroundBrush(std::move(icon.backgroundBrush)) {
@@ -114,6 +116,7 @@ void DetailedSettingsButton::onStateChanged(
 		_toggle->setStyle(isOver()
 			? _style.button.toggleOver
 			: _style.button.toggle);
+		_toggle->setPressed(isDown() && !nowDisabled);
 	}
 	if (nowDisabled != wasDisabled) {
 		setPointerCursor(!nowDisabled);
