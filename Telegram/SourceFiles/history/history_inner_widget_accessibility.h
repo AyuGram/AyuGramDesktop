@@ -7,11 +7,34 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
+#include <unordered_map>
+
 class History;
+class HistoryItem;
 
 namespace HistoryView {
 
 class Element;
+
+class AccessibilityIdentities {
+public:
+	[[nodiscard]] quintptr ensure(
+		not_null<const HistoryItem*> item,
+		int index);
+	[[nodiscard]] int indexOf(
+		quintptr identity,
+		const std::vector<Element*> &elements,
+		int barIndex);
+	void invalidateIndices();
+	void remove(not_null<const HistoryItem*> item);
+	void prune(Fn<bool(not_null<const HistoryItem*>)> keep);
+
+private:
+	std::unordered_map<not_null<const HistoryItem*>, quintptr> _tokens;
+	std::optional<std::unordered_map<quintptr, int>> _indices;
+	quintptr _counter = 0;
+
+};
 
 enum class MessageSubItem : int {
 	Seen,
