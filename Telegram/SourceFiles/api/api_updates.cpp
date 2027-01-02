@@ -1211,13 +1211,15 @@ void Updates::updateOnline(crl::time lastNonIdleTime, bool gotOtherOffline) {
 	const auto &ghost = AyuSettings::ghost(_session);
 	const auto &config = _session->serverConfig();
 	const auto isOnlineOrig = Core::App().hasActiveWindow(&session());
+	auto isActiveOrig = isOnlineOrig;
 	auto isOnline = ghost.sendOnlinePackets() && isOnlineOrig;
 
 	int updateIn = config.onlineUpdatePeriod;
 	Assert(updateIn >= 0);
-	if (isOnline) {
+	if (isActiveOrig) {
 		const auto idle = crl::now() - lastNonIdleTime;
 		if (idle >= config.offlineIdleTimeout) {
+			isActiveOrig = false;
 			isOnline = false;
 			if (!isIdle()) {
 				_isIdle = true;
@@ -1230,13 +1232,15 @@ void Updates::updateOnline(crl::time lastNonIdleTime, bool gotOtherOffline) {
 			Assert(updateIn >= 0);
 		}
 	}
+	const auto wentInactive = _lastWasActiveOrig && !isActiveOrig;
+	_lastWasActiveOrig = isActiveOrig;
 	auto ms = crl::now();
 	if (isOnline != _lastWasOnline
 		|| (isOnline && _lastSetOnline + config.onlineUpdatePeriod <= ms)
 		|| (isOnline && gotOtherOffline)) {
 		api().request(base::take(_onlineRequest)).cancel();
 
-		_lastWasOnline = isOnlineOrig;
+		_lastWasOnline = isOnline;
 		_lastSetOnline = ms;
 		if (!Core::Quitting()) {
 			_onlineRequest = api().request(MTPaccount_UpdateStatus(
@@ -1259,10 +1263,6 @@ void Updates::updateOnline(crl::time lastNonIdleTime, bool gotOtherOffline) {
 		session().changes().peerUpdated(
 			self,
 			Data::PeerUpdate::Flag::OnlineStatus);
-		if (!isOnlineOrig) { // Went offline, so we need to save message draft to the cloud.
-			api().saveCurrentDraftToCloud();
-			session().data().maybeStopWatchForOffline(self);
-		}
 
 		_lastSetOnline = ms;
 	} else if (isOnline) {
@@ -1270,6 +1270,10 @@ void Updates::updateOnline(crl::time lastNonIdleTime, bool gotOtherOffline) {
 			updateIn,
 			int(_lastSetOnline + config.onlineUpdatePeriod - ms));
 		Assert(updateIn >= 0);
+	}
+	if (wentInactive) { // Went offline, so we need to save message draft to the cloud.
+		api().saveCurrentDraftToCloud();
+		session().data().maybeStopWatchForOffline(session().user());
 	}
 	_onlineTimer.callOnce(updateIn);
 }
