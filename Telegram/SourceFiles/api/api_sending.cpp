@@ -130,6 +130,9 @@ void SendSimpleMedia(SendAction action, MTPInputMedia inputMedia) {
 		api->finishForwarding(action);
 		return;
 	}
+	if (!action.options.shortcutId) {
+		applyGhostScheduling(action);
+	}
 
 	if (action.replyTo.messageId
 		&& !IsServerMsgId(action.replyTo.messageId.msg)
@@ -1054,6 +1057,9 @@ MTPmessages_SendMedia::Flags PrepareSendMedia(
 		SendAction &action,
 		int &starsPaid) {
 	StripEphemeralReply(action);
+	if (!action.options.shortcutId) {
+		applyGhostScheduling(action);
+	}
 	session->api().sendAction(action);
 
 	const auto history = action.history;
