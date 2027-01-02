@@ -161,6 +161,21 @@ void Track::playWithLooping(bool looping, float64 volumeOverride) {
 	_instance->trackStarted(this);
 }
 
+void Track::exdSeek(crl::time position) {
+	if (!isActive() || !alIsSource(_alSource)) {
+		return;
+	}
+	alSourcef(
+		_alSource,
+		AL_SEC_OFFSET,
+		std::clamp(position, crl::time(0), _lengthMs) / 1000.f);
+	updateState();
+}
+
+crl::time Track::exdPosition() const {
+	return _sampleRate ? (_alPosition * 1000 / _sampleRate) : 0;
+}
+
 void Track::finish() {
 	if (_active) {
 		_active = false;

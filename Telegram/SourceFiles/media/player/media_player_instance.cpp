@@ -573,6 +573,28 @@ auto Instance::playlistOtherKey(not_null<const Data*> data) const
 			: 1));
 }
 
+std::vector<FullMsgId> Instance::loadedPlaylist(AudioMsgId::Type type) const {
+	auto result = std::vector<FullMsgId>();
+	const auto data = getData(type);
+	if (!data) {
+		return result;
+	}
+	if (data->playlistSlice) {
+		const auto size = int(data->playlistSlice->size());
+		result.reserve(size);
+		for (auto index = 0; index != size; ++index) {
+			result.push_back((*data->playlistSlice)[index]);
+		}
+	}
+	if (const auto audio = data->current.audio()) {
+		const auto currentId = data->current.contextId();
+		if (ranges::find(result, currentId) == result.end()) {
+			result.push_back(currentId);
+		}
+	}
+	return result;
+}
+
 HistoryItem *Instance::itemByIndex(not_null<Data*> data, int index) {
 	if (!data->playlistSlice
 		|| index < 0

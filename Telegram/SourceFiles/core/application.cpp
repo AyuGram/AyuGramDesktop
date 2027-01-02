@@ -125,6 +125,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ayu/ayu_infra.h"
 #include "ayu/ayu_settings.h"
 #include "ayu/features/streamer_mode/streamer_mode.h"
+#include "exd/exd_plugins.h"
 
 
 namespace Core {
@@ -280,6 +281,7 @@ void Application::closeAdditionalWindows() {
 }
 
 Application::~Application() {
+	Exd::Plugins::Shutdown();
 	if (_savedWindows) {
 		_savedWindows->writeNow();
 	}
@@ -460,6 +462,8 @@ void Application::run() {
 
 	appDeactivatedValue(
 	) | rpl::on_next([=](bool deactivated) {
+		Exd::Plugins::NotifyAppEvent(
+			deactivated ? u"app_pause"_q : u"app_resume"_q);
 		if (deactivated) {
 			handleAppDeactivated();
 		} else {
@@ -509,6 +513,8 @@ void Application::run() {
 	processCreatedWindow(_lastActivePrimaryWindow);
 
 	_savedWindows->startRestore();
+
+	Exd::Plugins::Start();
 
 	Test::Fire(u"launch_finished"_q);
 	Test::Start();
@@ -725,6 +731,12 @@ bool Application::isActiveForTrayMenu() const {
 			const std::unique_ptr<Window::Controller> &controller) {
 		return controller->widget()->isActiveForTrayMenu();
 	});
+}
+
+bool Application::exdMediaViewVisible() const {
+	return _mediaView
+		&& !_mediaView->isHidden()
+		&& !_mediaView->isMinimized();
 }
 
 bool Application::hideMediaView() {
@@ -1384,6 +1396,9 @@ bool Application::openLocalUrl(const QString &url, QVariant context) {
 	const auto protocol = u"tg://"_q;
 	if (urlTrimmed.startsWith(protocol, Qt::CaseInsensitive)
 		&& !passcodeLocked()) {
+		if (Exd::Plugins::InterceptLocalUrl(urlTrimmed)) {
+			return true;
+		}
 		const auto command = urlTrimmed.mid(protocol.size());
 		const auto my = context.value<ClickHandlerContext>();
 		const auto controller = my.sessionWindow.get()

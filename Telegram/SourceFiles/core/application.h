@@ -225,6 +225,7 @@ public:
 
 	// Media view interface.
 	bool hideMediaView();
+	[[nodiscard]] bool exdMediaViewVisible() const;
 	[[nodiscard]] Media::View::ShownMediaState mediaViewShown() const;
 	[[nodiscard]] auto mediaViewShownChanges() const
 	-> rpl::producer<Media::View::ShownMediaState>;
