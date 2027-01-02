@@ -84,7 +84,7 @@ QString AyuLanguage::getCachePath(const QString &langId) const {
 
 void AyuLanguage::loadCachedLanguage() {
 	const auto langPackId = Lang::GetInstance().id();
-	const auto langPackBaseId = Lang::GetInstance().baseId();
+	const auto langPackBaseId = MapLangId(Lang::GetInstance().baseId());
 	auto finalLangPackId = MapLangId(langPackId);
 
 	if (finalLangPackId.isEmpty()) {
@@ -137,7 +137,8 @@ void AyuLanguage::fetchLanguage(const QString &id, const QString &baseId) {
 		return;
 	}
 	const auto finalLangPackId = MapLangId(id);
-	_currentLangId = finalLangPackId.isEmpty() ? baseId : finalLangPackId;
+	const auto mappedBaseId = MapLangId(baseId);
+	_currentLangId = finalLangPackId.isEmpty() ? mappedBaseId : finalLangPackId;
 
 	const auto &proxySettings = Core::App().settings().proxy();
 	auto networkProxy = QNetworkProxy(QNetworkProxy::DefaultProxy);
@@ -152,7 +153,7 @@ void AyuLanguage::fetchLanguage(const QString &id, const QString &baseId) {
 
 	// using `jsdelivr` since China (...and maybe other?) users have some problems with GitHub
 	// https://crowdin.com/project/ayugram/discussions/6
-	const auto requestId = _needFallback ? baseId : finalLangPackId;
+	const auto requestId = _needFallback ? mappedBaseId : finalLangPackId;
 	const auto url = QUrl(
 		u"https://cdn.jsdelivr.net/gh/AyuGram/Languages@l10n_main/values/langs/%1/Shared.json"_q.arg(
 			requestId));

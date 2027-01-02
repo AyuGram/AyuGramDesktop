@@ -948,9 +948,11 @@ void TopBarWidget::backClicked() {
 		if (settings.hideAllChatsFolder()) {
 			const auto session = &_controller->session();
 			const auto filters = &session->data().chatsFilters();
-			const auto lookupId = filters->lookupId(
-				session->premium() ? 0 : 1);
-			_controller->setActiveChatsFilter(lookupId);
+			if (const auto lookupId = filters->defaultId()) {
+				_controller->setActiveChatsFilter(lookupId);
+			} else {
+				_controller->closeFolder();
+			}
 		} else {
 			_controller->closeFolder();
 		}
