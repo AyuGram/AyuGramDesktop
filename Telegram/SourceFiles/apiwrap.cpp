@@ -669,9 +669,11 @@ void ApiWrap::toggleHistoriesArchived(
 		move(history, archived);
 	}
 	if (leaveArchive) {
-		leaveArchive->setActiveChatsFilter(
-			_session->data().chatsFilters().lookupId(
-				_session->premium() ? 0 : 1));
+		if (const auto lookupId = _session->data().chatsFilters().defaultId()) {
+			leaveArchive->setActiveChatsFilter(lookupId);
+		} else {
+			leaveArchive->closeFolder();
+		}
 	}
 	if (pinned) {
 		_session->data().notifyPinnedDialogsOrderUpdated();

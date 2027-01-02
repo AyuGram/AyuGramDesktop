@@ -628,7 +628,7 @@ void Content::setupContent(
 	const std::vector<Font> &fonts) {
 	using namespace rpl::mappers;
 
-	const auto current = AyuUiSettings::getMonoFont();
+	const auto current = AyuSettings::getInstance().monoFont();
 	const auto content = Ui::CreateChild<Ui::VerticalLayout>(this);
 	const auto add = [&](const std::vector<Font> &list) {
 		if (list.empty()) {
@@ -779,7 +779,7 @@ AyuUi::FontSelectorBox::FontSelectorBox(
 	QWidget*,
 	Window::SessionController *controller,
 	Fn<void(QString font)> hook)
-: _selectedFont(AyuUiSettings::getMonoFont())
+: _selectedFont(AyuSettings::getInstance().monoFont())
 , _controller(controller)
 , _hook(std::move(hook)) {
 }
@@ -787,12 +787,14 @@ AyuUi::FontSelectorBox::FontSelectorBox(
 void AyuUi::FontSelectorBox::prepare() {
 	const auto apply = [=](const QString &font) {
 		_hook(font);
-		_controller->show(Ui::MakeConfirmBox({
-			.text = tr::lng_settings_need_restart(),
-			.confirmed = [] { Core::Restart(); },
-			.confirmText = tr::lng_settings_restart_now(),
-			.cancelText = tr::lng_settings_restart_later(),
-		}));
+		if (_controller) {
+			_controller->show(Ui::MakeConfirmBox({
+				.text = tr::lng_settings_need_restart(),
+				.confirmed = [] { Core::Restart(); },
+				.confirmText = tr::lng_settings_restart_now(),
+				.cancelText = tr::lng_settings_restart_later(),
+			}));
+		}
 		closeBox();
 	};
 	addButton(tr::lng_box_ok(), [=] { apply(_selectedFont); });

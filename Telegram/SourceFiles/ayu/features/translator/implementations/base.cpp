@@ -144,7 +144,7 @@ QString ParseJsonPath(
 	}
 
 	if (ok) {
-		*ok = !result.isNull();
+		*ok = !result.isEmpty();
 	}
 	return result;
 }

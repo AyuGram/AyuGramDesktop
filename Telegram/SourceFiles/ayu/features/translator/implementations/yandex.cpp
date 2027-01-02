@@ -85,12 +85,11 @@ QPointer<QNetworkReply> YandexTranslator::startSingleTranslation(
 		QNetworkRequest::ContentTypeHeader,
 		u"application/x-www-form-urlencoded"_q);
 
-	auto postData = QUrlQuery();
-	postData.addQueryItem(u"lang"_q, to);
-	postData.addQueryItem(
-		u"text"_q,
-		ShouldWrapInHtml() ? Html::EntitiesToHtml(text) : text.text);
-	const auto body = postData.toString(QUrl::FullyEncoded).toUtf8();
+	const auto textToSend = ShouldWrapInHtml()
+		? Html::EntitiesToHtml(text)
+		: text.text;
+	const auto body = "lang=" + QUrl::toPercentEncoding(to)
+		+ "&text=" + QUrl::toPercentEncoding(textToSend);
 
 	const auto reply = QPointer<QNetworkReply>(_nam.post(request, body));
 
@@ -125,7 +124,7 @@ QPointer<QNetworkReply> YandexTranslator::startSingleTranslation(
 			reply->readAll(),
 			u"text"_q,
 			&ok);
-		if (!ok) {
+		if (!ok || translated.trimmed().isEmpty()) {
 			if (onFail) {
 				onFail();
 			}

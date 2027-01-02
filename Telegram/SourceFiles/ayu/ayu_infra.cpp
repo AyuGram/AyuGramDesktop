@@ -25,13 +25,13 @@ namespace AyuInfra {
 namespace {
 
 void InitLang() {
+	AyuLanguage::init();
 	const auto id = Lang::GetInstance().id();
 	const auto baseId = Lang::GetInstance().baseId();
 	if (id.isEmpty()) {
 		LOG(("Language is not loaded"));
 		return;
 	}
-	AyuLanguage::init();
 	AyuLanguage::currentInstance()->fetchLanguage(id, baseId);
 }
 
