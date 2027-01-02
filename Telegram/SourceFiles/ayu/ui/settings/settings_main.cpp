@@ -13,10 +13,12 @@
 #include "ayu/ui/settings/settings_filters.h"
 #include "ayu/ui/settings/settings_general.h"
 #include "ayu/ui/settings/settings_other.h"
+#include "ayu/ui/settings/settings_plugins.h"
 #include "ayu/ui/ayu_logo.h"
 #include "ayu/ayu_settings.h"
 #include "core/version.h"
 #include "data/data_chat_participant_status.h"
+#include "exd/exd_config.h"
 #include "settings/sections/settings_main.h"
 #include "settings/settings_builder.h"
 #include "settings/settings_common.h"
@@ -126,6 +128,11 @@ void BuildCategories(SectionBuilder &builder) {
 		.title = tr::ayu_CategoryChats(),
 		.targetSection = AyuChats::Id(),
 		.icon = { &st::menuIconChatBubble },
+	});
+	builder.addSectionButton({
+		.title = rpl::single(Exd::Text("Плагины", "Plugins")),
+		.targetSection = AyuPlugins::Id(),
+		.icon = { &st::menuIconCustomize },
 	});
 	builder.addSectionButton({
 		.title = tr::ayu_CategoryOther(),

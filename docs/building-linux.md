@@ -8,6 +8,8 @@ Choose a folder for the future build, for example **/home/user/TBuild**. It will
 
 Install Python 3 and Jinja2 (the `python3-jinja2` package on Debian and Ubuntu), [docker](https://www.docker.com/) and [docker-buildx](https://docs.docker.com/reference/cli/docker/buildx/), go to ***BuildPath*** and run
 
+The official Docker image builds the client with plugins disabled unless Python 3.11 development files are present.
+
     git clone --recursive https://github.com/AyuGram/AyuGramDesktop.git tdesktop
     ./tdesktop/Telegram/build/prepare/linux.sh
 

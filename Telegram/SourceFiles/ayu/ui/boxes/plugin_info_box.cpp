@@ -6,6 +6,8 @@
 // Copyright @Radolyn, 2026
 #include "ayu/ui/boxes/plugin_info_box.h"
 
+#include "exd/exd_config.h"
+#include "exd/exd_plugins_ui.h"
 #include "apiwrap.h"
 #include "ayu/ayu_url_handlers.h"
 #include "base/call_delayed.h"
@@ -366,25 +368,21 @@ void FillPluginInfoBox(
 
 	Ui::AddSkip(box->verticalLayout());
 
-	box->verticalLayout()->add(
-		object_ptr<Ui::FlatLabel>(
-			box->verticalLayout(),
-			tr::ayu_PluginsNotAvailable(),
-			st::boxDividerLabel),
-		st::boxRowPadding);
-
-	Ui::AddSkip(box->verticalLayout());
-
-	const auto closeButton = box->addButton(
-		tr::lng_close(),
-		[=] { box->closeBox(); });
+	const auto installButton = box->addButton(
+		rpl::single(Exd::Text("Установить", "Install")),
+		[=] {
+			const auto window = controller;
+			const auto path = pluginPath;
+			box->closeBox();
+			Exd::Plugins::ShowInstallBox(window, path, false);
+		});
 	const auto buttonWidth = box->width()
 		- rect::m::sum::h(st::starrefFooterBox.buttonPadding);
-	closeButton->widthValue() | rpl::filter([=] {
-		return (closeButton->widthNoMargins() != buttonWidth);
+	installButton->widthValue() | rpl::filter([=] {
+		return (installButton->widthNoMargins() != buttonWidth);
 	}) | rpl::on_next([=] {
-		closeButton->resizeToWidth(buttonWidth);
-	}, closeButton->lifetime());
+		installButton->resizeToWidth(buttonWidth);
+	}, installButton->lifetime());
 }
 
 } // namespace

@@ -136,6 +136,9 @@ public:
 	[[nodiscard]] Streaming::Instance *roundVideoPreview(
 		not_null<DocumentData*> document) const;
 
+	[[nodiscard]] std::vector<FullMsgId> loadedPlaylist(
+		AudioMsgId::Type type) const;
+
 	[[nodiscard]] AudioMsgId current(AudioMsgId::Type type) const {
 		if (const auto data = getData(type)) {
 			return data->current;

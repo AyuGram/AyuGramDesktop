@@ -111,6 +111,7 @@ namespace Test {
 #include "ayu/data/messages_storage.h"
 #include "ayu/features/filters/filters_controller.h"
 #include "ayu/utils/telegram_helpers.h"
+#include "exd/exd_plugins.h"
 
 
 namespace Data {
@@ -2428,6 +2429,17 @@ rpl::producer<not_null<HistoryItem*>> Session::itemShowHighlightRequest() const 
 	return _itemShowHighlightRequest.events();
 }
 
+void Session::exdRefreshAllViews() {
+	auto items = std::vector<not_null<const HistoryItem*>>();
+	items.reserve(_views.size());
+	for (const auto &[item, views] : _views) {
+		items.push_back(item);
+	}
+	for (const auto item : items) {
+		requestItemViewRefresh(item);
+	}
+}
+
 void Session::requestItemViewRefresh(not_null<const HistoryItem*> item) {
 	if (const auto view = item->mainView()) {
 		notifyHistoryChangeDelayed(item->history());
@@ -3609,6 +3621,7 @@ void Session::removeDependencyMessage(not_null<HistoryItem*> item) {
 void Session::unregisterMessage(not_null<HistoryItem*> item) {
 	const auto peerId = item->history()->peer->id;
 	const auto itemId = item->id;
+	Exd::Plugins::NotifyMessageRemoved(item);
 	_itemRemoved.fire_copy(item);
 	session().changes().messageUpdated(
 		item,
@@ -3823,6 +3836,9 @@ HistoryItem *Session::addNewMessage(
 		localFlags,
 		type);
 	if (type == NewMessageType::Unread) {
+		if (result) {
+			Exd::Plugins::NotifyNewMessage(result);
+		}
 		CheckForSwitchInlineButton(result);
 	}
 	return result;

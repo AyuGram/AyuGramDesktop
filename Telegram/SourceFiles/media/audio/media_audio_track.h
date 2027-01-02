@@ -53,6 +53,8 @@ public:
 	float64 getPeakValue(crl::time when) const;
 
 	void detachFromDevice();
+	void exdSeek(crl::time position);
+	[[nodiscard]] crl::time exdPosition() const;
 	void reattachToDevice();
 	void updateState();
 

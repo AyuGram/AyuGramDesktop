@@ -23,6 +23,7 @@ Choose an empty folder for the future build, for example **D:\\TBuild**. It will
 ## Install third party software
 
 * Download **Python 3.10** installer from [https://www.python.org/downloads/](https://www.python.org/downloads/) and install it with adding to PATH.
+* The plugin engine also needs **Python 3.11** with development files. Without it the client builds and plugins stay disabled.
 * Download **Git** installer from [https://git-scm.com/download/win](https://git-scm.com/download/win) and install it.
 
 ## Initialize terminal

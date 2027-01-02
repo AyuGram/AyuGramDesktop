@@ -199,6 +199,8 @@ set(ayugram_files
         ayu/ui/settings/settings_main.h
         ayu/ui/settings/settings_other.cpp
         ayu/ui/settings/settings_other.h
+        ayu/ui/settings/settings_plugins.cpp
+        ayu/ui/settings/settings_plugins.h
         ayu/ui/settings/filters/settings_filters_list.cpp
         ayu/ui/settings/filters/settings_filters_list.h
         ayu/ui/settings/filters/per_dialog_filter.cpp
@@ -3598,6 +3600,72 @@ target_sources(Telegram PRIVATE ${entitlement_sources})
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR}/Telegram PREFIX Resources FILES ${entitlement_sources})
 
 target_include_directories(Telegram PRIVATE ${src_loc})
+
+# Plugin engine. Official builds stay unchanged when Python is absent.
+option(DESKTOP_APP_DISABLE_PLUGINS "Disable the plugin engine" OFF)
+set(desktop_app_plugins OFF)
+if (NOT DESKTOP_APP_DISABLE_PLUGINS)
+    find_package(Python3 3.11 QUIET COMPONENTS Interpreter Development.Embed)
+    if (Python3_Development.Embed_FOUND)
+        set(desktop_app_plugins ON)
+    else()
+        message(WARNING "Python 3.11 development files were not found. The plugin engine is disabled.")
+    endif()
+endif()
+if (desktop_app_plugins)
+    target_sources(Telegram
+    PRIVATE
+        ${src_loc}/exd/exd_compat.cpp
+        ${src_loc}/exd/exd_compat.h
+        ${src_loc}/exd/exd_config.cpp
+        ${src_loc}/exd/exd_config.h
+        ${src_loc}/exd/exd_grouped_row.h
+        ${src_loc}/exd/exd_loading_glare.cpp
+        ${src_loc}/exd/exd_loading_glare.h
+        ${src_loc}/exd/exd_loading_skeleton.h
+        ${src_loc}/exd/exd_media.cpp
+        ${src_loc}/exd/exd_media.h
+        ${src_loc}/exd/exd_plugin_webview.cpp
+        ${src_loc}/exd/exd_plugin_webview.h
+        ${src_loc}/exd/exd_plugins.cpp
+        ${src_loc}/exd/exd_plugins.h
+        ${src_loc}/exd/exd_plugins_ui.cpp
+        ${src_loc}/exd/exd_plugins_ui.h
+        ${src_loc}/exd/exd_view_kit.h
+        ${src_loc}/exd/exd_views.cpp
+        ${src_loc}/exd/exd_views.h
+    )
+    set_source_files_properties(
+        ${src_loc}/exd/exd_plugins.cpp
+    PROPERTIES
+        INCLUDE_DIRECTORIES "${Python3_INCLUDE_DIRS}"
+    )
+    target_link_libraries(Telegram PRIVATE ${Python3_LIBRARIES})
+    if (APPLE)
+        add_custom_command(TARGET Telegram POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E rm -rf
+                "$<TARGET_BUNDLE_DIR:Telegram>/Contents/Resources/python/extera"
+            COMMAND ${CMAKE_COMMAND} -E copy_directory
+                "${src_loc}/exd/python"
+                "$<TARGET_BUNDLE_DIR:Telegram>/Contents/Resources/python/extera"
+            COMMENT "Copy plugin runtime"
+        )
+    else()
+        add_custom_command(TARGET Telegram POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E rm -rf
+                "$<TARGET_FILE_DIR:Telegram>/python/extera"
+            COMMAND ${CMAKE_COMMAND} -E copy_directory
+                "${src_loc}/exd/python"
+                "$<TARGET_FILE_DIR:Telegram>/python/extera"
+            COMMENT "Copy plugin runtime"
+        )
+    endif()
+else()
+    target_sources(Telegram
+    PRIVATE
+        ${src_loc}/exd/exd_plugins_disabled.cpp
+    )
+endif()
 
 target_compile_definitions(Telegram
 PRIVATE
