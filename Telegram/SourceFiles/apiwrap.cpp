@@ -4290,6 +4290,10 @@ FullMsgId ApiWrap::forwardMessages(
 		return {};
 	}
 
+	if (!action.options.shortcutId) {
+		applyGhostScheduling(action);
+	}
+
 	auto &histories = _session->data().histories();
 
 	draft.options = HistoryView::Controls::NormalizeForwardOptions(
@@ -5726,6 +5730,9 @@ void ApiWrap::sendInlineResult(
 		std::optional<MsgId> localMessageId,
 		Fn<void(bool)> done) {
 	StripEphemeralReply(action);
+	if (!action.options.shortcutId) {
+		applyGhostScheduling(action);
+	}
 	sendAction(action);
 
 	const auto history = action.history;
