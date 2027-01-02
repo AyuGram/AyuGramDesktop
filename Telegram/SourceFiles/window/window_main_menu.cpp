@@ -86,6 +86,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ayu/utils/telegram_helpers.h"
 #include "boxes/abstract_box.h"
 #include "lang_auto.h"
+#include "exd/exd_plugins_ui.h"
 #include "styles/style_ayu_icons.h"
 #include "styles/style_info.h"
 
@@ -917,6 +918,15 @@ void MainMenu::setupMenu() {
 			_controller->session().supportTemplates().reload();
 		});
 	}
+	Exd::Plugins::AddDrawerMenuItems([&](
+			QString text,
+			Fn<void()> handler,
+			const style::icon *icon) {
+		addAction(
+			rpl::single(std::move(text)),
+			{ icon }
+		)->setClickedCallback(std::move(handler));
+	});
 	addAction(
 		tr::lng_menu_settings(),
 		{ &st::menuIconSettings }

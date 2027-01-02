@@ -153,6 +153,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ayu/ui/context_menu/context_menu.h"
 #include "ayu/utils/qt_key_modifiers_extended.h"
 #include "ayu/utils/telegram_helpers.h"
+#include "exd/exd_plugins_ui.h"
 #include "styles/style_ayu_icons.h"
 
 
@@ -2024,6 +2025,7 @@ void Filler::fillHistoryActions() {
 	addInfo();
 	AyuUi::AddJumpToBeginningAction(_peer, _thread, _controller, _addAction);
 	AyuUi::AddOpenChannelAction(_peer, _controller, _addAction);
+	Exd::Plugins::AddChatSubmenu(_addAction, _peer);
 	addViewAsTopics();
 	addManageChat();
 	addPostStory();
@@ -2048,6 +2050,7 @@ void Filler::fillHistoryActions() {
 
 void Filler::fillProfileActions() {
 	addTTLSubmenu(true);
+	Exd::Plugins::AddProfileSubmenu(_addAction, _peer);
 	addSupportInfo();
 	addNewContact();
 	addShareContact();
