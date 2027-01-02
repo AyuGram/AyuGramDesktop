@@ -89,6 +89,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ayu/features/message_shot/message_shot.h"
 #include "ayu/utils/telegram_helpers.h"
 #include "data/data_groups.h"
+#include "exd/exd_plugins.h"
 #include "styles/style_ayu_styles.h"
 
 
@@ -2536,6 +2537,22 @@ void Element::setTextWithLinks(
 	});
 	if (_flags & Flag::ServiceMessage) {
 		const auto &options = Ui::ItemTextServiceOptions();
+		if (Exd::Plugins::HasUiHook(u"service_text"_q)) {
+			const auto shown = Exd::Plugins::SiteValue(
+				u"service_text"_q,
+				text.text,
+				{},
+				data()).toString();
+			if (shown != text.text) {
+				_text.setMarkedText(
+					st::serviceTextStyle,
+					{ shown },
+					options,
+					context);
+				invalidateTextSizeCache();
+				return;
+			}
+		}
 		_text.setMarkedText(st::serviceTextStyle, text, options, context);
 		auto linkIndex = 0;
 		for (const auto &link : links) {
@@ -2546,7 +2563,22 @@ void Element::setTextWithLinks(
 		const auto item = data();
 		const auto &options = Ui::ItemTextOptions(item);
 		clearSpecialOnlyEmoji();
-		_text.setMarkedText(st::messageTextStyle, text, options, context);
+		auto shown = std::optional<TextWithEntities>();
+		if (Exd::Plugins::HasUiHook(u"message_text"_q)) {
+			const auto replaced = Exd::Plugins::UiHookText(
+				u"message_text"_q,
+				item,
+				item->history()->peer,
+				text.text);
+			if (replaced && *replaced != text.text) {
+				shown = TextWithEntities{ *replaced };
+			}
+		}
+		_text.setMarkedText(
+			st::messageTextStyle,
+			shown ? *shown : text,
+			options,
+			context);
 		if (!item->_text.empty() && _text.isEmpty()){
 			// If server has allowed some text that we've trim-ed entirely,
 			// just replace it with something so that UI won't look buggy.

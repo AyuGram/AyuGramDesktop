@@ -243,6 +243,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ayu/features/message_shot/message_shot.h"
 #include "ayu/utils/telegram_helpers.h"
 #include "boxes/abstract_box.h"
+#include "exd/exd_plugins.h"
 
 
 namespace {
@@ -564,6 +565,85 @@ HistoryWidget::HistoryWidget(
 	) | rpl::filter(rpl::mappers::_1) | rpl::on_next([=] {
 		fieldFocused();
 	}, _field->lifetime());
+	{
+		const auto weak = QPointer<QWidget>(this);
+		Exd::Plugins::RegisterComposeField(
+			_field.data(),
+			[=]() -> QString {
+				return (weak && _history)
+					? _field->getTextWithTags().text
+					: QString();
+			},
+			[=](const QString &text, bool append) {
+				if (!weak || !_history) {
+					return;
+				}
+				if (append) {
+					_field->insertTag(text);
+				} else {
+					setFieldText({ text, {} });
+				}
+				_field->setFocus();
+			},
+			[=]() -> QJsonObject {
+				if (!weak || !_history || !_send) {
+					return {};
+				}
+				const auto reply = _replyTo;
+				const auto pos = _send->mapToGlobal(QPoint());
+				const auto type = _send->type();
+				return QJsonObject{
+					{ u"dialog_id"_q, double(Exd::Plugins::DialogId(_history->peer)) },
+					{ u"scheduled"_q, false },
+					{ u"reply"_q, double(reply.messageId.msg.bare) },
+					{ u"reply_quote"_q, reply.quote.text },
+					{ u"reply_quote_offset"_q, reply.quoteOffset },
+					{ u"reply_dialog"_q, reply.messageId.peer
+						? double(Exd::Plugins::DialogId(_history->owner().peer(reply.messageId.peer)))
+						: 0. },
+					{ u"editing"_q, double(_editMsgId.bare) },
+					{ u"button_x"_q, pos.x() },
+					{ u"button_y"_q, pos.y() },
+					{ u"button_w"_q, _send->width() },
+					{ u"button_h"_q, _send->height() },
+					{ u"button_visible"_q, _send->isVisible() },
+					{ u"can_submit"_q, type == Ui::SendButton::Type::Send
+						|| type == Ui::SendButton::Type::Schedule },
+					{ u"button_enabled"_q, _send->isEnabled() },
+					{ u"record"_q, type == Ui::SendButton::Type::Record
+						|| type == Ui::SendButton::Type::Round },
+				};
+			},
+			[=](const QString &op, int64 id) {
+				if (!weak || !_history) {
+					return false;
+				}
+				if (op == u"submit"_q) {
+					if (!_send || !_send->isVisible() || !_send->isEnabled()
+						|| (_send->type() != Ui::SendButton::Type::Send
+							&& _send->type() != Ui::SendButton::Type::Schedule)) {
+						return false;
+					}
+					sendButtonClicked();
+				} else if (op == u"hide_popup"_q) {
+					hideSelectorControlsAnimated();
+				} else if (op == u"refresh_send"_q) {
+					updateSendButtonType();
+				} else if (op == u"reply"_q && !id) {
+					cancelReply();
+				} else if (op == u"reply"_q && id > 0) {
+					const auto full = FullMsgId(_history->peer->id, MsgId(id));
+					const auto item = _history->owner().message(full);
+					if (!item || !item->isRegular()) {
+						return false;
+					}
+					replyToMessage(item, {});
+				} else {
+					return false;
+				}
+				return true;
+			});
+	}
 	if (session().settings().shouldShowStashHint()) {
 		using StashHintManager = HistoryView::Controls::StashHintManager;
 		_stashHintManager = std::make_unique<StashHintManager>(
@@ -6995,7 +7075,17 @@ void HistoryWidget::showAnimated(
 	_showAnimation = std::make_unique<Window::SlideAnimation>();
 	_showAnimation->setDirection(direction);
 	_showAnimation->setRepaintCallback([=] { update(); });
-	_showAnimation->setFinishedCallback([=] { showFinished(); });
+	const auto pluginDialog = _peer ? Exd::Plugins::DialogId(_peer) : 0;
+	_showAnimation->setFinishedCallback([=] {
+		if (pluginDialog) {
+			Exd::Plugins::NotifyScreen(
+				(direction == Window::SlideDirection::FromLeft)
+					? u"chat_visible_back"_q
+					: u"chat_visible"_q,
+				pluginDialog);
+		}
+		showFinished();
+	});
 	_showAnimation->setPixmaps(params.oldContentCache, newContentCache);
 	_showAnimation->start();
 
@@ -7005,6 +7095,11 @@ void HistoryWidget::showAnimated(
 void HistoryWidget::showFast() {
 	validateSubsectionTabs();
 	show();
+	if (_peer) {
+		Exd::Plugins::NotifyScreen(
+			u"chat_visible"_q,
+			Exd::Plugins::DialogId(_peer));
+	}
 }
 
 void HistoryWidget::showFinished() {

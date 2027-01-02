@@ -100,6 +100,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ayu/features/message_shot/message_shot.h"
 #include "ayu/utils/telegram_helpers.h"
 #include "ui/emoji_config.h"
+#include "exd/exd_plugins.h"
 
 
 namespace {
@@ -4000,6 +4001,14 @@ void HistoryItem::toggleReaction(
 		HistoryReactionSource source) {
 	Expects(!reaction.paid());
 
+	if (Exd::Plugins::InterceptClientEvent(u"send_reaction"_q, this, {
+		{ u"emoji"_q, reaction.emoji() },
+		{ u"document_id"_q, QString::number(reaction.custom()) },
+		{ u"remove"_q, bool(_reactions
+			&& ranges::contains(_reactions->chosen(), reaction)) },
+	})) {
+		return;
+	}
 	const auto addToRecent = (source == HistoryReactionSource::Selector);
 	if (_reactions
 		&& ranges::contains(_reactions->chosen(), reaction)) {

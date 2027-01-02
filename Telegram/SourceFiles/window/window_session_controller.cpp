@@ -147,6 +147,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 // AyuGram includes
 #include "ayu/ayu_settings.h"
+#include "exd/exd_plugins.h"
 
 
 namespace Window {
@@ -1918,6 +1919,14 @@ SessionController::SessionController(
 	}) | rpl::on_next([=](Data::Folder *folder) {
 		folder->updateChatListSortPosition();
 		closeFolder();
+	}, lifetime());
+
+	activeChatChanges(
+	) | rpl::on_next([=](Dialogs::Key key) {
+		const auto peer = key.peer();
+		Exd::Plugins::NotifyScreen(
+			u"chat"_q,
+			peer ? Exd::Plugins::DialogId(peer) : 0);
 	}, lifetime());
 
 	const auto processFiltersMenu = [this] {

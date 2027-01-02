@@ -155,6 +155,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ayu/ayu_settings.h"
 #include "ayu/features/forward/ayu_forward.h"
 #include "data/data_ai_compose_tones.h"
+#include "exd/exd_plugins.h"
 
 
 namespace HistoryView {
@@ -3533,7 +3534,83 @@ void ComposeControls::initKeyHandler() {
 
 void ComposeControls::initField() {
 	_field->setMaxHeight(st::historyComposeFieldMaxHeight);
-	updateSubmitSettings();
+	Exd::Plugins::RegisterComposeField(
+		_field.get(),
+		[=]() -> QString {
+			return _history ? _field->getTextWithTags().text : QString();
+		},
+		[=](const QString &text, bool append) {
+			if (!_history) {
+				return;
+			}
+			if (append) {
+				_field->insertTag(text);
+			} else {
+				setText({ text, {} });
+			}
+			_field->setFocus();
+		},
+		[=]() -> QJsonObject {
+			if (!_header || !_history || !_send) {
+				return {};
+			}
+			const auto reply = _header->replyingToMessage();
+			const auto pos = _send->mapToGlobal(QPoint());
+			const auto type = _send->type();
+			return QJsonObject{
+				{ u"dialog_id"_q, double(Exd::Plugins::DialogId(_history->peer)) },
+				{ u"scheduled"_q, _mode == Mode::Scheduled },
+				{ u"reply"_q, double(reply.messageId.msg.bare) },
+				{ u"reply_quote"_q, reply.quote.text },
+				{ u"reply_quote_offset"_q, reply.quoteOffset },
+				{ u"reply_dialog"_q, reply.messageId.peer
+					? double(Exd::Plugins::DialogId(_history->owner().peer(reply.messageId.peer)))
+					: 0. },
+				{ u"editing"_q, double(_header->editMsgId().msg.bare) },
+				{ u"button_x"_q, pos.x() },
+				{ u"button_y"_q, pos.y() },
+				{ u"button_w"_q, _send->width() },
+				{ u"button_h"_q, _send->height() },
+				{ u"button_visible"_q, _send->isVisible() },
+				{ u"can_submit"_q, type == Ui::SendButton::Type::Send
+					|| type == Ui::SendButton::Type::Schedule },
+				{ u"button_enabled"_q, _send->isEnabled() },
+				{ u"record"_q, type == Ui::SendButton::Type::Record
+					|| type == Ui::SendButton::Type::Round },
+			};
+		},
+		[=](const QString &op, int64 id) {
+			if (!_header || !_history) {
+				return false;
+			}
+			if (op == u"submit"_q) {
+				if (!_send || !_send->isVisible() || !_send->isEnabled()
+					|| (_send->type() != Ui::SendButton::Type::Send
+						&& _send->type() != Ui::SendButton::Type::Schedule)) {
+					return false;
+				}
+				if (!submitSends()) {
+					return false;
+				}
+				_fieldSubmits.fire_copy(Qt::KeyboardModifiers());
+			} else if (op == u"hide_popup"_q) {
+				hidePanelsAnimated();
+			} else if (op == u"refresh_send"_q) {
+				updateSendButtonType();
+			} else if (op == u"reply"_q && !id) {
+				cancelReplyMessage();
+			} else if (op == u"reply"_q && id > 0) {
+				const auto full = FullMsgId(_history->peer->id, MsgId(id));
+				const auto item = _history->owner().message(full);
+				if (!item || !item->isRegular()) {
+					return false;
+				}
+				replyToMessage(FullReplyTo{ .messageId = full });
+			} else {
+				return false;
+			}
+			return true;
+		});	updateSubmitSettings();
 	_field->submits(
 	) | rpl::on_next([=](Qt::KeyboardModifiers modifiers) {
 		// Classify each submit once, before anyone handles it: a send

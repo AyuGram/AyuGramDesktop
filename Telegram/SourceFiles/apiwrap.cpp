@@ -128,6 +128,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ayu/ayu_worker.h"
 #include "ayu/features/forward/ayu_forward.h"
 #include "ayu/utils/telegram_helpers.h"
+#include "exd/exd_plugins.h"
 
 
 namespace {
@@ -5268,6 +5269,31 @@ void ApiWrap::sendMessage(
 		std::optional<MsgId> localMessageId,
 		Fn<void(bool)> finished,
 		bool commandOnly) {
+	if (!Exd::Plugins::Bypassing()
+		&& !message.textWithTags.text.isEmpty()) {
+		const auto hook = Exd::Plugins::OnSendMessage(
+			message.action.history,
+			message.textWithTags.text,
+			message.action.replyTo.messageId.msg);
+		if (hook.strategy == Exd::Plugins::SendStrategy::Cancel) {
+			if (finished) {
+				finished(false);
+			}
+			return;
+		} else if (hook.strategy == Exd::Plugins::SendStrategy::Modify) {
+			message.textWithTags = TextWithTags{
+				hook.text,
+				TextUtilities::ConvertEntitiesToTextTags(hook.entities),
+			};
+			if (hook.quote && message.action.replyTo.messageId) {
+				const auto replied = message.action.history->owner().message(
+					message.action.replyTo.messageId);
+				if (replied) {
+					message.action.replyTo.quote = replied->originalText();
+				}
+			}
+		}
+	}
 	applyGhostScheduling(message.action, message.textWithTags.text);
 	const auto clearReplyTo = prependPseudoReply(message);
 
