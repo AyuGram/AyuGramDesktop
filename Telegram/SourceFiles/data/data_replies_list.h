@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
+#include "base/flat_set.h"
 #include "base/timer.h"
 #include "base/weak_ptr.h"
 
@@ -48,6 +49,11 @@ public:
 	[[nodiscard]] int unreadCountCurrent() const;
 	[[nodiscard]] int displayedUnreadCount() const;
 	[[nodiscard]] rpl::producer<std::optional<int>> unreadCountValue() const;
+
+	[[nodiscard]] rpl::producer<std::optional<int>> topicBadgeValue() const;
+	[[nodiscard]] bool onlyShadowBannedUnread() const;
+	void trackTopicMessage(not_null<HistoryItem*> item);
+	void setShadowBannedUnread(base::flat_set<MsgId> ids);
 
 	void setInboxReadTill(MsgId readTillId, std::optional<int> unreadCount);
 	[[nodiscard]] MsgId inboxReadTillId() const;
@@ -102,6 +108,8 @@ private:
 
 	void changeUnreadCountByPost(MsgId id, int delta);
 	void setUnreadCount(std::optional<int> count);
+	bool rememberHiddenTopicMessage(not_null<HistoryItem*> item);
+	void refreshTopicBadge();
 	void readTill(MsgId tillId, HistoryItem *tillIdItem);
 	void checkReadTillEnd();
 	void sendReadTillRequest();
@@ -120,6 +128,8 @@ private:
 	rpl::event_stream<> _instantChanges;
 	std::optional<MsgId> _loadingAround;
 	rpl::variable<std::optional<int>> _unreadCount;
+	rpl::variable<std::optional<int>> _topicBadge;
+	base::flat_set<MsgId> _shadowBannedUnread;
 	MsgId _inboxReadTillId = 0;
 	MsgId _outboxReadTillId = 0;
 	HistoryItem *_divider = nullptr;

@@ -39,6 +39,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 // AyuGram includes
 #include "ayu/ayu_settings.h"
 #include "ayu/ayu_worker.h"
+#include "ayu/features/filters/filters_cache_controller.h"
 #include "ayu/data/messages_storage.h"
 #include "ayu/utils/telegram_helpers.h"
 
@@ -158,6 +159,15 @@ MTPInputMedia WebPageForMTP(
 Histories::Histories(not_null<Session*> owner)
 : _owner(owner)
 , _readRequestsTimer([=] { sendReadRequests(); }) {
+	const auto refresh = [this] {
+		for (const auto &[id, history] : _map) {
+			history->refreshShadowBannedUnread();
+		}
+	};
+	FiltersCacheController::updates(
+	) | rpl::on_next(refresh, _filtersLifetime);
+	AyuSettings::getInstance().filtersEnabledChanges(
+	) | rpl::on_next([=](bool) { refresh(); }, _filtersLifetime);
 }
 
 Session &Histories::owner() const {
