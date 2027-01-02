@@ -93,18 +93,28 @@ bool isEnabled(not_null<PeerData*> peer) {
 		&& (settings.filtersEnabledInChats() || peer->isBroadcast());
 }
 
+static bool isShadowBanned(PeerData *peer) {
+	return peer
+		&& (peer->isUser() || peer->isBroadcast())
+		&& AyuSettings::getInstance().isShadowBanned(getDialogIdFromPeer(peer));
+}
+
+bool isShadowBannedSender(not_null<HistoryItem*> item) {
+	const auto peer = item->history()->peer;
+	const auto &settings = AyuSettings::getInstance();
+	return settings.filtersEnabled()
+		&& !settings.shadowBanIds().empty()
+		&& !showingFilteredMessages.contains(peer->id.value)
+		&& item->from() != peer
+		&& isShadowBanned(item->from());
+}
+
 bool isBlocked(const not_null<HistoryItem*> item) {
 	const auto &settings = AyuSettings::getInstance();
 
 	auto shadowBanMatched = false;
 	const auto blocked = [&]() -> bool
 	{
-		const auto isShadowBanned = [&](PeerData *peer) {
-			return peer
-				&& (peer->isUser() || peer->isBroadcast())
-				&& settings.isShadowBanned(getDialogIdFromPeer(peer));
-		};
-
 		if (isShadowBanned(item->from())
 			&& item->from()->id != item->history()->peer->id) {
 			shadowBanMatched = true;

@@ -89,6 +89,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 // AyuGram includes
 #include "ayu/ayu_settings.h"
 #include "ayu/ayu_state.h"
+#include "ayu/features/filters/filters_controller.h"
 
 
 namespace {
@@ -651,6 +652,15 @@ not_null<HistoryItem*> History::createItem(
 	const auto result = message.match([&](const auto &data) {
 		return makeMessage(id, data, localFlags);
 	});
+	if (!newMessage && isForum()) {
+		if (const auto topic = result->topic()) {
+			topic->replies()->trackTopicMessage(result);
+		}
+	}
+	if ((!newMessage || !unreadCountKnown()) && isShadowBannedUnread(result)) {
+		const auto notifier = unreadStateChangeNotifier(useMyUnreadInParent());
+		_shadowBannedUnread.emplace(result->id);
+	}
 	if (newMessage && result->out() && result->isRegular()) {
 		session().topPeers().increment(peer, result->date());
 		if (result->starsPaid()) {
@@ -1777,7 +1787,8 @@ void History::newItemAdded(not_null<HistoryItem*> item, NewAddType type) {
 	} else {
 		if (item->unread(this)) {
 			if (unreadCountKnown()) {
-				setUnreadCount(unreadCount() + 1);
+				const auto hidden = isShadowBannedUnread(item);
+				setUnreadCount(unreadCount() + 1, 0, hidden ? item->id : MsgId(0));
 			} else if (!isForum()) {
 				owner().histories().requestDialogEntry(this);
 			}
@@ -2451,7 +2462,10 @@ void History::setPendingReadTill(MsgId till) {
 	updateChatListEntry();
 }
 
-void History::setUnreadCount(int newUnreadCount, MsgId removedId) {
+void History::setUnreadCount(
+		int newUnreadCount,
+		MsgId removedId,
+		MsgId hiddenId) {
 	Expects(folderKnown());
 
 	if (_unreadCount == newUnreadCount) {
@@ -2468,6 +2482,13 @@ void History::setUnreadCount(int newUnreadCount, MsgId removedId) {
 		if (!_pendingReadCount) {
 			_pendingReadTill = 0;
 		}
+	}
+	if (!newUnreadCount) {
+		_shadowBannedUnread.clear();
+	} else if (hiddenId) {
+		_shadowBannedUnread.emplace(hiddenId);
+	} else if (removedId) {
+		_shadowBannedUnread.remove(removedId);
 	}
 	_unreadCount = newUnreadCount;
 
@@ -2487,12 +2508,12 @@ void History::setUnreadCount(int newUnreadCount, MsgId removedId) {
 				: nullptr;
 		}
 		if (const auto last = msgIdForRead()) {
-			setInboxReadTill(last - 1);
+			applyInboxReadTill(last - 1);
 		}
 	} else if (!newUnreadCount) {
 		_firstUnreadView = nullptr;
 		if (const auto last = msgIdForRead()) {
-			setInboxReadTill(last);
+			applyInboxReadTill(last);
 		}
 	} else if (!_firstUnreadView && !_unreadBarView && loadedAtBottom()) {
 		calculateFirstUnreadMessage();
@@ -2983,9 +3004,60 @@ Dialogs::BadgesState History::adjustBadgesStateByFolder(
 	return state;
 }
 
+bool History::isShadowBannedUnread(not_null<HistoryItem*> item) const {
+	return item->isRegular()
+		&& !item->out()
+		&& !item->isDeleted()
+		&& item->id > inboxReadTillId()
+		&& FiltersController::isShadowBannedSender(item);
+}
+
+void History::refreshShadowBannedUnread() {
+	auto hidden = base::flat_set<MsgId>();
+	const auto forum = peer->forum();
+	auto byTopic = base::flat_map<MsgId, base::flat_set<MsgId>>();
+	const auto &settings = AyuSettings::getInstance();
+	if (settings.filtersEnabled()
+		&& !settings.shadowBanIds().empty()
+		&& (forum || unreadCount() || !unreadCountKnown())) {
+		for (const auto &item : _items) {
+			if (!item->isRegular() || item->out() || item->isDeleted()
+				|| !FiltersController::isShadowBannedSender(item.get())) {
+				continue;
+			}
+			if (item->id > inboxReadTillId()) {
+				hidden.emplace(item->id);
+			}
+			if (const auto topic = forum ? item->topic() : nullptr
+				; topic && item->id > topic->replies()->inboxReadTillId()) {
+				byTopic[topic->rootId()].emplace(item->id);
+			}
+		}
+	}
+	if (forum) {
+		forum->enumerateTopics([&](not_null<Data::ForumTopic*> topic) {
+			const auto i = byTopic.find(topic->rootId());
+			topic->replies()->setShadowBannedUnread(i == byTopic.end()
+				? base::flat_set<MsgId>()
+				: std::move(i->second));
+		});
+	}
+	if (hidden == _shadowBannedUnread) {
+		return;
+	}
+	{
+		const auto notifier = unreadStateChangeNotifier(useMyUnreadInParent());
+		_shadowBannedUnread = std::move(hidden);
+	}
+	updateChatListEntry();
+}
+
 Dialogs::UnreadState History::computeUnreadState() const {
 	auto result = Dialogs::UnreadState();
-	const auto count = unreadCount() - _pendingReadCount;
+	// Pending reads are already excluded from the visible count.
+	const auto hidden = int(_shadowBannedUnread.end()
+		- _shadowBannedUnread.upper_bound(_pendingReadTill));
+	const auto count = std::max(unreadCount() - _pendingReadCount - hidden, 0);
 	const auto mark = !count && !_pendingReadTill && unreadMark();
 	const auto muted = this->muted();
 	result.messages = count;
@@ -3949,6 +4021,20 @@ void History::validateMonoAndForumUnread(MsgId readTillId) {
 }
 
 void History::setInboxReadTill(MsgId upTo) {
+	if (!_shadowBannedUnread.empty() && _shadowBannedUnread.front() <= upTo) {
+		const auto notifier = unreadStateChangeNotifier(useMyUnreadInParent());
+		applyInboxReadTill(upTo);
+	} else {
+		applyInboxReadTill(upTo);
+	}
+}
+
+void History::applyInboxReadTill(MsgId upTo) {
+	if (!_shadowBannedUnread.empty() && _shadowBannedUnread.front() <= upTo) {
+		_shadowBannedUnread.erase(
+			_shadowBannedUnread.begin(),
+			_shadowBannedUnread.upper_bound(upTo));
+	}
 	if (_inboxReadBefore) {
 		tryMarkForumIntervalRead(*_inboxReadBefore, upTo + 1);
 		tryMarkMonoforumIntervalRead(*_inboxReadBefore, upTo + 1);

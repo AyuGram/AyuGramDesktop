@@ -26,6 +26,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 // AyuGram includes
 #include "ayu/ayu_settings.h"
+#include "ayu/features/filters/filters_controller.h"
 
 
 namespace Data {
@@ -484,8 +485,11 @@ bool RepliesList::applyUpdate(const MessageUpdate &update) {
 	const auto added = (update.flags & Flag::ReplyToTopAdded);
 	const auto i = ranges::lower_bound(_list, id, std::greater<>());
 	if (update.flags & Flag::Destroyed) {
+		const auto hidden = _shadowBannedUnread.remove(id);
 		if (!added && inThread) {
 			changeUnreadCountByPost(id, -1);
+		} else if (hidden) {
+			refreshTopicBadge();
 		}
 		if (i == end(_list) || *i != id) {
 			return false;
@@ -503,6 +507,8 @@ bool RepliesList::applyUpdate(const MessageUpdate &update) {
 		return false;
 	}
 	if (added) {
+		// Record the sender before the unread count change reaches the forum.
+		rememberHiddenTopicMessage(update.item);
 		changeUnreadCountByPost(id, 1);
 	}
 	if (_skippedAfter != 0
@@ -808,16 +814,22 @@ void RepliesList::setInboxReadTill(
 	const auto changed = (newReadTillId > _inboxReadTillId);
 	if (changed) {
 		_inboxReadTillId = newReadTillId;
+		if (!_shadowBannedUnread.empty()) {
+			_shadowBannedUnread.erase(
+				_shadowBannedUnread.begin(),
+				_shadowBannedUnread.upper_bound(_inboxReadTillId));
+		}
 	}
 	if (_skippedAfter == 0
 		&& !_list.empty()
 		&& _inboxReadTillId >= _list.front()) {
 		unreadCount = 0;
 	}
-	const auto wasUnreadCount = _unreadCount;
 	if (_unreadCount.current() != unreadCount
 		&& (changed || unreadCount.has_value())) {
 		setUnreadCount(unreadCount);
+	} else if (changed) {
+		refreshTopicBadge();
 	}
 }
 
@@ -856,14 +868,62 @@ MsgId RepliesList::computeOutboxReadTillFull() const {
 }
 
 void RepliesList::setUnreadCount(std::optional<int> count) {
+	if (count == 0) {
+		_shadowBannedUnread.clear();
+	}
 	_unreadCount = count;
+	refreshTopicBadge();
 	if (!count && !_readRequestTimer.isActive() && !_readRequestId) {
 		reloadUnreadCountIfNeeded();
 	}
 }
 
 int RepliesList::displayedUnreadCount() const {
-	return (_inboxReadTillId > 1) ? unreadCountCurrent() : 0;
+	if (_inboxReadTillId <= 1) {
+		return 0;
+	}
+	return _owningTopic
+		? std::max(unreadCountCurrent() - int(_shadowBannedUnread.size()), 0)
+		: unreadCountCurrent();
+}
+
+bool RepliesList::onlyShadowBannedUnread() const {
+	return unreadCountCurrent() > 0
+		&& int(_shadowBannedUnread.size()) >= unreadCountCurrent();
+}
+
+rpl::producer<std::optional<int>> RepliesList::topicBadgeValue() const {
+	return _topicBadge.value();
+}
+
+void RepliesList::refreshTopicBadge() {
+	if (_owningTopic) {
+		_topicBadge = unreadCountKnown()
+			? std::optional<int>(displayedUnreadCount())
+			: std::nullopt;
+	}
+}
+
+bool RepliesList::rememberHiddenTopicMessage(not_null<HistoryItem*> item) {
+	return _owningTopic
+		&& item->id > _inboxReadTillId
+		&& item->isRegular()
+		&& !item->out()
+		&& !item->isDeleted()
+		&& item->topicRootId() == _rootId
+		&& FiltersController::isShadowBannedSender(item)
+		&& _shadowBannedUnread.emplace(item->id).second;
+}
+
+void RepliesList::trackTopicMessage(not_null<HistoryItem*> item) {
+	if (rememberHiddenTopicMessage(item)) {
+		refreshTopicBadge();
+	}
+}
+
+void RepliesList::setShadowBannedUnread(base::flat_set<MsgId> ids) {
+	_shadowBannedUnread = std::move(ids);
+	refreshTopicBadge();
 }
 
 bool RepliesList::isServerSideUnread(

@@ -240,7 +240,10 @@ public:
 	// Some old unread count is known, but we read history till some place.
 	[[nodiscard]] bool unreadCountRefreshNeeded(MsgId readTillId) const;
 
-	void setUnreadCount(int newUnreadCount, MsgId removedId = 0);
+	void setUnreadCount(
+		int newUnreadCount,
+		MsgId removedId = 0,
+		MsgId hiddenId = 0);
 	[[nodiscard]] MsgId pendingReadTill() const;
 	void setPendingReadTill(MsgId till);
 	void setUnreadMark(bool unread);
@@ -488,6 +491,7 @@ public:
 
 	// Interface for Data::Histories.
 	void setInboxReadTill(MsgId upTo);
+	void refreshShadowBannedUnread();
 	std::optional<int> countStillUnreadLocal(MsgId readTillId) const;
 	void tryMarkMonoforumIntervalRead(
 		MsgId wasInboxReadBefore,
@@ -691,6 +695,8 @@ private:
 	[[nodiscard]] Dialogs::BadgesState computeBadgesState() const;
 	[[nodiscard]] Dialogs::BadgesState adjustBadgesStateByFolder(
 		Dialogs::BadgesState state) const;
+	void applyInboxReadTill(MsgId upTo);
+	[[nodiscard]] bool isShadowBannedUnread(not_null<HistoryItem*> item) const;
 	[[nodiscard]] Dialogs::UnreadState computeUnreadState() const;
 	[[nodiscard]] Dialogs::UnreadState withMyMuted(
 		Dialogs::UnreadState state) const;
@@ -722,6 +728,7 @@ private:
 	std::optional<int> _unreadCount;
 	MsgId _pendingReadTill = 0;
 	int _pendingReadCount = 0;
+	base::flat_set<MsgId> _shadowBannedUnread;
 	int _unreadPollVotesCount = 0;
 	std::optional<HistoryItem*> _lastMessage;
 	std::optional<HistoryItem*> _lastServerMessage;

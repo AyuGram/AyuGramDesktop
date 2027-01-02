@@ -362,10 +362,7 @@ void ForumTopic::setRealRootId(MsgId realId) {
 }
 
 void ForumTopic::subscribeToUnreadChanges() {
-	_replies->unreadCountValue(
-	) | rpl::map([=](std::optional<int> value) {
-		return value ? _replies->displayedUnreadCount() : value;
-	}) | rpl::distinct_until_changed(
+	_replies->topicBadgeValue(
 	) | rpl::combine_previous(
 	) | rpl::filter([=] {
 		return inChatList();
@@ -538,6 +535,7 @@ void ForumTopic::applyTopicTopMessage(MsgId topMessageId) {
 		growLastKnownServerMessageId(topMessageId);
 		const auto itemId = FullMsgId(peer()->id, topMessageId);
 		if (const auto item = owner().message(itemId)) {
+			_replies->trackTopicMessage(item);
 			setLastServerMessage(item);
 			resolveChatListMessageGroup();
 		} else {
@@ -917,7 +915,9 @@ Dialogs::BadgesState ForumTopic::chatListBadgesState() const {
 		chatListUnreadState(),
 		Dialogs::CountInBadge::Messages,
 		Dialogs::IncludeInBadge::All);
-	if (!result.unread && _replies->inboxReadTillId() < 2) {
+	if (!result.unread
+		&& _replies->inboxReadTillId() < 2
+		&& !_replies->onlyShadowBannedUnread()) {
 		result.unread = (bot() || (channel() && channel()->amIn()))
 			&& (_lastKnownServerMessageId > history()->inboxReadTillId());
 		result.unreadMuted = muted();
