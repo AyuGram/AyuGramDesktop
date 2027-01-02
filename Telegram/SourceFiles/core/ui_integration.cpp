@@ -45,6 +45,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ayu/ayu_settings.h"
 #include "ayu/ayu_url_handlers.h"
 #include "ayu/features/streamer_mode/streamer_mode.h"
+#include "exd/exd_plugins.h"
 
 
 namespace Core {
@@ -474,6 +475,19 @@ bool UiIntegration::handleUrlClick(
 	const auto local = Core::TryConvertUrlToLocal(url);
 	if (Core::InternalPassportOrOAuthLink(local)) {
 		return true;
+	}
+
+	if (!local.startsWith(u"internal:"_q, Qt::CaseInsensitive)) {
+		const auto internal = local.startsWith(
+			u"tg://"_q,
+			Qt::CaseInsensitive);
+		if ((!internal && Exd::Plugins::InterceptUrl(url))
+			|| Exd::Plugins::SiteCancelled(u"link_open"_q, {
+				{ u"url"_q, internal ? local : url },
+				{ u"internal"_q, internal },
+			})) {
+			return true;
+		}
 	}
 
 	using Kind = Api::FeedEventKind;
