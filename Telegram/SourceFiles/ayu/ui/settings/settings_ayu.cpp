@@ -550,18 +550,17 @@ void BuildGhostEssentials(SectionBuilder &builder) {
 					HighlightEntry{ silentButton.get(), {} }));
 			}
 			silentButton->addClickHandler([=] {
+				const auto userId = state->selectedUserId.current();
 				controller->show(Box([=](not_null<Ui::GenericBox*> box) {
 					const auto save = [=](int index) {
-						AyuSettings::ghost(state->selectedUserId.current()
-						).setSendWithoutSound(
+						AyuSettings::ghost(userId).setSendWithoutSound(
 							static_cast<SendWithoutSoundOption>(index));
 					};
 					SingleChoiceBox(box, {
 						.title = tr::ayu_SendWithoutSoundByDefault(),
 						.options = silentOptions,
 						.initialSelection = static_cast<int>(
-							AyuSettings::ghost(state->selectedUserId.current()
-							).sendWithoutSound()),
+							AyuSettings::ghost(userId).sendWithoutSound()),
 						.callback = save,
 					});
 				}));

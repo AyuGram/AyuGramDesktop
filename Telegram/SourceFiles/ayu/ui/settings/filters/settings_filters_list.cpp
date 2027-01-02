@@ -34,6 +34,8 @@
 #include "styles/style_settings.h"
 #include "styles/style_widgets.h"
 
+#include <QtCore/QPointer>
+
 namespace Settings {
 
 rpl::producer<QString> AyuFiltersList::title() {
@@ -128,32 +130,39 @@ void AyuFiltersList::addNewFilter(const RegexFilter &filter, bool exclusion) {
 
 	// we've opened filters list from top "Exclude" button
 	// on click, close the section
-	const auto exclusionsClickHandler = [=, dialogId = dialogId] {
+	const auto exclusionsClickHandler = [
+		this,
+		controller = _controller,
+		filterId = state->id,
+		dialogId = dialogId
+	] {
 		Expects(dialogId.has_value());
 
 		// controller->showBackFromStack() doesn't work (closes box completely)
 		// so as a workaround, use WrapWidget
-		auto wrap = (Info::WrapWidget*)nullptr;
+		auto wrap = QPointer<Info::WrapWidget>();
 		for (auto w = parentWidget(); w && !wrap; w = w->parentWidget()) {
 			wrap = dynamic_cast<Info::WrapWidget*>(w);
 		}
 
 		const auto newExclusion = RegexFilterGlobalExclusion{
 			.dialogId = *dialogId,
-			.filterId = state->id,
+			.filterId = filterId,
 		};
 
 		AyuDatabase::addRegexExclusion(newExclusion);
 		FiltersCacheController::rebuildCache();
-		FiltersCacheController::fireUpdate();
 
-		_controller->dialogId = dialogId;
-		_controller->showExclude = true;
+		controller->dialogId = dialogId;
+		controller->showExclude = true;
 
-		if (wrap) {
-			wrap->showBackFromStackInternal(
-				Window::SectionShow(anim::type::normal));
-		}
+		crl::on_main([=] {
+			if (wrap) {
+				wrap->showBackFromStackInternal(
+					Window::SectionShow(anim::type::normal));
+			}
+			FiltersCacheController::fireUpdate();
+		});
 	};
 	const auto deleteExclusionsClickHandler = [=] {
 		const auto menu = new Ui::PopupMenu(this, st::popupMenuWithIcons);
