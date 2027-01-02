@@ -100,6 +100,7 @@ void FillImportFiltersBox(not_null<Ui::GenericBox*> box, bool import) {
 		}
 	});
 
+	const auto weak = base::make_weak(box.get());
 	const auto actionButton = box->addButton(
 		import ? tr::ayu_FiltersMenuImport() : tr::ayu_FiltersMenuExport(),
 		[=] {
@@ -119,7 +120,9 @@ void FillImportFiltersBox(not_null<Ui::GenericBox*> box, bool import) {
 				QGuiApplication::clipboard()->setText(utils.exportFilters());
 				Toast::Show(tr::lng_text_copied(tr::now));
 			}
-			box->closeBox();
+			if (const auto strong = weak.get()) {
+				strong->closeBox();
+			}
 		});
 	const auto buttonWidth = box->width()
 		- rect::m::sum::h(st::giveawayGiftCodeBox.buttonPadding);

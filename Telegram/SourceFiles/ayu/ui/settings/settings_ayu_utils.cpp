@@ -514,6 +514,7 @@ CollapsibleToggleResult AddCollapsibleToggle(
 						entry.lockGetter());
 				}
 			}
+			cState->lockChanges.fire({});
 		},
 		.widget = toggleWidget,
 	};
@@ -549,16 +550,19 @@ not_null<Button*> AddChooseButtonWithIconAndRightTextInner(
 		std::move(rightTextReactive),
 		st,
 		std::move(descriptor));
+	const auto weak = base::make_weak(container);
 	button->addClickHandler([=] {
 		controller->show(Box([=](not_null<Ui::GenericBox*> box) {
 			const auto save = [=](int index) {
 				setter(index);
-				reactiveVal->force_assign(index);
+				if (weak) {
+					reactiveVal->force_assign(index);
+				}
 			};
 			SingleChoiceBox(box, {
 				.title = boxTitle,
 				.options = options,
-				.initialSelection = reactiveVal->current(),
+				.initialSelection = weak ? reactiveVal->current() : initialState,
 				.callback = save,
 			});
 		}));

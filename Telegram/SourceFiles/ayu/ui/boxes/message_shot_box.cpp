@@ -319,7 +319,7 @@ void MessageShotBox::setupContent() {
 		box->boxClosing(
 		) | rpl::on_next([=] {
 			AyuFeatures::MessageShot::setChoosingTheme(false);
-		}, content->lifetime());
+		}, box->lifetime());
 
 		_config.controller->show(
 			std::move(box),
@@ -429,6 +429,9 @@ void MessageShotBox::setupContent() {
 
 		if (!path.isEmpty()) {
 			image.save(path);
+		}
+		if (!weak) {
+			return;
 		}
 
 		_tookShot = true;

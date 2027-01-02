@@ -370,12 +370,13 @@ void readReactions(base::weak_ptr<Data::Thread> weakThread) {
 	}
 	const auto topic = thread->asTopic();
 	const auto sublist = thread->asSublist();
+	const auto hadSublist = (sublist != nullptr);
 	const auto peer = thread->peer();
 	const auto rootId = topic ? topic->rootId() : 0;
 	using Flag = MTPmessages_ReadReactions::Flag;
 	peer->session().api().request(MTPmessages_ReadReactions(
 		MTP_flags((rootId ? Flag::f_top_msg_id : Flag(0))
-			| (sublist ? Flag::f_saved_peer_id : Flag(0))),
+			| (hadSublist ? Flag::f_saved_peer_id : Flag(0))),
 		peer->input(),
 		MTP_int(rootId),
 		sublist ? sublist->sublistPeer()->input() : MTPInputPeer()
@@ -385,10 +386,10 @@ void readReactions(base::weak_ptr<Data::Thread> weakThread) {
 			result);
 		if (offset > 0) {
 			readReactions(weakThread);
-		} else {
+		} else if (!hadSublist || weakThread) {
 			peer->owner().history(peer)->clearUnreadReactionsFor(
 				rootId,
-				sublist);
+				weakThread ? weakThread->asSublist() : nullptr);
 		}
 	}).send();
 }
