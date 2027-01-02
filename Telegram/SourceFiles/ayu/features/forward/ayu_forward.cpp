@@ -490,7 +490,7 @@ void intelligentForwardInner(
 				action,
 				true,
 				chunk.items,
-				Data::ForwardOptions::PreserveInfo);
+				options);
 		} else {
 			state->totalMessages = chunk.items.size();
 			state->sentMessages = 0;

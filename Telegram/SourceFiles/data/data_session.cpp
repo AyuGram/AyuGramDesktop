@@ -3246,12 +3246,10 @@ void Session::updateEditedMessage(const MTPMessage &data) {
 				|| (edit.richPage
 					? (Iv::FlattenRichPageSummary(edit.richPage) == msg)
 					: (edit.textWithEntities == msg)));
-		if (!skip) {
-			if (save) {
-				AyuMessages::addEditedMessage(existing);
-			}
-			FiltersController::invalidate(existing);
+		if (save && !skip) {
+			AyuMessages::addEditedMessage(existing);
 		}
+		FiltersController::invalidate(existing);
 	}
 
 	if (existing->isLocalUpdateMedia() && data.type() == mtpc_message) {
