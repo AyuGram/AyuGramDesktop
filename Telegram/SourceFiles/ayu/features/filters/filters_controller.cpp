@@ -28,10 +28,8 @@ namespace FiltersController {
 std::unordered_set<long long> showingFilteredMessages;
 
 bool filterBlocked(const not_null<HistoryItem*> item) {
-	if (item->from() != item->history()->peer) {
-		if (isBlocked(item)) {
-			return true;
-		}
+	if (isBlocked(item)) {
+		return true;
 	}
 	if (const auto bot = item->viaBot()) {
 		if (isBlocked(bot)) {
@@ -95,46 +93,43 @@ bool isEnabled(not_null<PeerData*> peer) {
 
 bool isBlocked(const not_null<HistoryItem*> item) {
 	const auto &settings = AyuSettings::getInstance();
+	if (!settings.filtersEnabled()) {
+		return false;
+	}
 
-	auto shadowBanMatched = false;
-	const auto blocked = [&]() -> bool
-	{
-		const auto isShadowBanned = [&](PeerData *peer) {
-			return peer
-				&& (peer->isUser() || peer->isBroadcast())
-				&& settings.isShadowBanned(getDialogIdFromPeer(peer));
-		};
+	const auto isShadowBanned = [&](PeerData *peer) {
+		return peer
+			&& (peer->isUser() || peer->isBroadcast())
+			&& settings.isShadowBanned(getDialogIdFromPeer(peer));
+	};
 
-		if (isShadowBanned(item->from())
-			&& item->from()->id != item->history()->peer->id) {
-			shadowBanMatched = true;
+	const auto from = item->from();
+	const auto sameDialog = (from->id == item->history()->peer->id);
+	if (!sameDialog) {
+		if (isShadowBanned(from)) {
 			return true;
 		}
-
-		if (const auto user = item->from()->asUser()) {
-			if (user->isBlocked()) {
-				// don't hide messages if it's a dialog with blocked user
-				return user->id != item->history()->peer->id;
+		if (settings.hideFromBlocked()) {
+			if (const auto user = from->asUser(); user && user->isBlocked()) {
+				return true;
 			}
 		}
+	}
 
-		if (const auto forwarded = item->Get<HistoryMessageForwarded>()) {
-			if (const auto originalSender = forwarded->originalSender) {
-				const auto originalShadowBanned = isShadowBanned(originalSender);
-				const auto originalUser = originalSender->asUser();
-				if (originalShadowBanned
-					|| (originalUser && originalUser->isBlocked())) {
-					shadowBanMatched = originalShadowBanned;
+	if (const auto forwarded = item->Get<HistoryMessageForwarded>()) {
+		if (const auto originalSender = forwarded->originalSender) {
+			if (isShadowBanned(originalSender)) {
+				return true;
+			}
+			if (settings.hideFromBlocked()) {
+				if (const auto originalUser = originalSender->asUser();
+					originalUser && originalUser->isBlocked()) {
 					return true;
 				}
 			}
 		}
-		return false;
-	}();
-
-	return settings.filtersEnabled()
-		&& (shadowBanMatched || settings.hideFromBlocked())
-		&& blocked;
+	}
+	return false;
 }
 
 bool isBlocked(const not_null<PeerData*> peer) {

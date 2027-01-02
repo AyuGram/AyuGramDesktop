@@ -227,8 +227,8 @@ void DeleteMyMessagesAfterConfirm(not_null<PeerData*> peer) {
 			DEBUG_LOG(("Batch found %1 my messages, total %2"
 				).arg(batchCount
 				).arg(collected->size()));
-			if (parsed.messageIds.size() == 100 && minId) {
-				(*requestNext)(minId - MsgId(1));
+			if (parsed.messageIds.size() == 100 && minId > MsgId(1)) {
+				(*requestNext)(minId);
 			} else {
 				DEBUG_LOG(("Found %1 my messages in this chat (SEARCH)"
 					).arg(collected->size()));
@@ -1008,16 +1008,25 @@ void AddRepeatMessageAction(
 							currentItem->originalText().entities),
 					};
 				}
-				if (media) {
-					if (const auto photo = media->photo()) {
-						Api::SendExistingPhoto(std::move(message), photo);
-					} else if (const auto document = media->document()) {
-						Api::SendExistingDocument(
-							std::move(message),
-							document);
-					}
-				} else {
+				if (!media || media->webpage()) {
 					session->api().sendMessage(std::move(message));
+				} else if (const auto photo = media->photo()) {
+					Api::SendExistingPhoto(std::move(message), photo);
+				} else if (const auto document = media->document()) {
+					Api::SendExistingDocument(
+						std::move(message),
+						document);
+				} else {
+					const auto forwardDraft = Data::ForwardDraft{
+						.ids = MessageIdsList{ itemId },
+						.options = Data::ForwardOptions::NoSenderNames,
+					};
+					auto resolvedDraft = history->resolveForwardDraft(
+						forwardDraft);
+					session->api().forwardMessages(
+						std::move(resolvedDraft),
+						action,
+						[] {});
 				}
 			}
 		} else {

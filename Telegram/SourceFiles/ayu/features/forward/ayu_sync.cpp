@@ -311,8 +311,10 @@ DocumentPaths loadDocuments(
 				result.emplace(data, path);
 			}
 		} else if (const auto photo = entry.photo) {
-			if (fileSize(filePath(session, photo))
-					== photo->imageByteSize(Data::PhotoSize::Large)) {
+			const auto expectedSize = photo->imageByteSize(
+				Data::PhotoSize::Large);
+			if (expectedSize > 0
+				&& fileSize(filePath(session, photo)) == expectedSize) {
 				continue;
 			}
 
@@ -487,9 +489,13 @@ void loadPhotoSync(
 
 		session->downloaderTaskFinished(
 		) | rpl::filter([=] {
-			return view->loaded();
-		}) | rpl::on_next([=] {
-			saveToFiles();
+			return view->loaded()
+				|| photo->failed(Data::PhotoSize::Large)
+				|| photo->cancelled();
+		}) | rpl::take(1) | rpl::on_next([=] {
+			if (view->loaded()) {
+				saveToFiles();
+			}
 			latch->countDown();
 		}, *lifetime);
 	});
